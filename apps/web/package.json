@@ -30,7 +30,7 @@
     "@radix-ui/react-slot": "^1.2.4",
     "@radix-ui/react-tabs": "^1.1.13",
     "@radix-ui/react-tooltip": "^1.2.8",
-    "@sentry/nextjs": "11.13.0",
+    "@sentry/nextjs": "11.16.0",
     "@spendly/backend": "workspace:*",
     "@spendly/env": "workspace:*",
     "@tanstack/react-form": "1.33.5",
