@@ -163,7 +163,10 @@ describe("publication artifact guards", () => {
 		).toThrow("checksum record mismatch");
 	});
 	it.each([
-		[{ version: "0.2.0" }, "Embedded package identity mismatch"],
+		[
+			{ version: `${releaseVersion}-mismatch` },
+			"Embedded package identity mismatch",
+		],
 		[{ private: true }, "Candidate must be public"],
 		[{ license: "UNLICENSED" }, "Candidate must be public"],
 		[{ publishConfig: { tag: "latest" } }, "publishing configuration mismatch"],

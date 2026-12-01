@@ -3,8 +3,7 @@ import { runCli } from "./cli.js";
 import type { RuntimeConfig } from "./config.js";
 import { CLI_EXIT_CODE } from "./errors.js";
 import type { CliRuntime } from "./runtime.js";
-
-const VERSION_OUTPUT_PATTERN = /^0\.1\.5\n$/u;
+import { CLI_VERSION } from "./version.js";
 
 const productionConfig: RuntimeConfig = {
 	authReady: false,
@@ -101,7 +100,7 @@ describe("CLI foundation", () => {
 		const exitCode = await runCli(["--version"], testRuntime.runtime);
 
 		expect(exitCode).toBe(CLI_EXIT_CODE.success);
-		expect(testRuntime.getStdout()).toMatch(VERSION_OUTPUT_PATTERN);
+		expect(testRuntime.getStdout()).toBe(`${CLI_VERSION}\n`);
 	});
 
 	it("prints local shell completion without authentication", async () => {
@@ -177,7 +176,7 @@ describe("CLI foundation", () => {
 		});
 		expect(versionExitCode).toBe(CLI_EXIT_CODE.success);
 		expect(JSON.parse(versionRuntime.getStdout())).toEqual({
-			data: { version: "0.1.5" },
+			data: { version: CLI_VERSION },
 			meta: {},
 			schemaVersion: 1,
 		});
