@@ -11,6 +11,7 @@ import type {
 	TextPromptOptions,
 } from "../input/types.js";
 import type { BackendMutation, BackendQuery, CliRuntime } from "../runtime.js";
+import { CLI_VERSION } from "../version.js";
 
 const developmentConfig: RuntimeConfig = {
 	authReady: true,
@@ -337,7 +338,7 @@ describe("Phase 8.8 guided interactive inputs", () => {
 
 			expect(exitCode).toBe(CLI_EXIT_CODE.success);
 			expect(testRuntime.getStdout()).toContain(
-				flag === "--help" ? "Usage: spendly" : "0.1.5"
+				flag === "--help" ? "Usage: spendly" : `${CLI_VERSION}\n`
 			);
 			expect(testRuntime.getStderr()).toBe("");
 			expect(testRuntime.calls).toEqual([]);
