@@ -1,3 +1,4 @@
+import { rejects } from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
 	mkdirSync,
@@ -31,6 +32,7 @@ const allowedPackageFiles = new Set([
 	"package/npm-shrinkwrap.json",
 	"package/package.json",
 ]);
+const unbundledConvexDependencyPath = /(?:^|\/)node_modules\/(?:convex|ws)$/u;
 const forbiddenDependencyProtocolPattern =
 	/^(?:catalog:|file:|link:|workspace:)/u;
 const executablePermissionPattern = /[1357]/u;
@@ -55,6 +57,53 @@ const assert = (condition, message) => {
 	}
 };
 
+const verifyInstalledConvexHttp = async (httpModuleUrl) => {
+	const { createConvexHttpSession, isConvexError } = await import(
+		httpModuleUrl.href
+	);
+	const fixtureUrl = "https://fixture.convex.cloud";
+	const session = createConvexHttpSession(fixtureUrl, "fixture-token");
+	const originalFetch = globalThis.fetch;
+	globalThis.fetch = async (url, options) => {
+		const request = new Request(url, options);
+		const body = await request.json();
+		assert(
+			request.method === "POST" &&
+				request.headers.get("Authorization") === "Bearer fixture-token" &&
+				body.path === "fixture:operation",
+			"Installed Convex HTTP session did not send the expected request"
+		);
+		if (url === `${fixtureUrl}/api/query`) {
+			return Response.json({ status: "success", value: "fixture-result" });
+		}
+		assert(
+			url === `${fixtureUrl}/api/mutation`,
+			"Unexpected Convex HTTP endpoint"
+		);
+		return Response.json(
+			{
+				errorData: "fixture-data",
+				errorMessage: "fixture error",
+				status: "error",
+			},
+			{ status: 560 }
+		);
+	};
+	try {
+		assert(
+			(await session.query("fixture:operation", {})) === "fixture-result",
+			"Installed Convex HTTP session did not decode the query result"
+		);
+		await rejects(
+			session.mutation("fixture:operation", {}),
+			(error) => isConvexError(error) && error.data === "fixture-data"
+		);
+	} finally {
+		globalThis.fetch = originalFetch;
+		session.dispose();
+	}
+};
+
 try {
 	run("node", ["scripts/verify-release-metadata.mjs"]);
 	run("npm", ["run", "build"]);
@@ -69,10 +118,17 @@ try {
 		"Tarball exceeds the 5 MiB release limit"
 	);
 	const entries = run("tar", ["-tf", tarballPath]);
-	assert(
-		entries.includes("package/dist/index.js"),
-		"Tarball is missing the CLI entry"
-	);
+	for (const path of [
+		"index.js",
+		"convex-http.js",
+		"convex-LICENSE.txt",
+		"THIRD-PARTY-NOTICES.txt",
+	]) {
+		assert(
+			entries.includes(`package/dist/${path}\n`),
+			`Tarball is missing ${path}`
+		);
+	}
 	const entryList = entries.trim().split("\n");
 	assert(
 		entryList.every(
@@ -192,8 +248,20 @@ try {
 			cwd: consumerDirectory,
 		}
 	);
+	const consumerLock = JSON.parse(
+		readFileSync(join(consumerDirectory, "package-lock.json"), "utf8")
+	);
+	assert(
+		!Object.keys(consumerLock.packages).some((path) =>
+			unbundledConvexDependencyPath.test(path)
+		),
+		"Installing Spendly must not install Convex or ws"
+	);
 	const installedConfigUrl = pathToFileURL(
 		join(consumerDirectory, "node_modules", "spendly", "dist", "config.js")
+	);
+	await verifyInstalledConvexHttp(
+		new URL("./convex-http.js", installedConfigUrl)
 	);
 	const { PRODUCTION_CONFIG: installedConfig } = await import(
 		installedConfigUrl.href
