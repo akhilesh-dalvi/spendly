@@ -1,11 +1,8 @@
 import type { Command } from "commander";
-import { ConvexHttpClient } from "convex/browser";
-import { makeFunctionReference } from "convex/server";
-import { ConvexError } from "convex/values";
 import { z } from "zod";
 import { createCredentialStore } from "../auth/credential-store.js";
 import { getActiveSession } from "../auth/session.js";
-import type { AuthReadyRuntimeConfig } from "../config.js";
+import { createConvexHttpSession, isConvexError } from "../convex-http.js";
 import {
 	createSpendlyOperations,
 	type SpendlyOperations,
@@ -65,7 +62,7 @@ const isCliErrorCode = (value: string): value is CliErrorCode =>
 	BACKEND_ERROR_CODES.has(value as CliErrorCode);
 
 const parseBackendError = (error: unknown): CliError | null => {
-	if (!(error instanceof ConvexError)) {
+	if (!isConvexError(error)) {
 		return null;
 	}
 	const parsed = backendErrorSchema.safeParse(error.data);
@@ -169,43 +166,6 @@ export const queryWithRetry = async <Result>(options: {
 	return await queryAttempt(0);
 };
 
-const createConvexQuery = (
-	config: AuthReadyRuntimeConfig,
-	idToken: string
-): {
-	dispose: () => void;
-	mutation: BackendMutation;
-	query: BackendQuery;
-} => {
-	const client = new ConvexHttpClient(config.convexUrl);
-	client.setAuth(idToken);
-	return {
-		dispose: () => client.clearAuth(),
-		mutation: async <Result>(
-			functionName: string,
-			args: Readonly<Record<string, unknown>>
-		): Promise<Result> => {
-			const reference = makeFunctionReference<
-				"mutation",
-				Record<string, unknown>,
-				Result
-			>(functionName);
-			return await client.mutation(reference, { ...args });
-		},
-		query: async <Result>(
-			functionName: string,
-			args: Readonly<Record<string, unknown>>
-		): Promise<Result> => {
-			const reference = makeFunctionReference<
-				"query",
-				Record<string, unknown>,
-				Result
-			>(functionName);
-			return await client.query(reference, { ...args });
-		},
-	};
-};
-
 export interface BackendCommandContext {
 	dispose: () => void;
 	globalOptions: ReturnType<typeof resolveGlobalOptions>;
@@ -273,7 +233,7 @@ export const createBackendCommandContext = async (
 				warn,
 			});
 		const session = await getActiveSession({ config, store });
-		backend = createConvexQuery(config, session.idToken);
+		backend = createConvexHttpSession(config.convexUrl, session.idToken);
 	}
 
 	const mutation = async <Result>(

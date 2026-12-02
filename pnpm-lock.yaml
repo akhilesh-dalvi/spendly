@@ -76,9 +76,6 @@ importers:
       commander:
         specifier: 14.0.3
         version: 14.0.3
-      convex:
-        specifier: 1.50.0
-        version: 1.50.0(@clerk/clerk-react@5.61.12(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
       jose:
         specifier: 6.2.17
         version: 6.2.17
@@ -92,6 +89,12 @@ importers:
       '@vitest/coverage-v8':
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.19.2)(msw@2.12.14(@types/node@24.19.2)(typescript@5.9.3))(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))(vitest@4.1.12)
+      convex:
+        specifier: 1.50.0
+        version: 1.50.0(@clerk/clerk-react@5.61.12(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       typescript:
         specifier: 5.9.3
         version: 5.9.3
