@@ -244,7 +244,7 @@ const createSourceFixture = () => {
 			draft: false,
 			tag_name: "v0.1.2",
 		},
-		[`actions/workflows/cli-ci.yml/runs?head_sha=${commit}&event=push&status=success&per_page=100`]:
+		[`actions/workflows/cli-ci.yml/runs?head_sha=${commit}&event=push&per_page=100`]:
 			{ workflow_runs: [run] },
 		"actions/runs/42": {
 			...run,
@@ -308,6 +308,24 @@ describe("hosted release identity guards", () => {
 		response.workflow_runs = [];
 		await expect(
 			verifyReleaseSource(fixture.environment, fixture.request, "publish")
+		).rejects.toThrow("complete CLI readiness suite");
+	});
+	it.each([
+		{ conclusion: "failure" },
+		{ conclusion: null, status: "in_progress" },
+		{ status: "in_progress" },
+		{ head_branch: "feature/unreviewed" },
+		{ head_sha: "b".repeat(40) },
+		{ event: "workflow_dispatch" },
+		{ head_repository: { full_name: "other/spendly" } },
+	])("rejects non-qualifying readiness evidence %j", async (overrides) => {
+		const fixture = createSourceFixture();
+		const response = Object.values(fixture.responses).find(
+			(value) => "workflow_runs" in value
+		);
+		Object.assign(response.workflow_runs[0], overrides);
+		await expect(
+			verifyReleaseSource(fixture.environment, fixture.request, "candidate")
 		).rejects.toThrow("complete CLI readiness suite");
 	});
 	it.each([

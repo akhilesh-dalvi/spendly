@@ -42,8 +42,9 @@ export const verifyReleaseSource = async (environment, request, mode) => {
 	if (mode === "identity") {
 		return;
 	}
+	// GitHub's status=success filter can omit completed, successful runs.
 	const runs = await request(
-		`actions/workflows/cli-ci.yml/runs?head_sha=${commit}&event=push&status=success&per_page=100`
+		`actions/workflows/cli-ci.yml/runs?head_sha=${commit}&event=push&per_page=100`
 	);
 	assertRelease(
 		runs.workflow_runs.some(
@@ -51,6 +52,7 @@ export const verifyReleaseSource = async (environment, request, mode) => {
 				workflowRun.head_sha === commit &&
 				workflowRun.head_branch === "master" &&
 				workflowRun.event === "push" &&
+				workflowRun.status === "completed" &&
 				workflowRun.conclusion === "success" &&
 				workflowRun.head_repository?.full_name === environment.GITHUB_REPOSITORY
 		),
