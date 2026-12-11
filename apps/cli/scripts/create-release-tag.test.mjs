@@ -15,7 +15,7 @@ const createFixture = (version = "0.1.0") => {
 	const commitPath = `commits/refs%2Ftags%2Fv${version}`;
 	const responses = {
 		"commits/master": { sha: commit },
-		[`actions/workflows/cli-ci.yml/runs?head_sha=${commit}&event=push&status=success&per_page=100`]:
+		[`actions/workflows/cli-ci.yml/runs?head_sha=${commit}&event=push&per_page=100`]:
 			{
 				workflow_runs: [
 					{
@@ -24,6 +24,7 @@ const createFixture = (version = "0.1.0") => {
 						head_branch: "master",
 						head_repository: { full_name: environment.GITHUB_REPOSITORY },
 						head_sha: commit,
+						status: "completed",
 					},
 				],
 			},
