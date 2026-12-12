@@ -13,9 +13,9 @@
     "validate": "node run.mjs validate"
   },
   "devDependencies": {
-    "@clerk/testing": "1.14.12",
-    "@playwright/test": "1.65.1",
-    "@types/node": "24.19.2",
+    "@clerk/testing": "1.14.14",
+    "@playwright/test": "1.65.2",
+    "@types/node": "24.19.4",
     "convex": "catalog:",
     "tsx": "4.23.15",
     "typescript": "catalog:",
