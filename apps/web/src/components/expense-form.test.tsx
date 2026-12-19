@@ -15,7 +15,6 @@ import {
 	type FunctionReturnType,
 	getFunctionName,
 } from "convex/server";
-import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExpenseForm } from "./expense-form";
 
@@ -33,8 +32,6 @@ function pendingMutation() {
 	return { promise, reject, resolve };
 }
 
-const REVIEW_BUTTON = "Review";
-const ADD_EXPENSE_BUTTON = "Add Expense";
 const FOOD_LABEL = /Food/;
 const NOTE_LABEL = /Note/;
 const CASH_LABEL = /Cash/;
@@ -75,22 +72,6 @@ vi.mock("convex/react", async () => {
 		useQuery: (ref: FunctionReference<"query">, args?: unknown) => {
 			mocks.query(name(ref), args);
 			return args === "skip" ? undefined : mocks.queries.get(name(ref));
-		},
-		useQuery_experimental: ({
-			args,
-			query,
-		}: {
-			args: unknown;
-			query: FunctionReference<"query">;
-		}) => {
-			mocks.query(name(query), args);
-			const data = mocks.queries.get(name(query));
-			if (data instanceof Error) {
-				return { error: data, status: "error" };
-			}
-			return data === undefined
-				? { status: "pending" }
-				: { data, status: "success" };
 		},
 	};
 });
@@ -280,137 +261,6 @@ async function enterAmount(value = "12.50") {
 }
 
 describe("ExpenseForm", () => {
-	const proposal: NonNullable<
-		FunctionReturnType<typeof api.expenses.previewCreate>
-	> = {
-		account: { balanceAfter: 125, balanceBefore: 150, name: "Cash" },
-		amount: 25,
-		category: {
-			name: "Food",
-			plannedAmount: 100,
-			spentAfter: 105,
-			spentBefore: 80,
-		},
-		categorySource: "history",
-		currency: "USD",
-		cycleName: "July budget",
-		date: "2026-07-10",
-		preferredCurrency: "USD",
-		snapshot: "original",
-		spentOn: "Lunch",
-		tagNames: [],
-	};
-
-	it("reviews category and balance impact without saving and returns to the intact draft", async () => {
-		fixture(api.expenses.previewCreate, proposal);
-		render(<ExpenseForm />);
-		const interaction = await enterAmount("25");
-		await interaction.type(screen.getByLabelText(NOTE_LABEL), "  Lunch  ");
-		await interaction.click(
-			screen.getByRole("button", { name: REVIEW_BUTTON })
-		);
-		expect(await screen.findByText("Inferred from history")).toBeVisible();
-		expect(
-			screen.getByText("Projected balance: $150.00 → $125.00")
-		).toBeVisible();
-		expect(screen.getByText("Spending: $80.00 → $105.00")).toBeVisible();
-		expect(
-			screen.getByText("$20.00 remaining → $5.00 over budget")
-		).toBeVisible();
-		expect(mocks.query).toHaveBeenCalledWith(
-			getFunctionName(api.expenses.previewCreate),
-			expect.objectContaining({ amount: 25, spentOn: "Lunch" })
-		);
-		expect(mocks.create).not.toHaveBeenCalled();
-		expect(mocks.createTag).not.toHaveBeenCalled();
-		await interaction.click(screen.getByRole("button", { name: "Edit draft" }));
-		expect(screen.getByLabelText("Amount")).toHaveValue("25");
-		expect(screen.getByLabelText(NOTE_LABEL)).toHaveValue("  Lunch  ");
-	});
-
-	it("requires a fresh review after the displayed projection changes and preserves Add another", async () => {
-		fixture(api.expenses.previewCreate, proposal);
-		const { rerender } = render(<ExpenseForm />);
-		const interaction = await enterAmount("25");
-		await interaction.click(
-			screen.getByRole("switch", { name: "Add another expense" })
-		);
-		await interaction.click(
-			screen.getByRole("button", { name: REVIEW_BUTTON })
-		);
-		await screen.findByText("Inferred from history");
-		fixture(api.expenses.previewCreate, {
-			...proposal,
-			account: null,
-			snapshot: "new",
-		});
-		rerender(<ExpenseForm />);
-		expect(
-			screen.queryByRole("button", { name: ADD_EXPENSE_BUTTON })
-		).not.toBeInTheDocument();
-		expect(mocks.create).not.toHaveBeenCalled();
-		await interaction.click(
-			screen.getByRole("button", { name: "Review changes" })
-		);
-		expect(screen.getByText("No account balance will change.")).toBeVisible();
-		await interaction.click(
-			screen.getByRole("button", { name: ADD_EXPENSE_BUTTON })
-		);
-		expect(mocks.create).toHaveBeenCalledExactlyOnceWith(
-			expect.objectContaining({
-				review: { requestId: expect.any(String), snapshot: "new" },
-			})
-		);
-		expect(await screen.findByLabelText("Amount")).toHaveValue("");
-	});
-
-	it("retries the identical submission after an unconfirmed save and blocks a stale commit", async () => {
-		fixture(api.expenses.previewCreate, proposal);
-		mocks.create.mockRejectedValueOnce(new Error("Disconnected"));
-		mocks.create.mockRejectedValueOnce(
-			new ConvexError("EXPENSE_REVIEW_CHANGED")
-		);
-		render(<ExpenseForm />);
-		const interaction = await enterAmount("25");
-		await interaction.click(
-			screen.getByRole("button", { name: REVIEW_BUTTON })
-		);
-		await interaction.click(
-			await screen.findByRole("button", { name: ADD_EXPENSE_BUTTON })
-		);
-		await interaction.click(
-			await screen.findByRole("button", { name: "Retry save" })
-		);
-		expect(mocks.create).toHaveBeenCalledTimes(2);
-		expect(mocks.create.mock.calls[1]).toEqual(mocks.create.mock.calls[0]);
-		expect(
-			await screen.findByRole("button", { name: "Review changes" })
-		).toBeDisabled();
-		await interaction.click(screen.getByRole("button", { name: "Edit draft" }));
-		expect(screen.getByLabelText("Amount")).toHaveValue("25");
-	});
-
-	it("returns to the draft without writing when the review query is unavailable", async () => {
-		mocks.queries.set(
-			getFunctionName(api.expenses.previewCreate),
-			new Error("Unavailable")
-		);
-		render(<ExpenseForm />);
-		const interaction = await enterAmount("25");
-		await interaction.click(
-			screen.getByRole("button", { name: REVIEW_BUTTON })
-		);
-		expect(
-			await screen.findByText("Review is unavailable.", { exact: false })
-		).toBeVisible();
-		expect(
-			screen.getByRole("button", { name: ADD_EXPENSE_BUTTON })
-		).toBeDisabled();
-		await interaction.click(screen.getByRole("button", { name: "Edit draft" }));
-		expect(screen.getByLabelText("Amount")).toHaveValue("25");
-		expect(mocks.create).not.toHaveBeenCalled();
-	});
-
 	it("associates account, category and tag controls with their labels", () => {
 		render(<ExpenseForm />);
 		expect(screen.getByRole("combobox", { name: "Account (optional)" })).toBe(

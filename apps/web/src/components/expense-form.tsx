@@ -4,7 +4,6 @@ import { api } from "@spendly/backend/convex/_generated/api";
 import type { Id } from "@spendly/backend/convex/_generated/dataModel";
 import { useForm, useStore } from "@tanstack/react-form";
 import { useMutation, useQuery } from "convex/react";
-import { ConvexError } from "convex/values";
 import { differenceInDays, format, formatDistanceToNow } from "date-fns";
 import {
 	AlertCircle,
@@ -31,12 +30,6 @@ import {
 import { toast } from "sonner";
 import { z } from "zod";
 import { AccountTypeIcon } from "@/components/account-type-icon";
-import {
-	type ExpenseCreateInput,
-	ExpenseCreateReview,
-	type ExpenseReviewConfirmation,
-	type ExpenseReviewSaveResult,
-} from "@/components/expense-create-review";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -80,21 +73,6 @@ interface ExpenseFormValues {
 	date: Date;
 	spentOn: string;
 	tagIds: string[];
-}
-
-function createInput(
-	value: ExpenseFormValues,
-	amount: number,
-	categoryId?: Id<"categories">
-): ExpenseCreateInput {
-	return {
-		accountId: (value.accountId as Id<"accounts">) || null,
-		amount,
-		categoryId,
-		date: format(value.date, "yyyy-MM-dd"),
-		spentOn: value.spentOn.trim() || undefined,
-		tagIds: value.tagIds as Id<"tags">[],
-	};
 }
 
 interface CyclePreviewData {
@@ -330,93 +308,6 @@ function ExpenseNoteField({
 	);
 }
 
-function ExpenseSubmitActions({
-	addAnother,
-	canReview,
-	canSubmit,
-	isEditing,
-	isSubmitting,
-	onAddAnotherChange,
-	onCancel,
-	onReview,
-}: {
-	addAnother: boolean;
-	canReview: boolean;
-	canSubmit: boolean;
-	isEditing: boolean;
-	isSubmitting: boolean;
-	onAddAnotherChange: (checked: boolean) => void;
-	onCancel?: () => void;
-	onReview: () => void;
-}) {
-	return (
-		<div className="flex flex-col gap-4">
-			{!isEditing && (
-				<div className="flex items-center space-x-2 px-1">
-					<Switch
-						checked={addAnother}
-						id="add-multiple"
-						onCheckedChange={onAddAnotherChange}
-					/>
-					<Label
-						className="cursor-pointer font-normal text-foreground text-sm"
-						htmlFor="add-multiple"
-					>
-						Add another expense
-					</Label>
-				</div>
-			)}
-			<div className="flex gap-2">
-				{!isEditing && (
-					<Button
-						className="flex-1"
-						disabled={!canReview}
-						onClick={onReview}
-						size="lg"
-						type="button"
-						variant="outline"
-					>
-						Review
-					</Button>
-				)}
-				<Button
-					className="flex-1"
-					disabled={!canSubmit}
-					size="lg"
-					type="submit"
-				>
-					{isSubmitting ? (
-						<>
-							<Loader2 className="mr-2 h-4 w-4 animate-spin" />
-							{isEditing ? "Saving..." : "Adding..."}
-						</>
-					) : (
-						<>
-							{isEditing ? (
-								<Save className="mr-2 h-4 w-4" />
-							) : (
-								<Plus className="mr-2 h-4 w-4" />
-							)}
-							{isEditing ? "Save Changes" : "Add Expense"}
-						</>
-					)}
-				</Button>
-			</div>
-			{Boolean(onCancel) && (
-				<Button
-					disabled={isSubmitting}
-					onClick={onCancel}
-					size="lg"
-					type="button"
-					variant="outline"
-				>
-					Cancel
-				</Button>
-			)}
-		</div>
-	);
-}
-
 export function ExpenseForm({
 	onCancel,
 	onSuccess,
@@ -441,10 +332,6 @@ export function ExpenseForm({
 		isEditing ? { includeArchived: true } : {}
 	);
 	const [addAnother, setAddAnother] = useState(false);
-	const [reviewDraft, setReviewDraft] = useState<{
-		input: ExpenseCreateInput;
-		value: ExpenseFormValues;
-	} | null>(null);
 
 	const categoryTypes = useQuery(api.categories.listTypes);
 
@@ -496,7 +383,14 @@ export function ExpenseForm({
 			return true;
 		}
 
-		await createExpense(createInput(value, value.amount, resolvedCategoryId));
+		await createExpense({
+			accountId: resolvedAccountId ?? null,
+			amount: Number(value.amount),
+			categoryId: resolvedCategoryId,
+			date: format(value.date, "yyyy-MM-dd"),
+			spentOn: value.spentOn || undefined,
+			tagIds: value.tagIds as Id<"tags">[],
+		});
 		toast.success("Expense added successfully");
 		return true;
 	};
@@ -517,7 +411,19 @@ export function ExpenseForm({
 					return;
 				}
 
-				finishSave(value);
+				if (!isEditing && addAnother) {
+					// Retain the submitted account choice, including Unassigned.
+					accountSelectionExplicit.current = true;
+					form.reset(
+						{ ...value, amount: undefined, spentOn: "" },
+						{ keepDefaultValues: true }
+					);
+				} else {
+					accountSelectionExplicit.current =
+						defaultValues?.accountId !== undefined;
+					form.reset();
+					onSuccess?.();
+				}
 			} catch (error) {
 				reportError(error, {
 					feature: "expenses",
@@ -537,26 +443,6 @@ export function ExpenseForm({
 			},
 		},
 	});
-
-	const finishSave = useCallback(
-		(value: ExpenseFormValues) => {
-			setReviewDraft(null);
-			if (!isEditing && addAnother) {
-				// Retain the submitted account choice, including Unassigned.
-				accountSelectionExplicit.current = true;
-				form.reset(
-					{ ...value, amount: undefined, spentOn: "" },
-					{ keepDefaultValues: true }
-				);
-			} else {
-				accountSelectionExplicit.current =
-					defaultValues?.accountId !== undefined;
-				form.reset();
-				onSuccess?.();
-			}
-		},
-		[addAnother, defaultValues?.accountId, form, isEditing, onSuccess]
-	);
 
 	const selectedDate = useStore(form.store, (state) => state.values.date);
 	const cycle = useQuery(api.cycles.getCurrent, {
@@ -597,13 +483,13 @@ export function ExpenseForm({
 
 	useEffect(() => {
 		if (
-			!(isEditing || reviewDraft || accountSelectionExplicit.current) &&
+			!(isEditing || accountSelectionExplicit.current) &&
 			defaultAccountId &&
 			!form.state.values.accountId
 		) {
 			form.setFieldValue("accountId", defaultAccountId);
 		}
-	}, [defaultAccountId, isEditing, form, reviewDraft]);
+	}, [defaultAccountId, isEditing, form]);
 
 	const handleSubmit = useCallback(
 		(event: React.FormEvent<HTMLFormElement>) => {
@@ -644,73 +530,6 @@ export function ExpenseForm({
 			form.setFieldValue("spentOn", event.target.value),
 		[form]
 	);
-
-	const canReview =
-		!isSubmitting &&
-		categorySelection.issue === null &&
-		accounts !== undefined &&
-		user !== undefined &&
-		recentExpenses !== undefined;
-	const openReview = useCallback(() => {
-		if (!canReview || form.state.isSubmitting) {
-			return;
-		}
-		const value = form.state.values;
-		const result = expenseSchema.shape.amount.safeParse(value.amount);
-		if (!result.success) {
-			toast.error("Please enter a valid amount");
-			return;
-		}
-		setReviewDraft({
-			input: createInput(value, result.data, categorySelection.categoryId),
-			value,
-		});
-	}, [canReview, categorySelection.categoryId, form]);
-	const editReview = useCallback(() => setReviewDraft(null), []);
-	const saveReview = useCallback(
-		async (
-			review: ExpenseReviewConfirmation
-		): Promise<ExpenseReviewSaveResult> => {
-			if (!reviewDraft) {
-				return "changed";
-			}
-			for (const warning of getSoftWarnings(
-				reviewDraft.input.amount,
-				reviewDraft.value.date
-			)) {
-				toast.warning(warning);
-			}
-			try {
-				await createExpense({ ...reviewDraft.input, review });
-			} catch (error) {
-				if (
-					error instanceof ConvexError &&
-					error.data === "EXPENSE_REVIEW_CHANGED"
-				) {
-					return "changed";
-				}
-				reportError(error, { feature: "expenses", operation: "create" });
-				return "failed";
-			}
-			toast.success("Expense added successfully");
-			finishSave(reviewDraft.value);
-			return "saved";
-		},
-		[createExpense, finishSave, reviewDraft]
-	);
-
-	if (reviewDraft) {
-		return (
-			<div className={className}>
-				<ExpenseCreateReview
-					addAnother={addAnother}
-					input={reviewDraft.input}
-					onEdit={editReview}
-					onSave={saveReview}
-				/>
-			</div>
-		);
-	}
 
 	return (
 		<div className={className}>
@@ -842,16 +661,56 @@ export function ExpenseForm({
 					)}
 				</form.Field>
 
-				<ExpenseSubmitActions
-					addAnother={addAnother}
-					canReview={canReview}
-					canSubmit={!isSubmitting && categorySelection.issue === null}
-					isEditing={isEditing}
-					isSubmitting={isSubmitting}
-					onAddAnotherChange={setAddAnother}
-					onCancel={onCancel}
-					onReview={openReview}
-				/>
+				<div className="flex flex-col gap-4">
+					{!isEditing && (
+						<div className="flex items-center space-x-2 px-1">
+							<Switch
+								checked={addAnother}
+								id="add-multiple"
+								onCheckedChange={setAddAnother}
+							/>
+							<Label
+								className="cursor-pointer font-normal text-foreground text-sm"
+								htmlFor="add-multiple"
+							>
+								Add another expense
+							</Label>
+						</div>
+					)}
+					<Button
+						className="w-full"
+						disabled={isSubmitting || categorySelection.issue !== null}
+						size="lg"
+						type="submit"
+					>
+						{isSubmitting ? (
+							<>
+								<Loader2 className="mr-2 h-4 w-4 animate-spin" />
+								{isEditing ? "Saving..." : "Adding..."}
+							</>
+						) : (
+							<>
+								{isEditing ? (
+									<Save className="mr-2 h-4 w-4" />
+								) : (
+									<Plus className="mr-2 h-4 w-4" />
+								)}
+								{isEditing ? "Save Changes" : "Add Expense"}
+							</>
+						)}
+					</Button>
+					{Boolean(onCancel) && (
+						<Button
+							disabled={isSubmitting}
+							onClick={onCancel}
+							size="lg"
+							type="button"
+							variant="outline"
+						>
+							Cancel
+						</Button>
+					)}
+				</div>
 			</form>
 		</div>
 	);

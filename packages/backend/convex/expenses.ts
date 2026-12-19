@@ -1,28 +1,19 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import {
-	type MutationCtx,
-	mutation,
-	type QueryCtx,
-	query,
-} from "./_generated/server";
+import { mutation, type QueryCtx, query } from "./_generated/server";
 import { resolveAccountTypeMetadata } from "./accountTypeHelpers";
 import { nullableResolvedAccountTypeFields } from "./accountTypeValidators";
 import { actionSourceValidator } from "./domain/actionSource";
 import { validateLocalDate } from "./domain/dates";
-import { projectExpenseCreateReview } from "./domain/expense-create-review";
 import {
 	commitExpenseCreate,
 	commitExpenseDelete,
 	commitExpenseUpdate,
-	type ExpenseCreateInput,
 	prepareExpenseCreate,
 	prepareExpenseUpdate,
 } from "./domain/expenseOperations";
-import { executeIdempotentMutation } from "./domain/idempotency";
 import {
 	getCurrentUser,
-	getCurrentUserOrNull,
 	validateAccountOwnership,
 	validateCategoryOwnership,
 } from "./helpers";
@@ -370,80 +361,24 @@ export const get = query({
 	returns: resolvedExpenseValidator,
 });
 
-const createExpenseFields = {
-	accountId: v.optional(v.union(v.id("accounts"), v.null())),
-	amount: v.number(),
-	categoryId: v.optional(v.id("categories")),
-	date: v.optional(v.string()),
-	spentOn: v.optional(v.string()),
-	tagIds: v.optional(v.array(v.id("tags"))),
-};
-
-async function getCreateReview(
-	ctx: QueryCtx | MutationCtx,
-	user: Doc<"users">,
-	input: ExpenseCreateInput
-) {
-	try {
-		const prepared = await prepareExpenseCreate(ctx, { input, user });
-		return {
-			prepared,
-			projection: await projectExpenseCreateReview(ctx, user, prepared),
-		};
-	} catch (error) {
-		if (error instanceof ConvexError) {
-			return null;
-		}
-		throw error;
-	}
-}
-
-export const previewCreate = query({
-	args: createExpenseFields,
-	handler: async (ctx, input) => {
-		const user = await getCurrentUserOrNull(ctx);
-		return user
-			? ((await getCreateReview(ctx, user, input))?.projection ?? null)
-			: null;
-	},
-});
-
 export const create = mutation({
 	args: {
-		...createExpenseFields,
-		review: v.optional(
-			v.object({ requestId: v.string(), snapshot: v.string() })
-		),
+		accountId: v.optional(v.union(v.id("accounts"), v.null())),
+		amount: v.number(),
+		categoryId: v.optional(v.id("categories")),
+		date: v.optional(v.string()),
+		spentOn: v.optional(v.string()),
+		tagIds: v.optional(v.array(v.id("tags"))),
 	},
-	handler: async (ctx, { review, ...input }) => {
+	handler: async (ctx, args) => {
 		const user = await getCurrentUser(ctx);
-		const execute = async () => {
-			let prepared: Awaited<ReturnType<typeof prepareExpenseCreate>>;
-			if (review) {
-				const latest = await getCreateReview(ctx, user, input);
-				if (latest?.projection.snapshot !== review.snapshot) {
-					throw new ConvexError("EXPENSE_REVIEW_CHANGED");
-				}
-				({ prepared } = latest);
-			} else {
-				prepared = await prepareExpenseCreate(ctx, { input, user });
-			}
-			const expense = await commitExpenseCreate(ctx, {
-				prepared,
-				source: "web",
-				userId: user._id,
-			});
-			return presentExpenseDocument(expense);
-		};
-		return review
-			? await executeIdempotentMutation(ctx, {
-					execute,
-					key: `web-expense:${review.requestId}`,
-					operation: "web.expenses.create",
-					request: { ...input, snapshot: review.snapshot },
-					userId: user._id,
-				})
-			: await execute();
+		const prepared = await prepareExpenseCreate(ctx, { input: args, user });
+		const expense = await commitExpenseCreate(ctx, {
+			prepared,
+			source: "web",
+			userId: user._id,
+		});
+		return presentExpenseDocument(expense);
 	},
 	returns: expenseValidator,
 });
