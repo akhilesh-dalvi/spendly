@@ -106,7 +106,7 @@ jobs:
           {
             printf '\nLive job outcome: **%s**.\n' "$LIVE_STATUS"
             printf 'Missing regression steps did not pass. Check setup/install, configuration, backend deploy/typecheck, auth/infrastructure and journey failures separately. A Web failure still permits CLI execution; prerequisite failures stop both surfaces.\n'
-            printf 'No traces, screenshots, videos, auth state, journals, environment files or raw deployment output are uploaded. Canceled runners may need scoped orphan recovery; see CONTRIBUTING.md.\n'
+            printf 'No traces, screenshots, videos, auth state, journals, environment files or raw deployment output are uploaded. Canceled runners may need scoped orphan recovery; see packages/e2e/README.md.\n'
           } >> "$GITHUB_STEP_SUMMARY"
 
   gate:

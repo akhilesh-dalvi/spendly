@@ -83,7 +83,7 @@ describe("CLI foundation", () => {
 
 			expect(exitCode).toBe(CLI_EXIT_CODE.success);
 			expect(help).toContain(
-				"Install from npm (next channel): npm install --global spendly@next"
+				"Install/update: npm install --global spendly@latest"
 			);
 			expect(help).not.toContain("Initial release");
 			expect(help).not.toContain("once published");

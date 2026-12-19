@@ -1,21 +1,23 @@
-# Feature Specs (scratch space)
+# Docs
 
-This folder is for **active, in-flight feature work only** - not long-lived documentation.
+## Scratch specs (`docs/features/`)
 
-## How to use it
+Active, in-flight work only. Delete the file when the feature ships.
 
-1. Create a spec under `docs/features/` when you start a feature, e.g. `docs/features/recurring-expenses.md`.
-2. Keep it short: goal, scope, open questions, and a rough task list.
-3. **Delete the file when the feature ships.** The code and tests are the source of truth.
+1. Copy [feature template](features/_template.md) to `docs/features/<name>.md`.
+2. Keep it short: goal, scope, open questions, rough task list.
+3. Ship -> delete. Code/tests are the source of truth.
 
-## What not to put here
+Do not put here: permanent API/route docs (read code), public CLI docs
+(`apps/web/content/docs/cli`), roadmaps (GitHub Issues), or duplicates of code/README.
 
-- Permanent API or route documentation (read the code instead)
-- Public Spendly CLI guides or command reference (put those in
-  `apps/web/content/docs/cli` for the Fumadocs site)
-- Project status checklists or roadmaps (use GitHub Issues)
-- Duplicates of `schema.ts`, README, or AGENTS.md
+## Reference snapshots (`docs/reference/`, historical)
 
-## Template
+Dated source audits kept deliberately. Verify against current code before relying.
 
-Copy `docs/features/_template.md` when starting something new.
+- [Web action inventory](reference/spendly-web-action-inventory.md)
+- [Web vs CLI feature matrix](reference/spendly-web-cli-feature-matrix.md)
+
+## Maintainer runbooks
+
+- [CLI release runbook](spendly-cli-release-runbook.md)
