@@ -1,5 +1,8 @@
 # Spendly Web vs CLI feature matrix
 
+> **Snapshot:** source-level comparison from November 2026. Verify against current
+> code before relying on it.
+
 Based on [Spendly web features and actions](spendly-web-action-inventory.md), with CLI availability checked against current command registrations, interactive flows, response schemas, and backend handlers.
 
 **Legend:** ✅ = supported; ❌ = no built-in action on that surface. Compare user outcomes, not identical interfaces. CLI support means a Spendly command, not custom scripts, direct backend calls, or opening the web app. Existing limitations in the web inventory still apply. Availability is a source-level snapshot, not live verification. Priorities below are proposed implementation sequencing, not delivery commitments.

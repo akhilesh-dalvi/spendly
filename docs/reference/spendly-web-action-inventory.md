@@ -1,5 +1,8 @@
 # Spendly web features and actions
 
+> **Snapshot:** source review started 2026-11-12, with later local follow-ups noted
+> inline. Verify against current code before relying on it.
+
 A page-by-page inventory of what users can view and do in the Spendly web app. Actions available from multiple pages are noted in each relevant section.
 
 **Reviewed:** Original review: 2026-11-12 against `origin/master` at `5c6a6b4`. Follow-up action-coverage audit against checkout `23df4e5` included route discovery, page/shared-control action searches, and inspection of recovery screens, modal dismissal, provenance, and form controls. A further cross-surface source review checked Web form payloads and shared backend operations against the CLI matrix, including copy-plan clearing, creation versus edits, onboarding, and provenance. Based on source inspection, not a signed-in browser test. Known limitations and configuration-dependent behavior are called out separately.
