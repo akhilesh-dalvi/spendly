@@ -143,7 +143,7 @@ For a surface-by-surface checklist and subsequent local expense follow-ups, see 
 | Tags | Searchable multiple selection; remove selected tags or create a tag inline |
 
 **Actions and defaults**
-- **R/W:** Review the cycle containing the selected date and create an expense.
+- **R/W:** Review the matching cycle, if any, and create an expense.
 - Account initially defaults to active user default, then the single latest expense's active account. Choosing Unassigned explicitly prevents default-account assignment; late-loading defaults do not replace that choice. The Unassigned dropdown option explains: This expense won’t affect any account balance. The field helper stays: Choose where this expense was paid from.
 - Category can prefill from `?categoryId=...` or the latest expense.
 - **W:** Create a tag immediately and select it; it remains saved even if the expense is abandoned.
@@ -153,11 +153,11 @@ For a surface-by-surface checklist and subsequent local expense follow-ups, see 
 - Warnings, not blocks: amount above 10,000, date over 90 days old, or over 30 days ahead.
 
 **Notes**
-- Web submission requires a cycle for the date, although the underlying operation supports cycle-less expenses.
-- Once the date's cycle/categories load, incompatible categories are cleared. Latest-expense category defaults apply only once and only within that cycle; explicit Uncategorized is preserved. Saving is disabled while cycle/categories are unavailable.
-- Unassigned submits explicit `accountId: null`: no account assignment, balance debit, or account ledger entry. It remains in expense history and counts toward the date-matching cycle budget. Add another retains Unassigned. Uncategorized can still trigger historical category inference.
+- After setup, dates outside all cycles are allowed. The expense appears in history without a category or cycle budget; Create cycle is optional.
+- Saving waits for the date lookup and any matching cycle’s categories. Incompatible categories must be removed or replaced, or the date changed. Latest-expense category defaults apply only once within the matching cycle.
+- Unassigned submits explicit `accountId: null`: no account assignment, balance debit, or account ledger entry. It remains in expense history and counts toward a cycle budget only if the date matches. Add another retains Unassigned. Within a cycle, Uncategorized can still trigger historical category inference.
 - No currency/exchange-rate field; account amounts may use the user's currency formatter. Expenses have no currency snapshot.
-- Normal page success resets the form and stays here; the separate selected-date state used for cycle/category queries is not reset with the form, so the lookup date can diverge from the reset date field. Modal success closes/returns unless Add another is enabled.
+- Normal page success resets the form and its date lookup. Modal success closes/returns unless Add another is enabled.
 
 ### `/expenses/[id]`
 
@@ -171,7 +171,7 @@ For a surface-by-surface checklist and subsequent local expense follow-ups, see 
 **Notes**
 - Date changes resolve the cycle; category must match it. Amount/account changes create compensating balance entries.
 - An existing archived account can remain assigned; switching to another archived account is rejected.
-- **W:** Selecting Uncategorized clears an existing category. Changing dates into another cycle clears an incompatible category and can save in the new cycle. Unlike creation, explicit category clearing does not invoke historical inference.
+- **W:** Selecting Uncategorized clears an existing category. Changing dates requires resolving any incompatible category before saving. Unlike creation, explicit category clearing does not invoke historical inference.
 - Blank note still does not clear an existing note; whitespace-only text is rejected by the backend, not treated as an explicit clear.
 - Created on displays the expense date, not its creation timestamp. Normal page shows non-web change information; modal omits it.
 - Web saves do not require a revision precondition, and missing/unowned records have no page-specific recovery screen.

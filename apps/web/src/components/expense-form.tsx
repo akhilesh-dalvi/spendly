@@ -208,26 +208,20 @@ function getExpenseNoteUpdate(draft: string, saved: string) {
 	return draft.trim() || null;
 }
 
-type CategorySelectionIssue = "loading" | "missing-cycle" | "incompatible";
+type CategorySelectionIssue = "loading" | "incompatible";
 
 const CATEGORY_SELECTION_ERRORS: Record<CategorySelectionIssue, string> = {
 	incompatible: "Resolve the previous category before saving.",
 	loading: "Wait for cycle and categories to finish loading.",
-	"missing-cycle":
-		"No expense cycle found for this date. Please create one first.",
 };
 
 function getExpenseCategorySelection(
 	categoryId: string,
 	cycle: CyclePreviewData | null | undefined,
-	categories: CategoryItem[] | undefined,
-	isEditing: boolean
+	categories: CategoryItem[] | undefined
 ): { categoryId?: Id<"categories">; issue: CategorySelectionIssue | null } {
 	if (cycle === undefined || (cycle !== null && categories === undefined)) {
 		return { issue: "loading" };
-	}
-	if (!isEditing && cycle === null) {
-		return { issue: "missing-cycle" };
 	}
 	const category = cycle
 		? categories?.find((item) => item._id === categoryId)
@@ -239,29 +233,22 @@ function getExpenseCategorySelection(
 }
 
 function MissingCycleNotice({ isEditing }: { isEditing: boolean }) {
-	if (isEditing) {
-		return (
-			<Alert role="status">
-				<Info />
-				<AlertTitle>No cycle for this date</AlertTitle>
-				<AlertDescription>
-					This expense won’t count toward a cycle budget.
-				</AlertDescription>
-			</Alert>
-		);
-	}
 	return (
-		<Alert className="flex items-center gap-3" role="status">
-			<AlertCircle />
-			<div className="flex-1">
-				<AlertTitle>No cycle for this date</AlertTitle>
-				<AlertDescription>
-					Choose another date or create a cycle to continue.
-				</AlertDescription>
-			</div>
-			<Button asChild size="sm">
-				<Link href="/cycles/new">Create cycle</Link>
-			</Button>
+		<Alert role="status">
+			<Info />
+			<AlertTitle>No cycle for this date</AlertTitle>
+			<AlertDescription>
+				<p>
+					{isEditing
+						? "This expense won’t count toward a cycle budget."
+						: "This expense will appear in your expense history but won’t count toward a cycle budget."}
+				</p>
+				{!isEditing && (
+					<Button asChild className="px-0" size="sm" variant="link">
+						<Link href="/cycles/new">Create cycle</Link>
+					</Button>
+				)}
+			</AlertDescription>
 		</Alert>
 	);
 }
@@ -338,25 +325,13 @@ export function ExpenseForm({
 		defaultValues?.accountId !== undefined
 	);
 	const accountDescriptionId = useId();
+	const [initialDate] = useState(() => new Date());
 	const [initialNote] = useState(() => defaultValues?.spentOn ?? "");
 	const accounts = useQuery(
 		api.accounts.list,
 		isEditing ? { includeArchived: true } : {}
 	);
 	const [addAnother, setAddAnother] = useState(false);
-
-	const [selectedDate, setSelectedDate] = useState<Date>(
-		defaultValues?.date || new Date()
-	);
-
-	const cycle = useQuery(api.cycles.getCurrent, {
-		date: format(selectedDate, "yyyy-MM-dd"),
-	});
-
-	const categories = useQuery(
-		api.categories.list,
-		cycle ? { cycleId: cycle._id } : "skip"
-	);
 
 	const categoryTypes = useQuery(api.categories.listTypes);
 
@@ -372,8 +347,7 @@ export function ExpenseForm({
 		const selection = getExpenseCategorySelection(
 			value.categoryId,
 			cycle,
-			categories,
-			isEditing
+			categories
 		);
 		if (selection.issue !== null) {
 			toast.error(CATEGORY_SELECTION_ERRORS[selection.issue]);
@@ -426,7 +400,7 @@ export function ExpenseForm({
 			accountId: defaultValues?.accountId ?? "",
 			amount: defaultValues?.amount ?? (undefined as number | undefined),
 			categoryId: defaultValues?.categoryId ?? "",
-			date: defaultValues?.date ?? new Date(),
+			date: defaultValues?.date ?? initialDate,
 			spentOn: initialNote,
 			tagIds: defaultValues?.tagIds ?? ([] as string[]),
 		},
@@ -440,13 +414,10 @@ export function ExpenseForm({
 				if (!isEditing && addAnother) {
 					// Retain the submitted account choice, including Unassigned.
 					accountSelectionExplicit.current = true;
-					form.reset();
-					setTimeout(() => {
-						form.setFieldValue("date", value.date);
-						form.setFieldValue("accountId", value.accountId);
-						form.setFieldValue("categoryId", value.categoryId);
-						form.setFieldValue("tagIds", value.tagIds);
-					}, 0);
+					form.reset(
+						{ ...value, amount: undefined, spentOn: "" },
+						{ keepDefaultValues: true }
+					);
 				} else {
 					accountSelectionExplicit.current =
 						defaultValues?.accountId !== undefined;
@@ -473,6 +444,16 @@ export function ExpenseForm({
 		},
 	});
 
+	const selectedDate = useStore(form.store, (state) => state.values.date);
+	const cycle = useQuery(api.cycles.getCurrent, {
+		date: format(selectedDate, "yyyy-MM-dd"),
+	});
+
+	const categories = useQuery(
+		api.categories.list,
+		cycle ? { cycleId: cycle._id } : "skip"
+	);
+
 	const isSubmitting = useStore(form.store, (state) => state.isSubmitting);
 	const draftCategoryId = useStore(
 		form.store,
@@ -481,34 +462,24 @@ export function ExpenseForm({
 	const categorySelection = getExpenseCategorySelection(
 		draftCategoryId,
 		cycle,
-		categories,
-		isEditing
+		categories
 	);
 	const categoryDefaultApplied = useRef(
 		isEditing || Boolean(defaultValues?.categoryId)
 	);
 
 	useEffect(() => {
-		if (isEditing || categories === undefined) {
+		if (categoryDefaultApplied.current || !categories || !recentExpenses) {
 			return;
 		}
-		const selectedCategoryId = form.state.values.categoryId;
+		categoryDefaultApplied.current = true;
 		if (
-			selectedCategoryId &&
-			!categories.some((category) => category._id === selectedCategoryId)
+			!form.state.values.categoryId &&
+			categories.some((category) => category._id === defaultCategoryId)
 		) {
-			form.setFieldValue("categoryId", "");
+			form.setFieldValue("categoryId", defaultCategoryId);
 		}
-		if (!categoryDefaultApplied.current && recentExpenses !== undefined) {
-			categoryDefaultApplied.current = true;
-			if (
-				!selectedCategoryId &&
-				categories.some((category) => category._id === defaultCategoryId)
-			) {
-				form.setFieldValue("categoryId", defaultCategoryId);
-			}
-		}
-	}, [categories, defaultCategoryId, recentExpenses, form, isEditing]);
+	}, [categories, defaultCategoryId, recentExpenses, form]);
 
 	useEffect(() => {
 		if (
@@ -550,7 +521,6 @@ export function ExpenseForm({
 		(date: Date | undefined) => {
 			if (date) {
 				form.setFieldValue("date", date);
-				setSelectedDate(date);
 			}
 		},
 		[form]

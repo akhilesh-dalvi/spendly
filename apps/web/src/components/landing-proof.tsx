@@ -3,7 +3,7 @@ import { CalendarRange, PencilLine, TrendingUp } from "lucide-react";
 const steps = [
 	{
 		description:
-			"Choose a date range - Spendly calls this a cycle. Use a month, payday to payday, or your trip dates. Your expense date must fall within this range.",
+			"Choose a date range - Spendly calls this a cycle. Use a month, payday to payday, or your trip dates. Expenses outside this range still appear in your history.",
 		icon: CalendarRange,
 		title: "Choose your dates",
 	},

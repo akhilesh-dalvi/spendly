@@ -273,7 +273,9 @@ describe("public marketing routes", () => {
 				.map((item) => [item.id, item.answer])
 		);
 		expect(answers.get("first-expense")).toContain("then create a cycle");
-		expect(answers.get("first-expense")).toContain("Enter an amount");
+		expect(answers.get("first-expense")).toContain(
+			"Enter the amount and the date you paid."
+		);
 		expect(answers.get("first-expense")).not.toContain("positive amount");
 		expect(
 			faqPageGroups
@@ -293,7 +295,12 @@ describe("public marketing routes", () => {
 			"July 1 as the start and August 1 as the end"
 		);
 		expect(answers.get("trip-cycle")).toContain("use a tag");
-		expect(answers.get("outside-cycle")).toContain("In the web app");
+		expect(answers.get("outside-cycle")).toContain(
+			"even if no cycle covers its date"
+		);
+		expect(answers.get("outside-cycle")).toContain(
+			"does not count toward a cycle budget"
+		);
 		expect(answers.get("outside-cycle")).toContain("Past dates are allowed.");
 		expect(answers.get("editable-history")).toContain(
 			"rather than assuming they have moved"
@@ -477,10 +484,10 @@ describe("public marketing routes", () => {
 			"Keep tracking even when spending goes over your plan."
 		);
 		expect(main).toHaveTextContent("Compare 2-5 cycles side by side");
+		expect(main).toHaveTextContent("Create your first cycle during setup.");
 		expect(main).toHaveTextContent(
-			"In the web app, create a cycle covering your expense date"
+			"you can save expenses outside your cycle dates."
 		);
-		expect(main).toHaveTextContent("then add an expense.");
 		expect(main).toHaveTextContent(
 			"Categories, tags, notes, and planned amounts are optional."
 		);
@@ -586,9 +593,7 @@ describe("public marketing routes", () => {
 			name: "Record expenses. See what changed.",
 		});
 		expect(hero).toHaveTextContent("cycles - date ranges you choose");
-		expect(hero).toHaveTextContent(
-			"In the app, create a cycle covering your expense date"
-		);
+		expect(hero).toHaveTextContent("even outside your cycle dates");
 		expect(screen.getByRole("link", { name: "Spendly CLI" })).toHaveAttribute(
 			"href",
 			"/docs/cli"
@@ -715,7 +720,7 @@ describe("public marketing routes", () => {
 		);
 		expect(workflow).toHaveTextContent("Enter an amount and date, then save.");
 		expect(workflow).toHaveTextContent(
-			"Your expense date must fall within this range."
+			"Expenses outside this range still appear in your history."
 		);
 		const tourHeadings = screen
 			.getAllByRole("heading", { level: 3 })
@@ -768,7 +773,7 @@ describe("public marketing routes", () => {
 			expect(question).toHaveAttribute("aria-expanded", "true");
 			expect(
 				screen.getByText(
-					"Create a cycle that covers the expense date before saving it. You can use past dates when recording an older expense."
+					"Save the expense with its actual date. It will appear in your expense history but won’t count toward a cycle budget."
 				)
 			).toBeVisible();
 			expect(screen.queryByText(SUPPORT_PROMPT)).not.toBeInTheDocument();
@@ -939,7 +944,7 @@ describe("marketing navigation and help", () => {
 		);
 		expect(
 			screen.getByText(
-				"Create a cycle that covers the expense date before saving it. You can use past dates when recording an older expense."
+				"Save the expense with its actual date. It will appear in your expense history but won’t count toward a cycle budget."
 			)
 		).toBeVisible();
 	});

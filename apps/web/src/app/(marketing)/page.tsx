@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import CallToAction from "@/components/call-to-action";
+import { outsideCycleAnswer } from "@/components/faq-data";
 import FaqSection from "@/components/faq-section";
 import FooterSection from "@/components/footer";
 import HeroSection from "@/components/hero-section";
@@ -39,8 +40,7 @@ const homeFaqItems = [
 		question: "Is Spendly free?",
 	},
 	{
-		answer:
-			"Create a cycle that covers the expense date before saving it. You can use past dates when recording an older expense.",
+		answer: outsideCycleAnswer,
 		id: "home-outside-cycle",
 		question: "What if my expense is outside my cycle dates?",
 	},

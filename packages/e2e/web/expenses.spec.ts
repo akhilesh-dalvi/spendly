@@ -131,6 +131,28 @@ test("creates an expense through the UI and persists it and the wallet balance a
 	await expect(page.getByText("$981.25", { exact: true })).toBeVisible();
 });
 
+test("saves outside all cycles in history and the wallet but not the cycle budget", async ({
+	page,
+	user,
+}) => {
+	const { accountId, cycleId, date } = await seedUser(user);
+	await user.mutation(api.cycles.update, { endDate: date, id: cycleId });
+	const expense = await addExpenseThroughUI(page, user, "E2E outside cycle");
+	expect(expense).toMatchObject({ accountId, amount: 18.75, date });
+	expect(expense.cycleId).toBeUndefined();
+	expect(expense.categoryId).toBeUndefined();
+	expect(
+		(await user.query(api.aggregations.getCycleSummary, { cycleId })).totalSpent
+	).toBe(0);
+	expect(
+		(await user.query(api.accounts.get, { accountId })).currentBalance
+	).toBe(981.25);
+	const ledger = await user.query(api.accounts.listTransactions, { accountId });
+	expect(ledger.filter((entry) => entry.expenseId === expense._id)).toEqual([
+		expect.objectContaining({ amount: -18.75, balanceAfter: 981.25 }),
+	]);
+});
+
 test("edits a direct expense detail URL and cancels then confirms deletion, restoring the balance", {
 	tag: "@smoke",
 }, async ({ page, user }) => {
