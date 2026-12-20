@@ -88,6 +88,10 @@ const examples: Readonly<Record<string, CommandExamples>> = {
 			'spendly cycles add --name "September" --start-date 2026-09-01 --end-date-exclusive 2026-10-01 --dry-run',
 		guided: "spendly cycles add --interactive --dry-run",
 	},
+	"cycles compare": {
+		flags:
+			"spendly cycles compare --cycle-id cycle_oct --cycle-id cycle_sep --assume-currency USD",
+	},
 	"cycles current": {
 		flags: "spendly cycles current --date 2026-09-14",
 		guided: "spendly cycles current --interactive",

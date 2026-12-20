@@ -121,10 +121,11 @@ const renderStackedRecord = (
 		.join("\n");
 };
 
-export const formatMoney = (amount: number, currency: string): string => {
-	const normalizedAmount = Object.is(amount, -0) ? 0 : amount;
-	return `${currency} ${amountFormatter.format(normalizedAmount)}`;
-};
+export const formatAmount = (amount: number): string =>
+	amountFormatter.format(Object.is(amount, -0) ? 0 : amount);
+
+export const formatMoney = (amount: number, currency: string): string =>
+	`${currency} ${formatAmount(amount)}`;
 
 const parseLocalDate = (value: string): Date =>
 	new Date(`${value}T00:00:00.000Z`);

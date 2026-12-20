@@ -41,6 +41,19 @@ remain, repeat the same search and filters with the supplied cursor. The guided
 expense picker still searches only its loaded page. `expenses totals` supports
 structured filters, not text search.
 
+## Compare expense cycles
+
+Find IDs with `spendly cycles list`, then compare 2–5 distinct cycles:
+
+```bash
+spendly cycles compare --cycle-id OCT_ID --cycle-id SEP_ID --assume-currency USD
+```
+
+Only supply a currency if you know the saved amounts use that common unit.
+The comparison does not convert values or verify historical denominations,
+and rejects any conflicting recorded account currency. Use
+`--json --non-interactive` for the same comparison in requested order.
+
 ## Scripts and agents
 
 ```bash

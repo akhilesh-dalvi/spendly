@@ -5,6 +5,7 @@ import {
 	type BackendCommandContext,
 	createBackendCommandContext,
 } from "../client/convex-client.js";
+import { preferredCurrencySchema } from "../core/operations.js";
 import { parseDate, resolveCommandDate } from "../domain/dates.js";
 import {
 	accountSchema,
@@ -44,6 +45,7 @@ import {
 	renderCategories,
 	renderContext,
 	renderCycle,
+	renderCycleComparison,
 	renderCycles,
 	renderExpense,
 	renderExpenses,
@@ -1022,6 +1024,59 @@ export const runCycleList = async (
 			context,
 			data: cycles,
 			human: renderCycles(cycles, resolveHumanRenderOptions(runtime.stdout)),
+			runtime,
+		});
+	});
+};
+
+export const runCycleCompare = async (
+	options: { assumeCurrency?: string; cycleId: string[] },
+	command: Command,
+	runtime: CliRuntime
+): Promise<void> => {
+	if (resolveGlobalOptions(command, runtime.environment).interactive) {
+		throw new CliError(
+			"INVALID_INPUT",
+			"Cycle comparison requires flags; find IDs with spendly cycles list"
+		);
+	}
+	const cycleIds = options.cycleId;
+	if (
+		cycleIds.length < 2 ||
+		cycleIds.length > 5 ||
+		cycleIds.some((id) => !id.trim()) ||
+		new Set(cycleIds).size !== cycleIds.length
+	) {
+		throw new CliError(
+			"INVALID_INPUT",
+			"Provide 2 to 5 distinct --cycle-id values from spendly cycles list"
+		);
+	}
+	const currency = preferredCurrencySchema.safeParse(
+		options.assumeCurrency?.trim().toUpperCase()
+	);
+	if (!currency.success) {
+		throw new CliError(
+			"INVALID_INPUT",
+			`Provide --assume-currency with a supported code: ${preferredCurrencySchema.options.join(", ")}`
+		);
+	}
+	await withBackend(command, runtime, async (context) => {
+		const data = await context.operations.invoke("cycles.compare", {
+			currency: currency.data,
+			cycleIds,
+		});
+		writeReadSuccess({
+			context,
+			data,
+			human: context.globalOptions.json
+				? ""
+				: renderCycleComparison(
+						data,
+						currency.data,
+						resolveHumanRenderOptions(runtime.stdout)
+					),
+			meta: { currency: currency.data, currencyBasis: "user_assumed" },
 			runtime,
 		});
 	});

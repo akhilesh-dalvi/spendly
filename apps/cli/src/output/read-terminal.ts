@@ -4,6 +4,7 @@ import type {
 	Category,
 	Context,
 	Cycle,
+	CycleComparison,
 	Expense,
 	Summary,
 	Tag,
@@ -11,6 +12,7 @@ import type {
 } from "../domain/read-schemas.js";
 import {
 	escapeTerminalText,
+	formatAmount,
 	formatInclusiveDateRange,
 	formatMoney,
 	type HumanRenderOptions,
@@ -194,6 +196,71 @@ export const renderSummary = (
 			}
 		),
 	].join("\n");
+
+const renderComparisonAmounts = ({
+	spent,
+	planned,
+}: {
+	spent: number;
+	planned: number | null;
+}): string =>
+	`${formatAmount(spent)} / ${planned === null ? "no plan" : formatAmount(planned)}`;
+
+const renderComparisonCell = (
+	cell: CycleComparison["rows"][number]["cells"][number]
+): string => {
+	if (!cell) {
+		return "—";
+	}
+	const notes: string[] = [];
+	if (cell.categories.length > 1) {
+		notes.push(`${cell.categories.length} merged`);
+	}
+	const hidden = cell.categories.filter((category) => category.hidden).length;
+	if (hidden > 0) {
+		notes.push(`${hidden} hidden`);
+	}
+	return (
+		renderComparisonAmounts(cell) +
+		(notes.length > 0 ? ` [${notes.join(", ")}]` : "")
+	);
+};
+
+export const renderCycleComparison = (
+	comparison: CycleComparison,
+	currency: string,
+	options: HumanRenderOptions = {}
+): string => {
+	const { cycles, rows } = comparison;
+	const headings = cycles.map((_, index) => `Cycle ${index + 1}`);
+	return [
+		renderHumanLines(
+			[
+				`Amounts in assumed ${currency}. No conversion; historical currency is not verified.`,
+				...cycles.map(
+					(cycle, index) =>
+						`${headings[index]}: ${escapeTerminalText(cycle.name)} (${formatInclusiveDateRange(cycle.startDate, cycle.endDateExclusive)})`
+				),
+				"Cells show spent / planned. — = no matching category.",
+			],
+			options
+		),
+		"",
+		renderHumanTable(
+			["CATEGORY", ...headings],
+			[
+				["Cycle totals", ...cycles.map(renderComparisonAmounts)],
+				...rows.map((row) => [
+					row.kind === "uncategorized"
+						? "Uncategorized (no category)"
+						: escapeTerminalText(row.name),
+					...row.cells.map(renderComparisonCell),
+				]),
+			],
+			{ ...options, emptyMessage: "No cycles to compare." }
+		),
+	].join("\n");
+};
 
 export const renderAccount = (
 	account: Account,

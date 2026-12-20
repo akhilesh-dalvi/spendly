@@ -93,6 +93,170 @@ const createFixtureQuery =
 		);
 	};
 
+const comparisonTotals = /Cycle totals +3\.00 \/ 10\.00 +0\.00 \/ no plan/u;
+const comparisonMerged = /Transit +3\.00 \/ 10\.00 \[2 merged, 1 hidden\] +—/u;
+
+describe("cycle comparison", () => {
+	const flags = [
+		"cycles",
+		"compare",
+		"--cycle-id",
+		"cycle-oct",
+		"--cycle-id",
+		"cycle-sep",
+		"--assume-currency",
+		"usd",
+	];
+	const response = {
+		cycles: [
+			{
+				endDateExclusive: "2026-11-01",
+				id: "cycle-oct",
+				name: "October",
+				planned: 10,
+				spent: 3,
+				startDate: "2026-10-01",
+			},
+			{
+				endDateExclusive: "2026-10-01",
+				id: "cycle-sep",
+				name: "September",
+				planned: null,
+				spent: 0,
+				startDate: "2026-09-01",
+			},
+		],
+		rows: [
+			{
+				cells: [
+					{
+						categories: [
+							{ hidden: true, id: "one" },
+							{ hidden: false, id: "two" },
+						],
+						planned: 10,
+						spent: 3,
+					},
+					null,
+				],
+				kind: "category",
+				name: "Transit",
+			},
+		],
+	};
+	const fixtures = { "cli/v1/cycles:compare": response };
+
+	it("issues one read in flag order and returns structured assumptions and amounts without prompts", async () => {
+		const calls: Array<{
+			args: Readonly<Record<string, unknown>>;
+			name: string;
+		}> = [];
+		const setup = createTestRuntime(createFixtureQuery(fixtures, calls));
+		expect(
+			await runCli([...flags, "--json", "--non-interactive"], setup.runtime)
+		).toBe(CLI_EXIT_CODE.success);
+		expect(calls).toEqual([
+			{
+				args: { currency: "USD", cycleIds: ["cycle-oct", "cycle-sep"] },
+				name: "cli/v1/cycles:compare",
+			},
+		]);
+		expect(JSON.parse(setup.getStdout())).toEqual({
+			data: response,
+			meta: { currency: "USD", currencyBasis: "user_assumed" },
+			schemaVersion: 1,
+		});
+		expect(setup.getStderr()).toBe("");
+	});
+
+	it("distinguishes a missing category from no plan and explains the currency assumption", async () => {
+		const setup = createTestRuntime(createFixtureQuery(fixtures));
+		expect(await runCli(flags, setup.runtime)).toBe(CLI_EXIT_CODE.success);
+		const stdout = setup.getStdout();
+		expect(stdout).toContain(
+			"Amounts in assumed USD. No conversion; historical currency is not verified."
+		);
+		expect(stdout).toContain("Cycle 1: October (Oct 1-31, 2026)");
+		expect(stdout).toContain("Cycle 2: September (Sep 1-30, 2026)");
+		expect(stdout).toMatch(comparisonTotals);
+		expect(stdout).toMatch(comparisonMerged);
+	});
+
+	it.each([
+		["--cycle-id", "cycle-sep"],
+		["--cycle-id", "cycle-sep", "--cycle-id", "cycle-sep"],
+		[
+			...Array.from({ length: 6 }, (_, index) => [
+				"--cycle-id",
+				`cycle-${index}`,
+			]).flat(),
+		],
+	])(
+		"rejects an invalid cycle selection before requesting data (%j)",
+		async (...cycleFlags) => {
+			const backend = createFixtureQuery();
+			const calls: string[] = [];
+			const setup = createTestRuntime(async (name, args) => {
+				calls.push(name);
+				return await backend(name, args);
+			});
+			expect(
+				await runCli(
+					[
+						"cycles",
+						"compare",
+						...cycleFlags,
+						"--assume-currency",
+						"USD",
+						"--json",
+					],
+					setup.runtime
+				)
+			).not.toBe(CLI_EXIT_CODE.success);
+			expect(calls).toEqual([]);
+			expect(JSON.parse(setup.getStdout())).toMatchObject({
+				error: {
+					code: "INVALID_INPUT",
+					message: expect.stringContaining("2 to 5 distinct"),
+				},
+			});
+		}
+	);
+
+	it("explains the currency assumption in command help", async () => {
+		const setup = createTestRuntime(createFixtureQuery());
+		expect(await runCli(["cycles", "compare", "--help"], setup.runtime)).toBe(
+			CLI_EXIT_CODE.success
+		);
+		expect(setup.getStdout()).toContain(
+			"Use --assume-currency only if you know the saved amounts share that currency."
+		);
+		expect(setup.getStdout()).toContain(
+			"Spendly does not convert amounts or verify their historical currency."
+		);
+	});
+
+	it("requires explicit currency and does not offer a guided comparison", async () => {
+		const setup = createTestRuntime(createFixtureQuery());
+		expect(
+			await runCli([...flags.slice(0, -2), "--json"], setup.runtime)
+		).not.toBe(CLI_EXIT_CODE.success);
+		expect(JSON.parse(setup.getStdout())).toMatchObject({
+			error: {
+				code: "INVALID_INPUT",
+				message: expect.stringContaining("--assume-currency"),
+			},
+		});
+		const interactive = createTestRuntime(createFixtureQuery());
+		expect(
+			await runCli([...flags, "--interactive"], interactive.runtime)
+		).not.toBe(CLI_EXIT_CODE.success);
+		expect(interactive.getStderr()).toContain(
+			"Cycle comparison requires flags"
+		);
+	});
+});
+
 describe("expense history search", () => {
 	it("continues through empty windows and preserves the JSON contract", async () => {
 		const fixture = createFixtureQuery({

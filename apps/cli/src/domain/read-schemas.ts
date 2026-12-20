@@ -155,6 +155,39 @@ export const summarySchema = z.object({
 	),
 });
 
+const comparisonAmounts = {
+	planned: z.number().finite().nullable(),
+	spent: z.number().finite(),
+};
+export const cycleComparisonSchema = z
+	.object({
+		cycles: z
+			.array(cycleSchema.omit({ createdAt: true }).extend(comparisonAmounts))
+			.min(2)
+			.max(5),
+		rows: z.array(
+			z.object({
+				cells: z.array(
+					z
+						.object({
+							...comparisonAmounts,
+							categories: z.array(
+								z.object({ hidden: z.boolean(), id: idSchema })
+							),
+						})
+						.nullable()
+				),
+				kind: z.enum(["category", "uncategorized"]),
+				name: z.string(),
+			})
+		),
+	})
+	.refine(({ cycles, rows }) =>
+		rows.every(({ cells }) => cells.length === cycles.length)
+	);
+
+export type CycleComparison = z.infer<typeof cycleComparisonSchema>;
+
 export const contextSchema = z.object({
 	accounts: z.array(accountSchema),
 	accountsOnboardingStatus: z.enum(["pending", "skipped", "completed"]),

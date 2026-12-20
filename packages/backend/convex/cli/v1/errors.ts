@@ -109,6 +109,12 @@ const DOMAIN_CODE_MAP: Record<string, CliDomainErrorCode> = {
 	CATEGORY_PLAN_REPAIR_REQUIRED: "CATEGORY_PLAN_REPAIR_REQUIRED",
 	CATEGORY_TYPE_LIMIT_REACHED: "CATEGORY_TYPE_LIMIT_REACHED",
 	CATEGORY_TYPE_NAME_CONFLICT: "CATEGORY_TYPE_NAME_CONFLICT",
+	CYCLE_COMPARE_CATEGORY_MISMATCH: "INVALID_INPUT",
+	CYCLE_COMPARE_CURRENCY_MISMATCH: "INVALID_INPUT",
+	CYCLE_COMPARE_CURRENCY_REQUIRED: "INVALID_INPUT",
+	CYCLE_COMPARE_LIMIT: "RESOURCE_LIMIT_EXCEEDED",
+	CYCLE_COMPARE_OUT_OF_RANGE: "RESOURCE_LIMIT_EXCEEDED",
+	CYCLE_COMPARE_SELECTION: "INVALID_INPUT",
 	CYCLE_COPY_CONFLICT: "CYCLE_COPY_CONFLICT",
 	CYCLE_HAS_EXPENSES: "CYCLE_HAS_EXPENSES",
 	CYCLE_OVERLAP: "CYCLE_OVERLAP",
@@ -155,6 +161,16 @@ const DOMAIN_CODE_MAP: Record<string, CliDomainErrorCode> = {
 };
 
 const DOMAIN_MESSAGE_OVERRIDES: Record<string, string> = {
+	CYCLE_COMPARE_CATEGORY_MISMATCH:
+		"An expense refers to a category outside its cycle; correct the assignment before comparing",
+	CYCLE_COMPARE_CURRENCY_MISMATCH:
+		"An expense account has a recorded currency different from the assumed currency; choose compatible cycles",
+	CYCLE_COMPARE_CURRENCY_REQUIRED: "Provide a supported assumed currency",
+	CYCLE_COMPARE_LIMIT:
+		"Cannot compare all records within the scan limit (5,000 expenses and 1,000 categories across the selection); select fewer or smaller cycles",
+	CYCLE_COMPARE_OUT_OF_RANGE:
+		"A comparison amount exceeds the supported numeric range",
+	CYCLE_COMPARE_SELECTION: "Select 2 to 5 distinct cycle IDs",
 	EXPENSE_SEARCH_CURSOR_MISMATCH:
 		"Repeat the same expense search, filters, and page size or start without a cursor",
 	EXPENSE_SEARCH_SCAN_LIMIT:

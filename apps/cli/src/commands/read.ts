@@ -124,6 +124,32 @@ export const registerReadCommands = (
 			await runCycleList(command, runtime);
 		});
 	cycles
+		.command("compare")
+		.description("Compare actual spending and plans across 2 to 5 cycles")
+		.option(
+			"--cycle-id <id>",
+			"stable cycle ID from cycles list; repeatable",
+			collectOption,
+			[]
+		)
+		.option(
+			"--assume-currency <code>",
+			"required currency code for all selected amounts"
+		)
+		.addHelpText(
+			"after",
+			"\nUse --assume-currency only if you know the saved amounts share that currency.\nSpendly does not convert amounts or verify their historical currency."
+		)
+		.action(
+			async (
+				options: { assumeCurrency?: string; cycleId: string[] },
+				command: Command
+			) => {
+				const { runCycleCompare } = await import("./read-actions.js");
+				await runCycleCompare(options, command, runtime);
+			}
+		);
+	cycles
 		.command("current")
 		.description("Show the cycle containing a local date")
 		.option("--date <date>", "date in YYYY-MM-DD")

@@ -33,6 +33,7 @@ import {
 	accountTypeSchema,
 	categorySchema,
 	contextSchema,
+	cycleComparisonSchema,
 	cycleSchema,
 	expensePageSchema,
 	expenseSchema,
@@ -589,6 +590,21 @@ export const operationDefinitions = {
 		inputSchema: contextInputSchema,
 		mode: "query",
 		outputSchema: contextSchema,
+	},
+	"cycles.compare": {
+		functionName: "cli/v1/cycles:compare",
+		inputSchema: z
+			.object({
+				currency: preferredCurrencySchema,
+				cycleIds: z
+					.array(idSchema)
+					.min(2)
+					.max(5)
+					.refine((ids) => new Set(ids).size === ids.length),
+			})
+			.strict(),
+		mode: "query",
+		outputSchema: cycleComparisonSchema,
 	},
 	"cycles.create": {
 		commit: true,

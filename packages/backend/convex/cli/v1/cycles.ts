@@ -19,6 +19,7 @@ import {
 } from "../../domain/idempotency";
 import { getRevision } from "../../domain/revisions";
 import { getCurrentUser, validateCycleOwnership } from "../../helpers";
+import { compareCycles, cycleComparisonValidator } from "./cycleComparison";
 import { withCliErrors } from "./errors";
 import { presentCycleDetail } from "./presenters";
 import {
@@ -91,6 +92,16 @@ export const get = query({
 			);
 		}),
 	returns: cycleDetailValidator,
+});
+
+export const compare = query({
+	args: { currency: v.string(), cycleIds: v.array(v.string()) },
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			return await compareCycles(ctx, user._id, args);
+		}),
+	returns: cycleComparisonValidator,
 });
 
 export const previewCreate = query({
