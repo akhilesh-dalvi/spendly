@@ -326,12 +326,12 @@ There is no standalone `/categories` list page. Category lists and management ap
 ### `/accounts/new`
 
 **Actions**
-- **W:** Create account with name, active account type, and finite opening balance; zero/negative balances allowed.
-- First active type is preselected. Opening balance defaults zero; blank balance also becomes zero.
+- **W:** Create an account with a name, active type, opening balance, and opening date; zero and negative balances are allowed.
+- First active type is preselected. Opening balance defaults to zero; blank balance also becomes zero. Opening date defaults to local today and allows earlier dates.
 - Open Manage account types if no active type exists.
 - Success opens account detail; Back returns to accounts.
 
-**Effects:** Creates active account with opening/current balance and opening ledger entry dated server UTC today. Sets default if none exists and marks optional account setup complete as needed.
+**Effects:** Creates an active account and one opening ledger entry. The opening date applies to that entry only, not the account’s creation time. Sets the default account if none exists and marks optional account setup complete as needed.
 
 **Notes:** No currency selector, opening date/note, default checkbox, or inline type management. The shared form's type-management controls are not enabled on this route.
 

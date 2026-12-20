@@ -4,7 +4,7 @@ import type { Doc, Id } from "@spendly/backend/convex/_generated/dataModel";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccountForm } from "./account-form";
 
 const mocks = vi.hoisted(() => ({
@@ -63,9 +63,12 @@ const accountId = "account-1" as Id<"accounts">;
 const OLD_CREDIT = /Old credit/;
 const LIABILITY_DESCRIPTION = /Tracks money owed/;
 const OPENING_BALANCE = /Opening balance/;
+const OPENING_DATE = "Opening date";
+const TODAY = "2026-09-02";
 const ARCHIVED_CREDIT = /Old credit.*Archived/;
 
 beforeEach(() => {
+	vi.setSystemTime(new Date(2026, 8, 2, 23, 55));
 	vi.clearAllMocks();
 	mocks.query.mockImplementation(
 		(reference: Parameters<typeof getFunctionName>[0]) =>
@@ -78,6 +81,8 @@ beforeEach(() => {
 	mocks.createType.mockResolvedValue(credit);
 	mocks.updateType.mockResolvedValue(credit);
 });
+
+afterEach(() => vi.useRealTimers());
 
 describe("AccountForm", () => {
 	it("requires a non-whitespace name and creates an account with a negative opening balance", async () => {
@@ -102,14 +107,43 @@ describe("AccountForm", () => {
 		expect(screen.getByText(LIABILITY_DESCRIPTION)).toBeVisible();
 		await user.clear(screen.getByLabelText("Opening balance (INR)"));
 		await user.type(screen.getByLabelText("Opening balance (INR)"), "-120.50");
+		fireEvent.change(screen.getByLabelText(OPENING_DATE), {
+			target: { value: "2024-02-29" },
+		});
 		await user.click(screen.getByRole("button", { name: "Create account" }));
 		await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(accountId));
 		expect(mocks.create).toHaveBeenCalledWith({
 			accountTypeId: credit._id,
+			date: "2024-02-29",
 			name: "Everyday",
 			startingBalance: -120.5,
 		});
 		expect(mocks.success).toHaveBeenCalledWith("Account created");
+	});
+
+	it.each([
+		["", "Enter an opening date."],
+		["2026-09-03", "Choose today or an earlier date."],
+	])("rejects opening date %j", (date, message) => {
+		render(
+			<AccountForm
+				defaultCurrency="USD"
+				defaultValues={{ accountTypeId: checking._id, name: "Cash" }}
+				onSuccess={vi.fn()}
+			/>
+		);
+		const input = screen.getByLabelText(OPENING_DATE);
+		expect(input).toHaveAttribute("max", TODAY);
+		fireEvent.change(input, { target: { value: date } });
+		expect(input).toBeInvalid();
+		const form = input.closest("form");
+		if (!form) {
+			throw new Error("Missing account form");
+		}
+		fireEvent.submit(form);
+		expect(input).toHaveAttribute("aria-invalid", "true");
+		expect(screen.getByText(message)).toBeVisible();
+		expect(mocks.create).not.toHaveBeenCalled();
 	});
 
 	it("disables loading and unavailable types, provides management navigation and validates forced submission", async () => {
@@ -151,6 +185,7 @@ describe("AccountForm", () => {
 		);
 		expect(screen.getByText("Current type is archived")).toBeVisible();
 		expect(screen.queryByLabelText(OPENING_BALANCE)).not.toBeInTheDocument();
+		expect(screen.queryByLabelText(OPENING_DATE)).not.toBeInTheDocument();
 		await user.click(screen.getByLabelText("Account type"));
 		expect(screen.getByRole("option", { name: ARCHIVED_CREDIT })).toBeVisible();
 		await user.keyboard("{Escape}");
@@ -199,6 +234,7 @@ describe("AccountForm", () => {
 		).toBeDisabled();
 		expect(mocks.create).toHaveBeenCalledWith({
 			accountTypeId: checking._id,
+			date: TODAY,
 			name: "Cash",
 			startingBalance: 0,
 		});
@@ -298,6 +334,7 @@ describe("AccountForm", () => {
 		await waitFor(() =>
 			expect(mocks.create).toHaveBeenCalledWith({
 				accountTypeId: credit._id,
+				date: TODAY,
 				name: "My card",
 				startingBalance: 0,
 			})

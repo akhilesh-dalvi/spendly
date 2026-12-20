@@ -3,6 +3,7 @@
 import { api } from "@spendly/backend/convex/_generated/api";
 import type { Doc, Id } from "@spendly/backend/convex/_generated/dataModel";
 import { useMutation, useQuery } from "convex/react";
+import { format } from "date-fns";
 import {
 	CircleAlert,
 	Info,
@@ -36,6 +37,23 @@ import {
 } from "@/components/ui/select";
 import { getAccountActionErrorMessage } from "@/lib/accounts";
 import { reportError } from "@/lib/report-error";
+
+const getLocalToday = () => format(new Date(), "yyyy-MM-dd");
+
+function getOpeningEntryErrors(balance: number, date: string) {
+	let openingDateError: string | undefined;
+	if (!date) {
+		openingDateError = "Enter an opening date.";
+	} else if (date > getLocalToday()) {
+		openingDateError = "Choose today or an earlier date.";
+	}
+	return {
+		balanceError: Number.isFinite(balance)
+			? undefined
+			: "Enter a valid opening balance.",
+		openingDateError,
+	};
+}
 
 interface AccountFormDefaults {
 	accountTypeId: Id<"account_types">;
@@ -190,9 +208,11 @@ export function AccountForm({
 		Id<"account_types"> | undefined
 	>(undefined);
 	const [startingBalance, setStartingBalance] = useState("0");
+	const [openingDate, setOpeningDate] = useState(getLocalToday);
 	const [nameError, setNameError] = useState<string>();
 	const [accountTypeError, setAccountTypeError] = useState<string>();
 	const [balanceError, setBalanceError] = useState<string>();
+	const [openingDateError, setOpeningDateError] = useState<string>();
 	const [isSubmitting, setIsSubmitting] = useState(false);
 	const [isAccountTypeSelectOpen, setIsAccountTypeSelectOpen] = useState(false);
 	const [accountTypeDialogMode, setAccountTypeDialogMode] = useState<
@@ -238,6 +258,13 @@ export function AccountForm({
 			setStartingBalance(event.target.value),
 		[]
 	);
+	const changeOpeningDate = useCallback(
+		(event: React.ChangeEvent<HTMLInputElement>) => {
+			setOpeningDate(event.target.value);
+			setOpeningDateError(undefined);
+		},
+		[]
+	);
 	const selectType = useCallback((id: Id<"account_types">) => {
 		setAccountTypeId(id);
 		setAccountTypeError(undefined);
@@ -265,17 +292,19 @@ export function AccountForm({
 			const nextAccountTypeError = resolvedAccountTypeId
 				? undefined
 				: "Choose an account type.";
-			const nextBalanceError = Number.isFinite(parsedBalance)
-				? undefined
-				: "Enter a valid opening balance.";
+			const {
+				balanceError: nextBalanceError,
+				openingDateError: nextOpeningDateError,
+			} = isEditing ? {} : getOpeningEntryErrors(parsedBalance, openingDate);
 
 			setNameError(nextNameError);
 			setAccountTypeError(nextAccountTypeError);
 			setBalanceError(nextBalanceError);
+			setOpeningDateError(nextOpeningDateError);
 			if (
 				nextNameError ||
-				nextAccountTypeError ||
-				(!isEditing && nextBalanceError) ||
+				nextBalanceError ||
+				nextOpeningDateError ||
 				!resolvedAccountTypeId
 			) {
 				return;
@@ -296,6 +325,7 @@ export function AccountForm({
 
 				const account = await createAccount({
 					accountTypeId: resolvedAccountTypeId,
+					date: openingDate,
 					name: normalizedName,
 					startingBalance: parsedBalance,
 				});
@@ -322,6 +352,7 @@ export function AccountForm({
 		[
 			name,
 			startingBalance,
+			openingDate,
 			resolvedAccountTypeId,
 			isEditing,
 			accountId,
@@ -384,6 +415,26 @@ export function AccountForm({
 								cannot be edited later.
 							</FieldDescription>
 							<FieldError>{balanceError}</FieldError>
+						</Field>
+					)}
+					{isEditing ? null : (
+						<Field data-invalid={Boolean(openingDateError)}>
+							<FieldLabel htmlFor="opening-date">Opening date</FieldLabel>
+							<Input
+								aria-describedby="opening-date-description"
+								aria-invalid={Boolean(openingDateError)}
+								id="opening-date"
+								max={getLocalToday()}
+								onChange={changeOpeningDate}
+								required
+								type="date"
+								value={openingDate}
+							/>
+							<FieldDescription id="opening-date-description">
+								Pick an earlier date if the balance is from another day. This
+								dates only the opening balance entry.
+							</FieldDescription>
+							<FieldError>{openingDateError}</FieldError>
 						</Field>
 					)}
 				</FieldGroup>

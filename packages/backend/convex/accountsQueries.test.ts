@@ -105,6 +105,91 @@ describe("web account queries and ledger", () => {
 		});
 	});
 
+	it("dates only the opening ledger entry, preserving balances and default account behavior", async () => {
+		const { owner, accountType } = await setup();
+		const date = "2024-02-29";
+		const first = await owner.mutation(api.accounts.create, {
+			accountTypeId: accountType._id,
+			date,
+			name: "First",
+			startingBalance: 0,
+		});
+		const second = await owner.mutation(api.accounts.create, {
+			accountTypeId: accountType._id,
+			date,
+			name: "Second",
+			startingBalance: -25,
+		});
+		const openingEntries = await owner.query(api.accounts.listTransactions, {});
+		expect(openingEntries).toHaveLength(2);
+		for (const [account, balance] of [
+			[first, 0],
+			[second, -25],
+		] as const) {
+			expect(account).toMatchObject({
+				currentBalance: balance,
+				startingBalance: balance,
+			});
+			expect(account.createdAt).toBeGreaterThan(Date.parse(date));
+			expect(
+				openingEntries.filter((entry) => entry.accountId === account._id)
+			).toMatchObject([
+				{
+					amount: balance,
+					balanceAfter: balance,
+					createdAt: account.createdAt,
+					date,
+					source: "web",
+					type: "opening_balance",
+				},
+			]);
+		}
+		expect(await owner.query(api.users.get, {})).toMatchObject({
+			accountsOnboardingStatus: "completed",
+			defaultAccountId: first._id,
+		});
+		await owner.mutation(api.accounts.updateBalance, {
+			accountId: second._id,
+			date: "2024-03-01",
+			newBalance: 5,
+		});
+		const ledger = await owner.query(api.accounts.listTransactions, {
+			accountId: second._id,
+		});
+		expect(ledger).toMatchObject([
+			{ balanceAfter: 5, date: "2024-03-01", type: "manual_adjustment" },
+			{ balanceAfter: -25, date, type: "opening_balance" },
+		]);
+	});
+
+	it("keeps the omitted-date fallback and rejects impossible dates without writes", async () => {
+		const { owner, accountType } = await setup();
+		const args = {
+			accountTypeId: accountType._id,
+			name: "Cash",
+			startingBalance: 20,
+		};
+		await expect(
+			owner.mutation(api.accounts.create, { ...args, date: "2026-02-29" })
+		).rejects.toThrow("INVALID_DATE");
+		expect(await owner.query(api.accounts.list, {})).toEqual([]);
+		expect(await owner.query(api.accounts.listTransactions, {})).toEqual([]);
+		expect(await owner.query(api.users.get, {})).toMatchObject({
+			accountsOnboardingStatus: "pending",
+		});
+		const account = await owner.mutation(api.accounts.create, args);
+		expect(
+			await owner.query(api.accounts.listTransactions, {
+				accountId: account._id,
+			})
+		).toMatchObject([
+			{
+				date: new Date(account.createdAt).toISOString().slice(0, 10),
+				type: "opening_balance",
+			},
+		]);
+	});
+
 	it("preserves balances and ledger entries through adjustments, transfers, and pagination", async () => {
 		const { owner, accountType } = await setup();
 		const from = await owner.mutation(api.accounts.create, {

@@ -8,7 +8,7 @@ Based on [Spendly web features and actions](spendly-web-action-inventory.md), wi
 
 **Cycle-copy parity follow-up:** Local Web cycle creation now supports explicit zero-category copying while retaining the selected source. Mocked form/navigation/dialog regressions and `convex-test` public Web API tests distinguish omitted selection (all) from `[]` (none). Browser review is limited to unsaved form states; no live cycle was created, no backend sync was needed, and no production build is claimed. The cycle-copy notes below supersede the original inventory limitations.
 
-**Overall:** Web (130/151) · CLI (88/151). Counts show supported feature rows out of rows available on at least one surface; table headers show section counts. The 17 rows in Unsupported on both are excluded from overall counts. Rows include product actions and surface-specific controls, so these counts are a checklist, not a weighted feature-parity score.
+**Overall:** Web (131/151) · CLI (88/151). Counts show supported feature rows out of rows available on at least one surface; table headers show section counts. The 17 rows in Unsupported on both are excluded from overall counts. Rows include product actions and surface-specific controls, so these counts are a checklist, not a weighted feature-parity score.
 
 **Implementation priorities:** **P1** = first (core entry/editing, assignment correctness, and essential CLI creation); **P2** = next (reporting, lifecycle management, workflow improvements, and broader feature coverage); **P3** = last (polish, advanced/destructive operations, integrations, and monetization). Within each priority, implement Web gaps before CLI gaps: **P1 Web → P1 CLI → P2 Web → P2 CLI → P3 Web → P3 CLI**. Existing features use **—**; **N/A** means an intentionally surface-specific control, not a proposed implementation gap. Availability counts reflect the source-level ✅/❌ markers, including N/A rows, not deployment state.
 
@@ -21,9 +21,9 @@ Counts include only missing features assigned P1–P3, including Unsupported on 
 | Priority | Web | CLI | Total |
 | --- | ---: | ---: | ---: |
 | P1 | 0 | 2 | 2 |
-| P2 | 8 | 41 | 49 |
+| P2 | 7 | 41 | 48 |
 | P3 | 12 | 15 | 27 |
-| **Total** | **20** | **58** | **78** |
+| **Total** | **19** | **58** | **77** |
 
 A feature missing on both surfaces counts once per surface; Total counts implementation gaps, not unique features.
 
@@ -129,7 +129,7 @@ A feature missing on both surfaces counts once per surface; Total counts impleme
 
 ## Financial accounts
 
-| Feature | Web (12/13) | CLI (12/13) | Web priority | CLI priority |
+| Feature | Web (13/13) | CLI (12/13) | Web priority | CLI priority |
 | --- | :---: | :---: | :---: | :---: |
 | List active and archived accounts | ✅ | ✅ | — | — |
 | View account details, balance, type, currency, and default status | ✅ | ✅ | — | — |
@@ -137,7 +137,7 @@ A feature missing on both surfaces counts once per surface; Total counts impleme
 | View paginated account ledger history | ✅ | ✅ | — | — |
 | Read non-web provenance on accounts and individual ledger entries | ✅ | ❌ | — | P2 |
 | Create an account with name, type, and opening balance | ✅ | ✅ | — | — |
-| Choose the opening ledger date when creating an account | ❌ | ✅ | P2 | — |
+| Choose the opening ledger date when creating an account | ✅ | ✅ | — | — |
 | Edit account name or type | ✅ | ✅ | — | — |
 | Set an active account as default | ✅ | ✅ | — | — |
 | Archive or reactivate an account | ✅ | ✅ | — | — |
