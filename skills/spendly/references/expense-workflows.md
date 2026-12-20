@@ -13,6 +13,25 @@ spendly --agent --json --non-interactive expenses get "$EXPENSE_ID"
 `expenses list --help` shows filters for cycle, category, account, tags, and
 date range, plus uncategorized and unassigned expenses.
 
+## Total filtered spending
+
+Check installed help before using `totals`; older releases may not have it.
+For “how much did I spend?”, use the full filtered total rather than summing a
+page from `expenses list`.
+
+```bash
+spendly expenses totals --help
+spendly --agent --json --non-interactive expenses totals \
+  --from "$FROM" --to "$TO" --tag-id "$TAG_ID"
+```
+
+Use stable IDs and omit filters the user did not request. Repeat `--tag-id` to
+require every selected tag. Report `data.amount` with `data.currency` and
+`data.matchedCount`. A zero count with null currency means no matches. If the
+scan limit is reached, ask whether the user wants a narrower date range; report
+no total for the original range. If the command reports different currencies,
+explain the conflict rather than combining amounts.
+
 ## Add an expense
 
 ```bash

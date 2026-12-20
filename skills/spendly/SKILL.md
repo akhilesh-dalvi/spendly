@@ -40,6 +40,7 @@ example, `REVISION_CONFLICT` requires a fresh read rather than a blind retry.
 | Sign in, session status, sign out      | `spendly --agent --json --non-interactive auth --help`          |
 | Currency, date, cycle, default account | `spendly --agent --json --non-interactive context --help`       |
 | Spending summary                       | `spendly --agent --json --non-interactive summary --help`       |
+| Total filtered expenses                | `spendly expenses totals --help`                                |
 | List, add, edit, delete expenses       | `spendly --agent --json --non-interactive expenses --help`      |
 | Accounts, balances, history, transfers | `spendly --agent --json --non-interactive accounts --help`      |
 | List, add, edit, delete cycles         | `spendly --agent --json --non-interactive cycles --help`        |
@@ -114,7 +115,8 @@ Use the reference that fits the task:
 
 - [Command basics](references/cli-contract.md): JSON, IDs, dates, pagination,
   previews, revisions, and idempotency keys.
-- [Expenses](references/expense-workflows.md): list, add, edit, delete.
+- [Expenses](references/expense-workflows.md): list, total filtered spending, add,
+  edit, or delete.
 - [Cycles](references/cycle-workflows.md): create/copy category plans, inspect,
   change dates, or delete a cycle and its categories.
 - [Accounts](references/account-workflows.md): add, edit, archive,
