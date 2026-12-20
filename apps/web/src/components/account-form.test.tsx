@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 
 import type { Doc, Id } from "@spendly/backend/convex/_generated/dataModel";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -63,8 +69,11 @@ const accountId = "account-1" as Id<"accounts">;
 const OLD_CREDIT = /Old credit/;
 const LIABILITY_DESCRIPTION = /Tracks money owed/;
 const OPENING_BALANCE = /Opening balance/;
-const OPENING_DATE = "Opening date";
+const OPENING_DATE = /^Opening date/u;
 const TODAY = "2026-09-02";
+const TODAY_DAY = /September 2nd, 2026/u;
+const PREVIOUS_DAY = /September 1st, 2026/u;
+const NEXT_DAY = /September 3rd, 2026/u;
 const ARCHIVED_CREDIT = /Old credit.*Archived/;
 
 beforeEach(() => {
@@ -107,24 +116,22 @@ describe("AccountForm", () => {
 		expect(screen.getByText(LIABILITY_DESCRIPTION)).toBeVisible();
 		await user.clear(screen.getByLabelText("Opening balance (INR)"));
 		await user.type(screen.getByLabelText("Opening balance (INR)"), "-120.50");
-		fireEvent.change(screen.getByLabelText(OPENING_DATE), {
-			target: { value: "2024-02-29" },
-		});
+		await user.click(screen.getByRole("button", { name: OPENING_DATE }));
+		await user.click(screen.getByRole("button", { name: PREVIOUS_DAY }));
+		await user.keyboard("{Escape}");
 		await user.click(screen.getByRole("button", { name: "Create account" }));
 		await waitFor(() => expect(onSuccess).toHaveBeenCalledWith(accountId));
 		expect(mocks.create).toHaveBeenCalledWith({
 			accountTypeId: credit._id,
-			date: "2024-02-29",
+			date: "2026-09-01",
 			name: "Everyday",
 			startingBalance: -120.5,
 		});
 		expect(mocks.success).toHaveBeenCalledWith("Account created");
 	});
 
-	it.each([
-		["", "Enter an opening date."],
-		["2026-09-03", "Choose today or an earlier date."],
-	])("rejects opening date %j", (date, message) => {
+	it("disables future days and requires a selection if the opening date is cleared", async () => {
+		const user = userEvent.setup();
 		render(
 			<AccountForm
 				defaultCurrency="USD"
@@ -132,17 +139,17 @@ describe("AccountForm", () => {
 				onSuccess={vi.fn()}
 			/>
 		);
-		const input = screen.getByLabelText(OPENING_DATE);
-		expect(input).toHaveAttribute("max", TODAY);
-		fireEvent.change(input, { target: { value: date } });
-		expect(input).toBeInvalid();
-		const form = input.closest("form");
-		if (!form) {
-			throw new Error("Missing account form");
-		}
-		fireEvent.submit(form);
-		expect(input).toHaveAttribute("aria-invalid", "true");
-		expect(screen.getByText(message)).toBeVisible();
+		const trigger = screen.getByRole("button", { name: OPENING_DATE });
+		expect(trigger).toHaveAccessibleName(TODAY_DAY);
+		await user.click(trigger);
+		expect(screen.getByRole("button", { name: NEXT_DAY })).toBeDisabled();
+		await user.click(
+			within(screen.getByRole("grid")).getByRole("button", { name: TODAY_DAY })
+		);
+		await user.keyboard("{Escape}");
+		await user.click(screen.getByRole("button", { name: "Create account" }));
+		expect(trigger).toHaveAttribute("aria-invalid", "true");
+		expect(screen.getByText("Enter an opening date.")).toBeVisible();
 		expect(mocks.create).not.toHaveBeenCalled();
 	});
 
@@ -185,7 +192,9 @@ describe("AccountForm", () => {
 		);
 		expect(screen.getByText("Current type is archived")).toBeVisible();
 		expect(screen.queryByLabelText(OPENING_BALANCE)).not.toBeInTheDocument();
-		expect(screen.queryByLabelText(OPENING_DATE)).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: OPENING_DATE })
+		).not.toBeInTheDocument();
 		await user.click(screen.getByLabelText("Account type"));
 		expect(screen.getByRole("option", { name: ARCHIVED_CREDIT })).toBeVisible();
 		await user.keyboard("{Escape}");

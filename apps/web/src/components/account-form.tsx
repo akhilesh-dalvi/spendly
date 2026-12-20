@@ -3,7 +3,7 @@
 import { api } from "@spendly/backend/convex/_generated/api";
 import type { Doc, Id } from "@spendly/backend/convex/_generated/dataModel";
 import { useMutation, useQuery } from "convex/react";
-import { format } from "date-fns";
+import { format, parseISO } from "date-fns";
 import {
 	CircleAlert,
 	Info,
@@ -19,6 +19,7 @@ import { AccountTypeEditorDialog } from "@/components/account-type-editor-dialog
 import { AccountTypeIcon } from "@/components/account-type-icon";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
 	Field,
 	FieldDescription,
@@ -191,6 +192,36 @@ function AccountTypeField({
 	);
 }
 
+function OpeningDateField({
+	error,
+	onChange,
+	value,
+}: {
+	error?: string;
+	onChange: (date: Date | undefined) => void;
+	value: string;
+}) {
+	return (
+		<Field data-invalid={Boolean(error)}>
+			<FieldLabel htmlFor="opening-date">Opening date</FieldLabel>
+			<DatePicker
+				aria-describedby="opening-date-description"
+				aria-invalid={Boolean(error)}
+				date={value ? parseISO(value) : undefined}
+				id="opening-date"
+				label="Opening date"
+				maxDate={new Date()}
+				onDateChange={onChange}
+			/>
+			<FieldDescription id="opening-date-description">
+				Pick an earlier date if the balance is from another day. This dates only
+				the opening balance entry.
+			</FieldDescription>
+			<FieldError>{error}</FieldError>
+		</Field>
+	);
+}
+
 export function AccountForm({
 	accountId,
 	allowAccountTypeManagement = false,
@@ -258,13 +289,10 @@ export function AccountForm({
 			setStartingBalance(event.target.value),
 		[]
 	);
-	const changeOpeningDate = useCallback(
-		(event: React.ChangeEvent<HTMLInputElement>) => {
-			setOpeningDate(event.target.value);
-			setOpeningDateError(undefined);
-		},
-		[]
-	);
+	const changeOpeningDate = useCallback((date: Date | undefined) => {
+		setOpeningDate(date ? format(date, "yyyy-MM-dd") : "");
+		setOpeningDateError(undefined);
+	}, []);
 	const selectType = useCallback((id: Id<"account_types">) => {
 		setAccountTypeId(id);
 		setAccountTypeError(undefined);
@@ -418,24 +446,11 @@ export function AccountForm({
 						</Field>
 					)}
 					{isEditing ? null : (
-						<Field data-invalid={Boolean(openingDateError)}>
-							<FieldLabel htmlFor="opening-date">Opening date</FieldLabel>
-							<Input
-								aria-describedby="opening-date-description"
-								aria-invalid={Boolean(openingDateError)}
-								id="opening-date"
-								max={getLocalToday()}
-								onChange={changeOpeningDate}
-								required
-								type="date"
-								value={openingDate}
-							/>
-							<FieldDescription id="opening-date-description">
-								Pick an earlier date if the balance is from another day. This
-								dates only the opening balance entry.
-							</FieldDescription>
-							<FieldError>{openingDateError}</FieldError>
-						</Field>
+						<OpeningDateField
+							error={openingDateError}
+							onChange={changeOpeningDate}
+							value={openingDate}
+						/>
 					)}
 				</FieldGroup>
 

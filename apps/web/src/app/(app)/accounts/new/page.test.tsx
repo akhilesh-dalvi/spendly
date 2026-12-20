@@ -55,7 +55,9 @@ describe("NewAccountPage", () => {
 		const user = userEvent.setup();
 		render(<NewAccountPage />);
 		expect(screen.getByLabelText("Opening balance (INR)")).toBeVisible();
-		expect(screen.getByLabelText("Opening date")).toHaveValue(TODAY);
+		expect(
+			screen.getByRole("button", { name: "Opening date: September 2nd, 2026" })
+		).toBeVisible();
 		await user.type(screen.getByLabelText("Account name"), "Travel cash");
 		await user.clear(screen.getByLabelText("Opening balance (INR)"));
 		await user.type(screen.getByLabelText("Opening balance (INR)"), "500");
