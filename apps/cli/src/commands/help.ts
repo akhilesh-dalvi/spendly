@@ -84,6 +84,7 @@ const examples: Readonly<Record<string, CommandExamples>> = {
 		flags:
 			'spendly category-types add --name "Travel" --color "#14b8a6" --dry-run',
 	},
+	"category-types list": { flags: "spendly category-types list --json" },
 	"cycles add": {
 		flags:
 			'spendly cycles add --name "September" --start-date 2026-09-01 --end-date-exclusive 2026-10-01 --dry-run',

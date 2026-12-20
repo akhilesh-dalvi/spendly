@@ -33,6 +33,7 @@ import {
 	accountSchema,
 	accountTypeSchema,
 	categorySchema,
+	categoryTypeUsageSchema,
 	contextSchema,
 	cycleComparisonSchema,
 	cycleSchema,
@@ -881,6 +882,12 @@ export const operationDefinitions = {
 		inputSchema: z.object({ cycleId: idSchema }).strict(),
 		mode: "query",
 		outputSchema: categorySchema.array(),
+	},
+	"resources.listCategoryTypes": {
+		functionName: "cli/v1/resources:listCategoryTypes",
+		inputSchema: noArgumentsSchema,
+		mode: "query",
+		outputSchema: categoryTypeUsageSchema.array(),
 	},
 	"resources.listCycles": {
 		functionName: "cli/v1/resources:listCycles",

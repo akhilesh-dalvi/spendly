@@ -9,7 +9,7 @@ Based on [Spendly web features and actions](spendly-web-action-inventory.md), wi
 
 **Scope:** This matrix includes features supported by Web, CLI, or both. Features unsupported on both are omitted. Counts are based on the support markers in the table, not a weighted parity score.
 
-**Overall:** 77 supported on both · 56 Web-only · 20 CLI-only · 153 total. Web supports 133/153; CLI supports 97/153.
+**Overall:** 78 supported on both · 55 Web-only · 20 CLI-only · 153 total. Web supports 133/153; CLI supports 98/153.
 
 **Implementation priorities:** **P1** = first (core entry/editing, assignment correctness, and essential CLI creation); **P2** = next (reporting, lifecycle management, workflow improvements, and broader feature coverage); **P3** = last (polish, advanced/destructive operations, integrations, and monetization). Within each priority, implement Web gaps before CLI gaps: **P1 Web → P1 CLI → P2 Web → P2 CLI → P3 Web → P3 CLI**. Existing features use **—**; **N/A** means an intentionally surface-specific control, not a proposed implementation gap. Availability counts reflect the source-level ✅/❌ markers, including N/A rows, not deployment state.
 
@@ -22,9 +22,9 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Priority | Web | CLI | Total |
 | --- | ---: | ---: | ---: |
 | P1 | 0 | 0 | 0 |
-| P2 | 0 | 7 | 7 |
+| P2 | 0 | 6 | 6 |
 | P3 | 0 | 0 | 0 |
-| **Total** | **0** | **7** | **7** |
+| **Total** | **0** | **6** | **6** |
 
 ## Dashboard and comparison
 
@@ -117,10 +117,10 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 
 ## Category types
 
-| Feature | Web (8/8) | CLI (2/8) | Web priority | CLI priority |
+| Feature | Web (8/8) | CLI (3/8) | Web priority | CLI priority |
 | --- | :---: | :---: | :---: | :---: |
 | Read all category-type names, including unused types | ✅ | ✅ | — | — |
-| View category-type usage counts across all cycles | ✅ | ❌ | — | P2 |
+| View category-type usage counts across all cycles | ✅ | ✅ | — | — |
 | Create a standalone category type | ✅ | ✅ | — | — |
 | Create a category type inline while adding or editing a category | ✅ | ❌ | — | ⏸️ Deferred |
 | Edit a category type's name or color | ✅ | ❌ | — | P2 |
@@ -257,7 +257,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 
 - Web expense previews are deferred for both creation and editing. Web keeps one-step saving and explains the balance effect of removing an account from a saved expense; that explanation is not a preview.
 
-- CLI `summary` still shows one cycle. Its JSON includes all category types for that cycle but does not provide global usage counts. Use `cycles compare` for side-by-side plans and spending across 2–5 explicit cycle IDs, in the requested order. CLI comparison requires an assumed common currency, does not convert amounts, and fails on known account-currency conflicts or scan limits.
+- `category-types list` shows all types with stable IDs and exact category counts across cycles, including hidden categories; it fails rather than returning partial counts at a scan limit. CLI `summary` still shows one cycle. Its JSON includes all type names and IDs, but its group data is limited to the selected cycle. Use `cycles compare` for side-by-side plans and spending across 2–5 explicit cycle IDs, in the requested order. CLI comparison requires an assumed common currency, does not convert amounts, and fails on known account-currency conflicts or scan limits.
 - CLI expense/ledger pagination uses `--limit` (1–100, default 50) and `--cursor`; JSON arrays are in `data`, with `hasMore`, `nextCursor`, and `pageSize` in `meta`. Human output reports the loaded count, not an all-results count or expense sum. Guided lists can load more pages; non-guided output provides a continuation command. Web expense-table pagination only pages an already capped fetch, whereas Web account-ledger pagination fetches more records. CLI expense filters other than date range are applied after each backend page, so a page can contain fewer matches or even none while `hasMore` is true; guided listing skips empty intermediate pages.
 - CLI `expenses list --search` matches date, description, category name, or account name and combines with structured filters. It uses bounded backend scan windows in existing order, so an empty search page with `hasMore` is not an exhausted search. Repeat the same search and filters with the opaque cursor to reach older matches.
 - Web shows a loaded expense total within its fetch cap. CLI `expenses totals` uses the shared structured filters (not `--search`) but returns a single-currency total and count only when the entire filtered result can be scanned within its limits. It never returns a page subtotal or converts currencies.

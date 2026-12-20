@@ -11,6 +11,7 @@ import {
 	accountSchema,
 	accountTypeSchema,
 	categorySchema,
+	categoryTypeUsageSchema,
 	contextSchema,
 	cycleSchema,
 	expensePageSchema,
@@ -43,6 +44,7 @@ import {
 	renderAccounts,
 	renderAccountTypes,
 	renderCategories,
+	renderCategoryTypes,
 	renderContext,
 	renderCycle,
 	renderCycleComparison,
@@ -1166,6 +1168,29 @@ export const runCategoryList = async (
 				resolveHumanRenderOptions(runtime.stdout)
 			),
 			meta: { cycleId },
+			runtime,
+		});
+	});
+};
+
+export const runCategoryTypeList = async (
+	command: Command,
+	runtime: CliRuntime
+): Promise<void> => {
+	await withBackend(command, runtime, async (context) => {
+		const types = await queryParsed(
+			context,
+			"resources.listCategoryTypes",
+			{},
+			categoryTypeUsageSchema.array()
+		);
+		writeReadSuccess({
+			context,
+			data: types,
+			human: renderCategoryTypes(
+				types,
+				resolveHumanRenderOptions(runtime.stdout)
+			),
 			runtime,
 		});
 	});

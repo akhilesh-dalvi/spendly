@@ -36,6 +36,8 @@ import {
 const MAXIMUM_CYCLES = 1000;
 const MAXIMUM_CATEGORIES = 1000;
 const MAXIMUM_CATEGORY_TYPES = 1000;
+const MAXIMUM_CATEGORY_TYPE_USAGE_ROWS = 10_000;
+const MAXIMUM_CATEGORY_TYPE_USAGE_BYTES = 4_000_000;
 const MAXIMUM_SUMMARY_EXPENSES = 10_000;
 
 const toIsoTimestamp = (timestamp: number): string =>
@@ -86,6 +88,68 @@ export const getCurrentCycle = query({
 
 const presentCategoryType = (type: Doc<"category_types"> | null | undefined) =>
 	type ? { color: type.color ?? null, id: type._id, name: type.name } : null;
+
+export const listCategoryTypes = query({
+	args: {},
+	handler: async (ctx) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const types = await ctx.db
+				.query("category_types")
+				.withIndex("by_userId", (q) => q.eq("userId", user._id))
+				.take(MAXIMUM_CATEGORY_TYPES + 1);
+			if (types.length > MAXIMUM_CATEGORY_TYPES) {
+				throw new ConvexError("CATEGORY_TYPE_USAGE_LIMIT");
+			}
+			if (types.length === 0) {
+				return [];
+			}
+
+			// Count category records, including hidden ones, in one snapshot.
+			const scan = await ctx.db
+				.query("categories")
+				.withIndex("by_userId", (q) => q.eq("userId", user._id))
+				.paginate({
+					cursor: null,
+					maximumBytesRead: MAXIMUM_CATEGORY_TYPE_USAGE_BYTES,
+					numItems: MAXIMUM_CATEGORY_TYPE_USAGE_ROWS + 1,
+				});
+			if (
+				!scan.isDone ||
+				scan.pageStatus === "SplitRequired" ||
+				scan.page.length > MAXIMUM_CATEGORY_TYPE_USAGE_ROWS
+			) {
+				throw new ConvexError("CATEGORY_TYPE_USAGE_LIMIT");
+			}
+
+			const counts = new Map<Id<"category_types">, number>();
+			for (const { categoryTypeId } of scan.page) {
+				if (categoryTypeId !== undefined) {
+					counts.set(categoryTypeId, (counts.get(categoryTypeId) ?? 0) + 1);
+				}
+			}
+			return types
+				.sort(
+					(left, right) =>
+						left.name.localeCompare(right.name, "en") ||
+						left._id.localeCompare(right._id, "en")
+				)
+				.map((type) => ({
+					color: type.color ?? null,
+					id: type._id,
+					name: type.name,
+					usageCount: counts.get(type._id) ?? 0,
+				}));
+		}),
+	returns: v.array(
+		v.object({
+			color: v.union(v.string(), v.null()),
+			id: v.id("category_types"),
+			name: v.string(),
+			usageCount: v.number(),
+		})
+	),
+});
 
 const presentCategory = (
 	category: Omit<Doc<"categories">, "_creationTime">,

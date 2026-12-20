@@ -3,6 +3,7 @@ import type {
 	AccountRead,
 	AccountType,
 	Category,
+	CategoryTypeUsage,
 	Context,
 	Cycle,
 	CycleComparison,
@@ -170,6 +171,30 @@ export const renderCategories = (
 			rightAlign: [2],
 		}
 	);
+
+export const renderCategoryTypes = (
+	types: CategoryTypeUsage[],
+	options: HumanRenderOptions = {}
+): string => {
+	const emptyMessage = "No category types yet.";
+	if (types.length === 0) {
+		return emptyMessage;
+	}
+	return [
+		"Category usage across all cycles (including hidden categories)",
+		"",
+		renderHumanTable(
+			["NAME", "CATEGORIES", "COLOR", "ID"],
+			types.map((type) => [
+				escapeTerminalText(type.name),
+				String(type.usageCount),
+				type.color === null ? "—" : escapeTerminalText(type.color),
+				type.id,
+			]),
+			{ ...options, emptyMessage, rightAlign: [1] }
+		),
+	].join("\n");
+};
 
 export const renderTags = (
 	tags: Tag[],

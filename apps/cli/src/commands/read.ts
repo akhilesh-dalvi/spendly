@@ -294,9 +294,19 @@ export const registerReadCommands = (
 			await runCategoryList(options, command, runtime);
 		});
 
-	program
+	const categoryTypes = program
 		.command("category-types")
-		.description("Create reusable category types")
+		.description("List and create reusable category types");
+	categoryTypes
+		.command("list")
+		.description(
+			"List category types and usage across all cycles, including hidden categories"
+		)
+		.action(async (_options, command: Command) => {
+			const { runCategoryTypeList } = await import("./read-actions.js");
+			await runCategoryTypeList(command, runtime);
+		});
+	categoryTypes
 		.command("add")
 		.description("Create a reusable category type without assigning it")
 		.requiredOption("--name <name>", "name of the new category type")

@@ -105,6 +105,54 @@ const createFixtureQuery =
 const comparisonTotals = /Cycle totals +3\.00 \/ 10\.00 +0\.00 \/ no plan/u;
 const comparisonMerged = /Transit +3\.00 \/ 10\.00 \[2 merged, 1 hidden\] +—/u;
 
+const travelRow = /Travel +2 +#14b8a6 +type-travel/u;
+const unusedRow = /Unused +0 +— +type-unused/u;
+
+describe("category-types list", () => {
+	const args = ["category-types", "list"];
+	const route = "cli/v1/resources:listCategoryTypes";
+	const types = [
+		{ color: "#14b8a6", id: "type-travel", name: "Travel", usageCount: 2 },
+		{ color: null, id: "type-unused", name: "Unused", usageCount: 0 },
+	];
+
+	it("shows the scope, exact counts and copyable IDs in human output", async () => {
+		const test = createTestRuntime(createFixtureQuery({ [route]: types }));
+		expect(await runCli(args, test.runtime)).toBe(CLI_EXIT_CODE.success);
+		expect(test.getStdout()).toContain(
+			"across all cycles (including hidden categories)"
+		);
+		expect(test.getStdout()).toMatch(travelRow);
+		expect(test.getStdout()).toMatch(unusedRow);
+		expect(test.getStderr()).toBe("");
+	});
+
+	it("returns versioned JSON with no cycle lookup or additional requests", async () => {
+		const calls: Array<{
+			args: Readonly<Record<string, unknown>>;
+			name: string;
+		}> = [];
+		const test = createTestRuntime(
+			createFixtureQuery({ [route]: types }, calls)
+		);
+		expect(
+			await runCli([...args, "--json", "--non-interactive"], test.runtime)
+		).toBe(CLI_EXIT_CODE.success);
+		expect(calls).toEqual([{ args: {}, name: route }]);
+		expect(JSON.parse(test.getStdout())).toEqual({
+			data: types,
+			meta: {},
+			schemaVersion: 1,
+		});
+	});
+
+	it("explains an empty category type list", async () => {
+		const test = createTestRuntime(createFixtureQuery({ [route]: [] }));
+		expect(await runCli(args, test.runtime)).toBe(CLI_EXIT_CODE.success);
+		expect(test.getStdout()).toBe("No category types yet.\n");
+	});
+});
+
 describe("cycle comparison", () => {
 	const flags = [
 		"cycles",

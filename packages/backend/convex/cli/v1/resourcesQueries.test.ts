@@ -20,6 +20,124 @@ const setup = async () => {
 	return { cycle, owner, test, userId };
 };
 
+describe("CLI category type usage", () => {
+	const list = api.cli.v1.resources.listCategoryTypes;
+	const limitError = { data: { code: "RESOURCE_LIMIT_EXCEEDED" } };
+
+	it("counts owned categories across cycles, including hidden ones, and lists unused types", async () => {
+		const { cycle, owner, test } = await setup();
+		const next = await owner.mutation(api.cycles.create, {
+			endDate: "2026-03-01",
+			name: "February",
+			startDate: "2026-02-01",
+		});
+		const travel = await owner.mutation(api.categories.createType, {
+			color: "#14b8a6",
+			name: "Travel",
+		});
+		const hobbies = await owner.mutation(api.categories.createType, {
+			name: "Hobbies",
+		});
+		if (!(travel && hobbies)) {
+			throw new Error("Expected category types");
+		}
+		await owner.mutation(api.categories.create, {
+			categoryTypeId: travel._id,
+			cycleId: cycle._id,
+			name: "Flights",
+		});
+		await owner.mutation(api.categories.create, {
+			categoryTypeId: travel._id,
+			cycleId: next._id,
+			isHidden: true,
+			name: "Flights",
+		});
+		await owner.mutation(api.categories.create, {
+			cycleId: cycle._id,
+			name: "Unassigned",
+		});
+		const stranger = test.withIdentity({ subject: "cli-resource-stranger" });
+		const strangerId = await stranger.mutation(api.users.create, {
+			email: "stranger@example.com",
+		});
+		await test.run(async (ctx) => {
+			await ctx.db.insert("categories", {
+				categoryTypeId: travel._id,
+				createdAt: 0,
+				cycleId: cycle._id,
+				name: "Foreign link",
+				order: 0,
+				userId: strangerId,
+			});
+		});
+		const rows = await owner.query(list, {});
+		expect(
+			rows.filter(({ id }) => id === travel._id || id === hobbies._id)
+		).toEqual([
+			{ color: null, id: hobbies._id, name: "Hobbies", usageCount: 0 },
+			{ color: "#14b8a6", id: travel._id, name: "Travel", usageCount: 2 },
+		]);
+		expect((await stranger.query(list, {})).map(({ id }) => id)).not.toContain(
+			travel._id
+		);
+		await expect(test.query(list, {})).rejects.toMatchObject({
+			data: { code: "AUTHENTICATION_REQUIRED" },
+		});
+	});
+
+	it("returns the exact category count at the scan boundary and rejects overflow", async () => {
+		const { cycle, owner, test, userId } = await setup();
+		const [type] = await owner.query(api.categories.listTypes, {});
+		if (!type) {
+			throw new Error("Expected a default category type");
+		}
+		const insert = async (count: number) => {
+			await test.run(async (ctx) => {
+				await forEachSequential(Array.from({ length: count }), async () => {
+					await ctx.db.insert("categories", {
+						categoryTypeId: type._id,
+						createdAt: 0,
+						cycleId: cycle._id,
+						name: "Flights",
+						order: 0,
+						userId,
+					});
+				});
+			});
+		};
+		await insert(10_000);
+		expect(await owner.query(list, {})).toContainEqual(
+			expect.objectContaining({ id: type._id, usageCount: 10_000 })
+		);
+		await insert(1);
+		await expect(owner.query(list, {})).rejects.toMatchObject(limitError);
+	});
+
+	it("returns all types at the type boundary and rejects overflow", async () => {
+		const { owner, test, userId } = await setup();
+		const existing = await owner.query(list, {});
+		const insert = async (count: number) => {
+			await test.run(async (ctx) => {
+				await forEachSequential(
+					Array.from({ length: count }, (_, order) => order),
+					async (order) => {
+						await ctx.db.insert("category_types", {
+							createdAt: 0,
+							name: `Type ${order}`,
+							order,
+							userId,
+						});
+					}
+				);
+			});
+		};
+		await insert(1000 - existing.length);
+		expect(await owner.query(list, {})).toHaveLength(1000);
+		await insert(1);
+		await expect(owner.query(list, {})).rejects.toMatchObject(limitError);
+	});
+});
+
 describe("guarded CLI category deletion", () => {
 	const preview = api.cli.v1.resources.previewCategoryDelete;
 	const remove = api.cli.v1.resources.deleteCategory;

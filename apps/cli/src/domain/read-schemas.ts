@@ -148,6 +148,15 @@ export const categorySchema = z.object({
 	plannedAmount: z.number().finite().nullable(),
 });
 
+export const categoryTypeUsageSchema = z.object({
+	color: z.string().nullable(),
+	id: idSchema,
+	name: z.string(),
+	usageCount: z.number().int().nonnegative(),
+});
+
+export type CategoryTypeUsage = z.infer<typeof categoryTypeUsageSchema>;
+
 export const tagSchema = z.object({
 	createdAt: timestampSchema,
 	id: idSchema,

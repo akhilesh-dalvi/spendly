@@ -45,6 +45,7 @@ example, `REVISION_CONFLICT` requires a fresh read rather than a blind retry.
 | Accounts, balances, history, transfers | `spendly --agent --json --non-interactive accounts --help`      |
 | List, add, edit, delete cycles         | `spendly --agent --json --non-interactive cycles --help`        |
 | Find/hide/restore/delete categories    | `spendly --agent --json --non-interactive categories --help`    |
+| Find category types and usage          | `spendly category-types list --help`                            |
 | Find tags                              | `spendly --agent --json --non-interactive tags --help`          |
 | Find account types                     | `spendly --agent --json --non-interactive account-types --help` |
 
@@ -62,7 +63,7 @@ spendly --agent --json --non-interactive accounts transfer --help
 
 ## Find existing data
 
-Look up existing categories, tags, and accounts before assigning them or
+Look up existing categories, category types, tags, and accounts before assigning them or
 considering new ones. Reuse a suitable existing match by its returned ID.
 For example, an existing "Food" category may already cover a request for
 "Meals". Suggest the alternative when the intended match is unclear.
@@ -70,6 +71,7 @@ For example, an existing "Food" category may already cover a request for
 ```bash
 spendly --agent --json --non-interactive cycles current --date "$DATE"
 spendly --agent --json --non-interactive categories list --cycle-id "$CYCLE_ID"
+spendly --agent --json --non-interactive category-types list
 spendly --agent --json --non-interactive tags list
 spendly --agent --json --non-interactive accounts list --include-archived
 spendly --agent --json --non-interactive account-types list
@@ -78,10 +80,15 @@ spendly --agent --json --non-interactive account-types list
 Categories belong to a cycle; resolve and use the expense date's cycle. Including archived
 accounts helps spot an existing account before creating another. If the user asks
 for a new category, check installed `categories add --help`; otherwise use an
-existing category ID. If the user needs a new type, check
-`category-types add --help`: type creation is a separate save that persists
-even if the category save is canceled. Cycle writes require a version that
-advertises them in `cycles --help`.
+existing category ID. Find an existing type by its `data[].id` before creating
+one. `usageCount` counts category records across all cycles, including hidden
+categories, not expenses. `summary` only reports the selected cycle; if the
+list is unavailable or hits a scan limit, use Web’s Category Types page instead
+of inferring a global count from `summary`.
+
+If the user needs a new type, check `category-types add --help`: type creation
+is a separate save that persists even if the category save is canceled. Cycle
+writes require a version that advertises them in `cycles --help`.
 
 ## Run an action
 

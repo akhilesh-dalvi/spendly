@@ -111,6 +111,7 @@ const DOMAIN_CODE_MAP: Record<string, CliDomainErrorCode> = {
 	CATEGORY_PLAN_REPAIR_REQUIRED: "CATEGORY_PLAN_REPAIR_REQUIRED",
 	CATEGORY_TYPE_LIMIT_REACHED: "CATEGORY_TYPE_LIMIT_REACHED",
 	CATEGORY_TYPE_NAME_CONFLICT: "CATEGORY_TYPE_NAME_CONFLICT",
+	CATEGORY_TYPE_USAGE_LIMIT: "RESOURCE_LIMIT_EXCEEDED",
 	CYCLE_COMPARE_CATEGORY_MISMATCH: "INVALID_INPUT",
 	CYCLE_COMPARE_CURRENCY_MISMATCH: "INVALID_INPUT",
 	CYCLE_COMPARE_CURRENCY_REQUIRED: "INVALID_INPUT",
@@ -167,6 +168,8 @@ const DOMAIN_MESSAGE_OVERRIDES: Record<string, string> = {
 		"The category or its linked expenses changed; review a fresh deletion preview",
 	CATEGORY_DELETE_LIMIT:
 		"This category has too much linked expense data to delete safely in one operation; use categories hide instead",
+	CATEGORY_TYPE_USAGE_LIMIT:
+		"Cannot compute exact category-type usage within the supported scan limits",
 	CYCLE_COMPARE_CATEGORY_MISMATCH:
 		"An expense refers to a category outside its cycle; correct the assignment before comparing",
 	CYCLE_COMPARE_CURRENCY_MISMATCH:
