@@ -9,7 +9,7 @@ Based on [Spendly web features and actions](spendly-web-action-inventory.md), wi
 
 **Scope:** This matrix includes features supported by Web, CLI, or both. Features unsupported on both are omitted. Counts are based on the support markers in the table, not a weighted parity score.
 
-**Overall:** 68 supported on both · 63 Web-only · 20 CLI-only · 151 total. Web supports 131/151; CLI supports 88/151.
+**Overall:** 70 supported on both · 63 Web-only · 20 CLI-only · 153 total. Web supports 133/153; CLI supports 90/153.
 
 **Implementation priorities:** **P1** = first (core entry/editing, assignment correctness, and essential CLI creation); **P2** = next (reporting, lifecycle management, workflow improvements, and broader feature coverage); **P3** = last (polish, advanced/destructive operations, integrations, and monetization). Within each priority, implement Web gaps before CLI gaps: **P1 Web → P1 CLI → P2 Web → P2 CLI → P3 Web → P3 CLI**. Existing features use **—**; **N/A** means an intentionally surface-specific control, not a proposed implementation gap. Availability counts reflect the source-level ✅/❌ markers, including N/A rows, not deployment state.
 
@@ -21,10 +21,10 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 
 | Priority | Web | CLI | Total |
 | --- | ---: | ---: | ---: |
-| P1 | 0 | 2 | 2 |
-| P2 | 0 | 35 | 35 |
-| P3 | 1 | 4 | 5 |
-| **Total** | **1** | **41** | **42** |
+| P1 | 0 | 0 | 0 |
+| P2 | 0 | 14 | 14 |
+| P3 | 0 | 0 | 0 |
+| **Total** | **0** | **14** | **14** |
 
 ## Dashboard and comparison
 
@@ -35,8 +35,8 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | View spending and plans grouped by category type | ✅ | ✅ | — | — |
 | View current account balances and default account | ✅ | ✅ | — | — |
 | Browse recent expenses across cycles | ✅ | ✅ | — | — |
-| Save grouped-by-type vs simple-list view preference | ✅ | ❌ | — | P3 |
-| Expand/collapse category groups and sort dashboard categories | ✅ | ❌ | — | P3 |
+| Save grouped-by-type vs simple-list view preference | ✅ | ❌ | — | ⏸️ Deferred |
+| Expand/collapse category groups and sort dashboard categories | ✅ | ❌ | — | ⏸️ Deferred |
 | Compare 2–5 cycles side by side, including category plans and spending | ✅ | ❌ | — | P2 |
 | Share and restore a comparison selection through a URL | ✅ | ❌ | — | N/A |
 | Search the comparison cycle picker by name or dates | ✅ | ❌ | — | N/A |
@@ -54,7 +54,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Filter by an explicit date range | ✅ | ✅ | — | — |
 | Search expense table text across displayed columns | ✅ | ❌ | — | P2 |
 | Find an expense by partial description/date text within loaded results | ✅ | ✅ | — | — |
-| Sort expenses by date or amount using a dedicated control | ✅ | ❌ | — | P2 |
+| Sort expenses by date or amount using a dedicated control | ✅ | ❌ | — | ⏸️ Deferred |
 | Paginate expense history | ✅ | ✅ | — | — |
 | Read the number of loaded/listed expenses | ✅ | ✅ | — | — |
 | View a filtered expense total directly (within the Web fetch cap) | ✅ | ❌ | — | P2 |
@@ -70,9 +70,9 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Explicitly prevent default-account assignment when creating an expense | ✅ | ✅ | — | — |
 | Create an expense without a cycle for its date | ✅ | ✅ | — | — |
 | Preview a normalized expense and its projected account-balance effects before saving | ❌ | ✅ | ⏸️ Deferred | — |
-| Read whether creation used an explicit/default account or explicit/history-inferred category | ❌ | ✅ | P3 | — |
+| Read whether creation used an explicit/default account or explicit/history-inferred category | ❌ | ✅ | ⏸️ Deferred | — |
 | Create a new tag inline while entering/editing an expense | ✅ | ✅ | — | — |
-| Keep entering expenses with retained form selections using Add another | ✅ | ❌ | — | P2 |
+| Keep entering expenses with retained form selections using Add another | ✅ | ❌ | — | ⏸️ Deferred |
 | Delete an expense, refunding its account and retaining compensating ledger history | ✅ | ✅ | — | — |
 | Read non-web change/provenance information | ✅ | ❌ | — | P2 |
 | Inspect CLI vs AI-agent origin through hover/keyboard-focus tooltips | ✅ | ❌ | — | N/A |
@@ -84,8 +84,8 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | List cycles and read cycle names/dates | ✅ | ✅ | — | — |
 | Resolve the cycle containing today or a chosen date | ✅ | ✅ | — | — |
 | Search a cycle selector by name (not a cycle-list filter) | ✅ | ✅ | — | — |
-| Filter cycle list by Current/Upcoming/History or budget presence | ✅ | ❌ | — | P2 |
-| Sort cycle list newest/oldest using a dedicated control | ✅ | ❌ | — | P2 |
+| Filter cycle list by Current/Upcoming/History or budget presence | ✅ | ❌ | — | ⏸️ Deferred |
+| Sort cycle list newest/oldest using a dedicated control | ✅ | ❌ | — | ⏸️ Deferred |
 | Create a cycle with name and date range | ✅ | ✅ | — | — |
 | Copy category configuration from another cycle during creation | ✅ | ✅ | — | — |
 | Select which source categories to copy | ✅ | ✅ | — | — |
@@ -94,21 +94,22 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Explicitly clear an individual copied plan during creation | ✅ | ✅ | — | — |
 | Edit cycle name and dates | ✅ | ✅ | — | — |
 | Delete an eligible empty cycle and its categories | ✅ | ✅ | — | — |
-| View previous-cycle actual spending alongside category plans | ✅ | ❌ | — | P2 |
+| View previous-cycle actual spending alongside category plans | ✅ | ❌ | — | ⏸️ Deferred |
 | Switch cycle Overview/Plan/Activity tabs through URL-backed state | ✅ | ❌ | — | N/A |
 | Move to the previous/next cycle while preserving the selected tab | ✅ | ❌ | — | N/A |
 
 ## Categories
 
-| Feature | Web (11/11) | CLI (5/11) | Web priority | CLI priority |
+| Feature | Web (12/12) | CLI (6/12) | Web priority | CLI priority |
 | --- | :---: | :---: | :---: | :---: |
 | List a cycle's categories, including names, icons, types, plans, and hidden state | ✅ | ✅ | — | — |
 | View a category's expenses | ✅ | ✅ | — | — |
 | View category spending, planned, remaining, and utilization metrics | ✅ | ✅ | — | — |
-| Create standalone categories, individually or with multiple draft rows | ✅ | ❌ (single-category creation only) | — | P1 |
+| Create a single category in an existing cycle | ✅ | ✅ | — | — |
+| Create multiple categories in an existing cycle in one operation | ✅ | ❌ | — | ⏸️ Deferred |
 | Edit an existing category's name, icon, type, or plan | ✅ | ✅ | — | — |
-| Fill a category plan from previous-cycle actual spending | ✅ | ❌ | — | P2 |
-| Populate new category drafts from previous-cycle suggestions | ✅ | ❌ | — | P3 |
+| Fill a category plan from previous-cycle actual spending | ✅ | ❌ | — | ⏸️ Deferred |
+| Populate new category drafts from previous-cycle suggestions | ✅ | ❌ | — | ⏸️ Deferred |
 | Hide or restore a category | ✅ | ❌ | — | P2 |
 | Delete a category while retaining its expenses as uncategorized | ✅ | ❌ | — | P2 |
 | Read category-type names/colors attached to categories | ✅ | ✅ | — | — |
@@ -116,14 +117,15 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 
 ## Category types
 
-| Feature | Web (7/7) | CLI (1/7) | Web priority | CLI priority |
+| Feature | Web (8/8) | CLI (2/8) | Web priority | CLI priority |
 | --- | :---: | :---: | :---: | :---: |
 | Read all category-type names, including unused types | ✅ | ✅ | — | — |
 | View category-type usage counts across all cycles | ✅ | ❌ | — | P2 |
-| Create a category type, including inline creation | ✅ | ❌ | — | P1 |
+| Create a standalone category type | ✅ | ✅ | — | — |
+| Create a category type inline while adding or editing a category | ✅ | ❌ | — | ⏸️ Deferred |
 | Edit a category type's name or color | ✅ | ❌ | — | P2 |
 | Delete a category type while retaining categories and expenses | ✅ | ❌ | — | P2 |
-| Search category-type names and filter to types in use | ✅ | ❌ | — | P2 |
+| Search category-type names and filter to types in use | ✅ | ❌ | — | ⏸️ Deferred |
 | Sort and paginate category types on desktop | ✅ | ❌ | — | N/A |
 
 ## Financial accounts
@@ -150,13 +152,13 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | --- | :---: | :---: | :---: | :---: |
 | List active and archived account types | ✅ | ✅ | — | — |
 | Read account-type name, icon, color, and asset/liability nature | ✅ | ✅ | — | — |
-| View account usage counts and deletion eligibility for account types | ✅ | ❌ | — | P2 |
+| View account usage counts and deletion eligibility for account types | ✅ | ❌ | — | ⏸️ Deferred |
 | Create an account type | ✅ | ✅ (standalone; no custom styling) | — | — |
 | Edit account-type name, icon, color, or eligible asset/liability nature | ✅ | ✅ (standalone, by type ID) | — | — |
-| Clear custom account-type icon or color | ✅ | ❌ | — | P3 |
+| Clear custom account-type icon or color | ✅ | ❌ | — | ⏸️ Deferred |
 | Archive or reactivate an account type | ✅ | ❌ | — | P2 |
 | Delete an unused account type | ✅ | ❌ | — | P2 |
-| Restore missing default account types | ✅ | ❌ | — | P2 |
+| Restore missing default account types | ✅ | ❌ | — | ⏸️ Deferred |
 
 ## Tags
 
@@ -164,7 +166,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | --- | :---: | :---: | :---: | :---: |
 | List tags with names and creation dates | ✅ | ✅ | — | — |
 | View tag usage counts and In use/Unused status | ✅ | ❌ | — | P2 |
-| Search/filter/sort the tag-management list (not an expense tag selector) | ✅ | ❌ | — | P2 |
+| Search/filter/sort the tag-management list (not an expense tag selector) | ✅ | ❌ | — | ⏸️ Deferred |
 | Paginate tags on desktop | ✅ | ❌ | — | N/A |
 | Create a tag | ✅ | ✅ | — | — |
 | Rename a tag | ✅ | ✅ | — | — |
@@ -183,17 +185,17 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 
 | Feature | Web (11/11) | CLI (1/11) | Web priority | CLI priority |
 | --- | :---: | :---: | :---: | :---: |
-| Choose Free vs Plan tracking path | ✅ | ❌ | — | P2 |
-| Complete guided cycle/category/account onboarding | ✅ | ❌ | — | P2 |
+| Choose Free vs Plan tracking path | ✅ | ❌ | — | ⏸️ Deferred |
+| Complete guided cycle/category/account onboarding | ✅ | ❌ | — | ⏸️ Deferred |
 | Read optional account-setup status/reminders | ✅ | ✅ | — | — |
-| Choose Monthly/Pay period/Custom cycle presets during eligible onboarding | ✅ | ❌ | — | P2 |
-| Add/remove onboarding category draft rows and undo removals | ✅ | ❌ | — | P2 |
-| Review onboarding category draft totals, counts, and type shares | ✅ | ❌ | — | P2 |
-| Save onboarding category row order | ✅ | ❌ | — | P2 |
-| Remove existing categories through onboarding (delete unused or hide used) | ✅ | ❌ | — | P2 |
-| Skip optional category/account setup or resume the setup wizard | ✅ | ❌ | — | P2 |
-| Dismiss the account-setup reminder persistently | ✅ | ❌ | — | P2 |
-| Clear an existing category type or plan through onboarding | ✅ | ❌ | — | P2 |
+| Choose Monthly/Pay period/Custom cycle presets during eligible onboarding | ✅ | ❌ | — | ⏸️ Deferred |
+| Add/remove onboarding category draft rows and undo removals | ✅ | ❌ | — | ⏸️ Deferred |
+| Review onboarding category draft totals, counts, and type shares | ✅ | ❌ | — | ⏸️ Deferred |
+| Save onboarding category row order | ✅ | ❌ | — | ⏸️ Deferred |
+| Remove existing categories through onboarding (delete unused or hide used) | ✅ | ❌ | — | ⏸️ Deferred |
+| Skip optional category/account setup or resume the setup wizard | ✅ | ❌ | — | ⏸️ Deferred |
+| Dismiss the account-setup reminder persistently | ✅ | ❌ | — | ⏸️ Deferred |
+| Clear an existing category type or plan through onboarding | ✅ | ❌ | — | ⏸️ Deferred |
 
 ## Authentication and profile
 
@@ -202,7 +204,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Manage profile/security through Clerk's profile interface | ✅ | ❌ | — | N/A |
 | Sign in | ✅ | ✅ | — | — |
 | Sign out of the surface's session | ✅ | ✅ | — | — |
-| Open a dedicated sign-up flow | ✅ | ❌ | — | P2 |
+| Open a dedicated sign-up flow | ✅ | ❌ | — | ⏸️ Deferred |
 | Check stored CLI session status | ❌ | ✅ | N/A | — |
 | Request a same-machine login URL without automatically opening the browser | ❌ | ✅ | N/A | — |
 | Opt into local plaintext credential fallback when the OS keychain is unavailable | ❌ | ✅ | N/A | — |
@@ -248,6 +250,10 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Request redacted CLI diagnostics on stderr | ❌ | ✅ | N/A | — |
 
 ## Scope notes and sources
+
+- CLI category creation supports one category per command. An agent can run separate `categories add` commands for several categories, but they do not save as one batch. `category-types add` creates a type separately and returns its ID for a subsequent category add or edit. Batch category creation and inline type creation are deferred.
+
+- CLI P2 prioritizes built-in spending answers, provenance, and resource lifecycle actions an agent can perform on request. List-only convenience controls, repeat-entry prompts, and first-time signup and onboarding stay deferred. Deferring account-type usage and eligibility on the list does not remove the eligibility check from the planned delete flow.
 
 - Web expense previews are deferred for both creation and editing. Web keeps one-step saving and explains the balance effect of removing an account from a saved expense; that explanation is not a preview.
 
