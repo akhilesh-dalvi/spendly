@@ -294,6 +294,316 @@ describe("CLI category type usage", () => {
 	});
 });
 
+describe("guarded CLI category type deletion", () => {
+	const preview = api.cli.v1.resources.previewCategoryTypeDelete;
+	const remove = api.cli.v1.resources.deleteCategoryType;
+
+	const seedType = async () => {
+		const fixture = await setup();
+		const type = await fixture.owner.mutation(api.categories.createType, {
+			name: "Travel",
+		});
+		if (!type) {
+			throw new Error("Expected a type");
+		}
+		return { ...fixture, categoryTypeId: type._id };
+	};
+
+	it("reviews visible and hidden links across cycles, preserves financial records, and replays", async () => {
+		const { categoryTypeId, cycle, owner, test } = await seedType();
+		const feb = await owner.mutation(api.cycles.create, {
+			endDate: "2026-03-01",
+			name: "February",
+			startDate: "2026-02-01",
+		});
+		const hotels = await owner.mutation(api.categories.create, {
+			categoryTypeId,
+			cycleId: cycle._id,
+			name: "Hotels",
+			plannedAmount: 100,
+		});
+		const flights = await owner.mutation(api.categories.create, {
+			categoryTypeId,
+			cycleId: feb._id,
+			isHidden: true,
+			name: "Flights",
+			plannedAmount: 250,
+		});
+		const [accountType] = await owner.query(api.accountTypes.list, {});
+		if (!(hotels && flights && accountType)) {
+			throw new Error("Expected fixture resources");
+		}
+		const { id: accountId } = await owner.mutation(api.cli.v1.accounts.create, {
+			accountTypeId: accountType._id,
+			date: "2026-01-01",
+			idempotencyKey: "type-delete-account",
+			name: "Checking",
+			startingBalance: 100,
+		});
+		const expense = await owner.mutation(api.cli.v1.expenses.create, {
+			accountId,
+			amount: 35,
+			categoryId: hotels._id,
+			date: "2026-01-02",
+			idempotencyKey: "type-delete-expense",
+		});
+		const readFinancial = () =>
+			test.run(async (ctx) => ({
+				account: await ctx.db.get(accountId),
+				expense: await ctx.db.get(expense.id),
+				ledger: await ctx.db
+					.query("account_transactions")
+					.withIndex("by_accountId_date", (q) => q.eq("accountId", accountId))
+					.collect(),
+			}));
+		const readSummary = () =>
+			owner.query(api.cli.v1.resources.getSummary, {
+				cycleId: cycle._id,
+				today: "2026-01-02",
+			});
+		const before = await readFinancial();
+		const summaryBefore = await readSummary();
+		const countOnly = await owner.mutation(preview, { categoryTypeId });
+		expect(countOnly.affectedCategoryCount).toBe(2);
+		expect(countOnly).not.toHaveProperty("categories");
+		const approval = await owner.mutation(preview, {
+			categoryTypeId,
+			includeCategories: true,
+		});
+		expect(approval.categories).toEqual(
+			expect.arrayContaining([
+				{ cycleId: cycle._id, id: hotels._id, isHidden: false, name: "Hotels" },
+				{ cycleId: feb._id, id: flights._id, isHidden: true, name: "Flights" },
+			])
+		);
+		const input = {
+			agent: true,
+			categoryTypeId,
+			confirmationToken: approval.confirmationToken,
+			idempotencyKey: "type-delete-commit",
+		};
+		const result = await owner.mutation(remove, input);
+		expect(result).toMatchObject({ deleted: true, unlinkedCategoryCount: 2 });
+		expect(
+			await test.run(async (ctx) => [
+				await ctx.db.get(categoryTypeId),
+				await ctx.db.get(hotels._id),
+				await ctx.db.get(flights._id),
+			])
+		).toEqual([
+			null,
+			{ ...hotels, categoryTypeId: undefined },
+			{ ...flights, categoryTypeId: undefined },
+		]);
+		expect(await readFinancial()).toEqual(before);
+		const summaryAfter = await readSummary();
+		expect(summaryAfter.totalSpent).toBe(summaryBefore.totalSpent);
+		expect(summaryAfter.totalPlanned).toBe(summaryBefore.totalPlanned);
+		expect(
+			summaryAfter.types.find((type) => type.typeId === categoryTypeId)
+		).toBeUndefined();
+		expect(
+			summaryAfter.types.find((type) => type.typeId === null)
+		).toMatchObject({
+			categories: [
+				{ categoryId: hotels._id, name: "Hotels", planned: 100, spent: 35 },
+			],
+			totalPlanned: 100,
+			totalSpent: 35,
+		});
+		await expect(
+			owner.mutation(api.categories.update, { categoryTypeId, id: hotels._id })
+		).rejects.toThrow("UNAUTHORIZED");
+		await expect(
+			owner.mutation(api.categories.create, {
+				categoryTypeId,
+				cycleId: cycle._id,
+				name: "Stale",
+			})
+		).rejects.toThrow("UNAUTHORIZED");
+		await expect(
+			owner.mutation(remove, {
+				...input,
+				idempotencyKey: "fresh-key-used-token",
+			})
+		).rejects.toMatchObject({
+			data: { code: "DELETION_CONFIRMATION_INVALID" },
+		});
+		await test.run(
+			async (ctx) => await ctx.db.delete(approval.confirmationToken)
+		);
+		expect(await owner.mutation(remove, input)).toEqual(result);
+		await expect(
+			owner.mutation(remove, { ...input, agent: false })
+		).rejects.toMatchObject({ data: { code: "IDEMPOTENCY_CONFLICT" } });
+	});
+
+	it("rejects a same-count swap, new type metadata, expired approval, and foreign links", async () => {
+		const { categoryTypeId, cycle, owner, test } = await seedType();
+		const stranger = test.withIdentity({ subject: "cli-type-delete-stranger" });
+		const strangerId = await stranger.mutation(api.users.create, {
+			email: "stranger@example.com",
+		});
+		const strangerCycle = await stranger.mutation(api.cycles.create, {
+			endDate: "2026-02-01",
+			name: "January",
+			startDate: "2026-01-01",
+		});
+		const first = await owner.mutation(api.categories.create, {
+			categoryTypeId,
+			cycleId: cycle._id,
+			name: "First",
+		});
+		const second = await owner.mutation(api.categories.create, {
+			cycleId: cycle._id,
+			name: "Second",
+		});
+		if (!(first && second)) {
+			throw new Error("Expected categories");
+		}
+		const approval = await owner.mutation(preview, { categoryTypeId });
+		const input = {
+			categoryTypeId,
+			confirmationToken: approval.confirmationToken,
+			idempotencyKey: "type-delete-stale",
+		};
+		const invalid = { data: { code: "DELETION_CONFIRMATION_INVALID" } };
+		const notFound = { data: { code: "RESOURCE_NOT_FOUND" } };
+		await expect(
+			stranger.mutation(preview, { categoryTypeId })
+		).rejects.toMatchObject(notFound);
+		await expect(stranger.mutation(remove, input)).rejects.toMatchObject(
+			invalid
+		);
+		await expect(
+			stranger.mutation(api.categories.create, {
+				categoryTypeId,
+				cycleId: strangerCycle._id,
+				name: "Foreign",
+			})
+		).rejects.toThrow("UNAUTHORIZED");
+		await test.run(async (ctx) => {
+			await ctx.db.patch(first._id, { categoryTypeId: undefined });
+			await ctx.db.patch(second._id, { categoryTypeId });
+		});
+		await expect(owner.mutation(remove, input)).rejects.toMatchObject(invalid);
+		const fresh = await owner.mutation(preview, { categoryTypeId });
+		await owner.mutation(api.categories.updateType, {
+			id: categoryTypeId,
+			name: "Trips",
+		});
+		await expect(
+			owner.mutation(remove, {
+				...input,
+				confirmationToken: fresh.confirmationToken,
+			})
+		).rejects.toMatchObject(invalid);
+		const timed = await owner.mutation(preview, { categoryTypeId });
+		await test.run(
+			async (ctx) =>
+				await ctx.db.patch(timed.confirmationToken, { expiresAt: 1 })
+		);
+		await expect(
+			owner.mutation(remove, {
+				...input,
+				confirmationToken: timed.confirmationToken,
+			})
+		).rejects.toMatchObject({
+			data: { code: "DELETION_CONFIRMATION_EXPIRED" },
+		});
+		const beforeForeign = await owner.mutation(preview, { categoryTypeId });
+		// Simulate an inconsistent legacy assignment, not a supported Web write.
+		await test.run(
+			async (ctx) =>
+				await ctx.db.insert("categories", {
+					categoryTypeId,
+					createdAt: 1,
+					cycleId: strangerCycle._id,
+					name: "Legacy",
+					order: 0,
+					userId: strangerId,
+				})
+		);
+		await expect(
+			owner.mutation(preview, { categoryTypeId })
+		).rejects.toMatchObject(notFound);
+		await expect(
+			owner.mutation(remove, {
+				...input,
+				confirmationToken: beforeForeign.confirmationToken,
+			})
+		).rejects.toMatchObject(notFound);
+		expect(
+			await test.run(async (ctx) => await ctx.db.get(second._id))
+		).toMatchObject({ categoryTypeId });
+		expect(
+			await test.run(async (ctx) => await ctx.db.get(categoryTypeId))
+		).toMatchObject({ name: "Trips" });
+	});
+
+	it("allows an unused type and refuses over-limit preview or commit without unlinking", async () => {
+		const { categoryTypeId, cycle, owner, test, userId } = await seedType();
+		const empty = await owner.mutation(
+			api.cli.v1.resources.createCategoryType,
+			{ idempotencyKey: "create-unused-type", name: "Unused" }
+		);
+		const unused = await owner.mutation(preview, {
+			categoryTypeId: empty.id,
+			includeCategories: true,
+		});
+		expect(unused).toMatchObject({ affectedCategoryCount: 0, categories: [] });
+		expect(
+			await owner.mutation(remove, {
+				categoryTypeId: empty.id,
+				confirmationToken: unused.confirmationToken,
+				idempotencyKey: "delete-unused-type",
+			})
+		).toMatchObject({ unlinkedCategoryCount: 0 });
+		const insert = (count: number) =>
+			test.run(async (ctx) => {
+				await forEachSequential(
+					Array.from({ length: count }).keys(),
+					async (order) => {
+						await ctx.db.insert("categories", {
+							categoryTypeId,
+							createdAt: 1,
+							cycleId: cycle._id,
+							name: "Linked",
+							order,
+							userId,
+						});
+					}
+				);
+			});
+		await insert(500);
+		const atLimit = await owner.mutation(preview, { categoryTypeId });
+		expect(atLimit.affectedCategoryCount).toBe(500);
+		await insert(1);
+		const limit = { data: { code: "RESOURCE_LIMIT_EXCEEDED" } };
+		await expect(
+			owner.mutation(preview, { categoryTypeId })
+		).rejects.toMatchObject(limit);
+		await expect(
+			owner.mutation(remove, {
+				categoryTypeId,
+				confirmationToken: atLimit.confirmationToken,
+				idempotencyKey: "delete-over-limit",
+			})
+		).rejects.toMatchObject(limit);
+		expect(
+			await test.run(
+				async (ctx) =>
+					await ctx.db
+						.query("categories")
+						.withIndex("by_categoryTypeId", (q) =>
+							q.eq("categoryTypeId", categoryTypeId)
+						)
+						.collect()
+			)
+		).toHaveLength(501);
+	});
+});
+
 describe("guarded CLI category deletion", () => {
 	const preview = api.cli.v1.resources.previewCategoryDelete;
 	const remove = api.cli.v1.resources.deleteCategory;

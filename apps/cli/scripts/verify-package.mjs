@@ -348,6 +348,18 @@ try {
 			categoryDeleteHelp.includes("--idempotency-key"),
 		"Installed binary did not expose guarded categories delete help"
 	);
+	const categoryTypeDeleteHelp = run(
+		binaryPath,
+		["category-types", "delete", "--help"],
+		{ cwd: verificationDirectory }
+	);
+	assert(
+		categoryTypeDeleteHelp.includes("--dry-run") &&
+			categoryTypeDeleteHelp.includes("--include-categories") &&
+			categoryTypeDeleteHelp.includes("--confirmation-token") &&
+			categoryTypeDeleteHelp.includes("--idempotency-key"),
+		"Installed binary did not expose guarded category-types delete help"
+	);
 
 	const categoryTypeAddHelp = run(
 		binaryPath,

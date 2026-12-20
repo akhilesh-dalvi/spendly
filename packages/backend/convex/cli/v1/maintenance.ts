@@ -91,6 +91,7 @@ export const cleanupExpired = internalMutation({
 			deletionConfirmations,
 			cycleDeletionConfirmations,
 			categoryDeletionConfirmations,
+			categoryTypeDeletionConfirmations,
 		] = await Promise.all([
 			ctx.db
 				.query("cli_idempotency")
@@ -114,6 +115,10 @@ export const cleanupExpired = internalMutation({
 				.query("cli_category_deletion_confirmations")
 				.withIndex("by_expiresAt", (q) => q.lt("expiresAt", now))
 				.take(MAXIMUM_CLEANUP_BATCH_SIZE),
+			ctx.db
+				.query("cli_category_type_deletion_confirmations")
+				.withIndex("by_expiresAt", (q) => q.lt("expiresAt", now))
+				.take(MAXIMUM_CLEANUP_BATCH_SIZE),
 		]);
 		await forEachSequential(
 			[
@@ -121,6 +126,7 @@ export const cleanupExpired = internalMutation({
 				...deletionConfirmations,
 				...cycleDeletionConfirmations,
 				...categoryDeletionConfirmations,
+				...categoryTypeDeletionConfirmations,
 			],
 			async (record) => {
 				await ctx.db.delete(record._id);
@@ -130,7 +136,8 @@ export const cleanupExpired = internalMutation({
 			deletionConfirmations:
 				deletionConfirmations.length +
 				cycleDeletionConfirmations.length +
-				categoryDeletionConfirmations.length,
+				categoryDeletionConfirmations.length +
+				categoryTypeDeletionConfirmations.length,
 			idempotencyRecords: idempotencyRecords.length,
 		};
 	},

@@ -296,7 +296,7 @@ export const registerReadCommands = (
 
 	const categoryTypes = program
 		.command("category-types")
-		.description("List, create, and edit reusable category types");
+		.description("List, create, edit, and delete reusable category types");
 	categoryTypes
 		.command("list")
 		.description(
@@ -341,6 +341,36 @@ export const registerReadCommands = (
 				"./category-type-actions.js"
 			);
 			await runCategoryTypeEdit(id, options, command, runtime);
+		});
+
+	categoryTypes
+		.command("delete")
+		.argument("<id>", "stable category type ID from category-types list")
+		.description(
+			"Permanently remove a category type without deleting categories, expenses, or plans"
+		)
+		.option(
+			"--dry-run",
+			"preview the impact and create a confirmation valid for five minutes"
+		)
+		.option(
+			"--include-categories",
+			"include the exact linked categories in a dry run"
+		)
+		.option(
+			"--confirmation-token <token>",
+			"confirmation from a reviewed dry run"
+		)
+		.option("--idempotency-key <key>", "stable key for this intended commit")
+		.addHelpText(
+			"after",
+			"\nScripts and agents: review --dry-run, then commit with --confirmation-token and --idempotency-key."
+		)
+		.action(async (id: string, options, command: Command) => {
+			const { runCategoryTypeDelete } = await import(
+				"./category-type-delete.js"
+			);
+			await runCategoryTypeDelete(id, options, command, runtime);
 		});
 
 	const tags = program

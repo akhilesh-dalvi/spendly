@@ -687,6 +687,23 @@ export const operationDefinitions = {
 		mode: "mutation",
 		outputSchema: categoryTypePreviewSchema.extend({ id: idSchema }),
 	},
+	"categoryTypes.delete": {
+		commit: true,
+		functionName: "cli/v1/resources:deleteCategoryType",
+		inputSchema: z
+			.object({
+				...commitFields,
+				categoryTypeId: idSchema,
+				confirmationToken: idSchema,
+			})
+			.strict(),
+		mode: "mutation",
+		outputSchema: z.object({
+			categoryType: categoryTypeEditViewSchema,
+			deleted: z.literal(true),
+			unlinkedCategoryCount: z.number().int().nonnegative(),
+		}),
+	},
 	"categoryTypes.edit": {
 		commit: true,
 		functionName: "cli/v1/resources:editCategoryType",
@@ -705,6 +722,32 @@ export const operationDefinitions = {
 		inputSchema: z.object(categoryTypeCreateFields).strict(),
 		mode: "query",
 		outputSchema: categoryTypePreviewSchema,
+	},
+	"categoryTypes.previewDelete": {
+		functionName: "cli/v1/resources:previewCategoryTypeDelete",
+		inputSchema: z
+			.object({
+				categoryTypeId: idSchema,
+				includeCategories: z.boolean().optional(),
+			})
+			.strict(),
+		mode: "mutation",
+		outputSchema: z.object({
+			affectedCategoryCount: z.number().int().nonnegative(),
+			categories: z
+				.array(
+					z.object({
+						cycleId: idSchema,
+						id: idSchema,
+						isHidden: z.boolean(),
+						name: z.string(),
+					})
+				)
+				.optional(),
+			categoryType: categoryTypeEditViewSchema,
+			confirmationToken: idSchema,
+			expiresAt: z.iso.datetime(),
+		}),
 	},
 	"categoryTypes.previewEdit": {
 		functionName: "cli/v1/resources:previewCategoryTypeEdit",

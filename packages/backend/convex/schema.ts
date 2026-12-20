@@ -89,6 +89,7 @@ export default defineSchema({
 		plannedAmount: v.optional(v.number()),
 		userId: v.id("users"), // Denormalized for querying.
 	})
+		.index("by_categoryTypeId", ["categoryTypeId"])
 		.index("by_cycleId", ["cycleId"])
 		.index("by_userId", ["userId"]),
 
@@ -104,6 +105,16 @@ export default defineSchema({
 
 	cli_category_deletion_confirmations: defineTable({
 		categoryId: v.id("categories"),
+		expiresAt: v.number(),
+		snapshot: v.string(),
+		usedAt: v.optional(v.number()),
+		userId: v.id("users"),
+	})
+		.index("by_userId", ["userId"])
+		.index("by_expiresAt", ["expiresAt"]),
+
+	cli_category_type_deletion_confirmations: defineTable({
+		categoryTypeId: v.id("category_types"),
 		expiresAt: v.number(),
 		snapshot: v.string(),
 		usedAt: v.optional(v.number()),

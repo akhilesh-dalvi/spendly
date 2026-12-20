@@ -204,6 +204,137 @@ describe("categories delete", () => {
 	});
 });
 
+describe("category-types delete", () => {
+	const command = ["category-types", "delete", "type-travel"];
+	const preview = {
+		affectedCategoryCount: 1,
+		categoryType: { color: null, id: "type-travel", name: "Travel" },
+		confirmationToken: "review-type-token",
+		expiresAt: "2026-07-10T00:05:00.000Z",
+	};
+	const linked = [
+		{ cycleId: "july-cycle", id: "hotels-id", isHidden: true, name: "Hotels" },
+	];
+	const result = {
+		categoryType: preview.categoryType,
+		deleted: true,
+		unlinkedCategoryCount: 1,
+	};
+
+	it.each([false, true])(
+		"previews without committing, with optional linked categories (%s)",
+		async (include) => {
+			const { mutation, runtime, stdout } = createRuntime();
+			mutation.mockResolvedValueOnce(
+				include ? { ...preview, categories: linked } : preview
+			);
+			expect(
+				await runCli(
+					[
+						...command,
+						"--dry-run",
+						"--json",
+						...(include ? ["--include-categories"] : []),
+					],
+					runtime
+				)
+			).toBe(0);
+			expect(mutation).toHaveBeenCalledExactlyOnceWith(
+				"cli/v1/resources:previewCategoryTypeDelete",
+				{
+					categoryTypeId: "type-travel",
+					...(include ? { includeCategories: true } : {}),
+				}
+			);
+			expect(JSON.parse(stdout())).toMatchObject({
+				data: preview,
+				meta: { dryRun: true },
+			});
+			expect(JSON.parse(stdout()).data.categories).toEqual(
+				include ? linked : undefined
+			);
+		}
+	);
+
+	it.each([false, true])(
+		"shows the linked categories and commits only after approval (%s)",
+		async (approved) => {
+			const prompter = approvedPrompter();
+			prompter.select.mockResolvedValue("review");
+			prompter.confirm.mockResolvedValue(approved);
+			const { mutation, runtime } = createRuntime(prompter);
+			mutation
+				.mockResolvedValueOnce({ ...preview, categories: linked })
+				.mockResolvedValueOnce(result);
+			await runCli(command, runtime);
+			expect(prompter.select).toHaveBeenCalledWith(
+				expect.objectContaining({ initialValue: "cancel" })
+			);
+			expect(prompter.confirm).toHaveBeenCalledWith(
+				expect.objectContaining({ initialValue: false })
+			);
+			expect(runtime.stderr.write).toHaveBeenCalledWith(
+				expect.stringContaining("Hotels [hidden]")
+			);
+			expect(mutation).toHaveBeenCalledTimes(approved ? 2 : 1);
+			if (approved) {
+				expect(mutation).toHaveBeenLastCalledWith(
+					"cli/v1/resources:deleteCategoryType",
+					{
+						categoryTypeId: "type-travel",
+						confirmationToken: preview.confirmationToken,
+						idempotencyKey: "generated-category-key",
+					}
+				);
+			}
+		}
+	);
+
+	it("requires both guards for an agent and commits without re-previewing", async () => {
+		const { mutation, runtime } = createRuntime();
+		expect(await runCli([...command, "--agent", "--json"], runtime)).not.toBe(
+			0
+		);
+		expect(
+			await runCli(
+				[
+					...command,
+					"--agent",
+					"--json",
+					"--confirmation-token",
+					preview.confirmationToken,
+				],
+				runtime
+			)
+		).not.toBe(0);
+		expect(mutation).not.toHaveBeenCalled();
+		mutation.mockResolvedValueOnce(result);
+		expect(
+			await runCli(
+				[
+					...command,
+					"--agent",
+					"--json",
+					"--confirmation-token",
+					preview.confirmationToken,
+					"--idempotency-key",
+					"delete-type-key",
+				],
+				runtime
+			)
+		).toBe(0);
+		expect(mutation).toHaveBeenCalledExactlyOnceWith(
+			"cli/v1/resources:deleteCategoryType",
+			{
+				agent: true,
+				categoryTypeId: "type-travel",
+				confirmationToken: preview.confirmationToken,
+				idempotencyKey: "delete-type-key",
+			}
+		);
+	});
+});
+
 const args = [
 	"categories",
 	"add",

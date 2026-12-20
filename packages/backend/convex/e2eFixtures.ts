@@ -100,6 +100,9 @@ export const removeUser = internalMutation({
 				.query("cli_category_deletion_confirmations")
 				.withIndex("by_userId", (query) => query.eq("userId", user._id)),
 			ctx.db
+				.query("cli_category_type_deletion_confirmations")
+				.withIndex("by_userId", (query) => query.eq("userId", user._id)),
+			ctx.db
 				.query("cli_cycle_deletion_confirmations")
 				.withIndex("by_userId_cycleId", (query) =>
 					query.eq("userId", user._id)

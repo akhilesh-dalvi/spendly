@@ -206,6 +206,39 @@ snapshot and key with `--non-interactive` (keep `--agent` if used).
 </details>
 
 <details className="docs-disclosure">
+<summary id="delete-a-category-type">Delete a category type</summary>
+
+Find the type ID with `spendly category-types list`, then run
+`spendly category-types delete TYPE_ID`. The prompt defaults to Cancel. You
+can review the exact linked categories before confirming, including hidden
+categories in past cycles.
+
+This removes the type, not the categories, expenses, plans, or financial
+records. In grouped reports, affected categories move to **Uncategorized**
+(the no-type group), but their expenses stay in their original categories.
+Cycle and category totals stay the same.
+
+For scripts and agents, run the preview first and get approval before committing:
+
+```bash
+spendly --json --non-interactive category-types delete TYPE_ID --dry-run --include-categories
+spendly --json --non-interactive category-types delete TYPE_ID \
+  --confirmation-token TOKEN --idempotency-key KEY
+```
+
+Read `data.confirmationToken` from the preview. Omit `--include-categories`
+for the count without the list. Confirmation expires after five minutes; a
+changed type or set of linked categories requires a fresh preview and
+approval. Types with more than 500 links or too much linked data cannot be
+deleted in one operation. Unassign some categories before previewing again.
+
+If the outcome is unknown, check `category-types list`. To replay an authorized
+commit within 30 days, use the original ID, token, and key, keeping `--agent`
+if it was used.
+
+</details>
+
+<details className="docs-disclosure">
 <summary id="edit-a-category">Edit a category</summary>
 
 Find the stable category ID with `spendly categories list --cycle-id CYCLE_ID`.

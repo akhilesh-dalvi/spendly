@@ -47,6 +47,7 @@ example, `REVISION_CONFLICT` requires a fresh read rather than a blind retry.
 | Find/hide/restore/delete categories    | `spendly --agent --json --non-interactive categories --help`    |
 | Find category types and usage          | `spendly category-types list --help`                            |
 | Rename or recolor a category type      | `spendly category-types edit --help`                            |
+| Delete a category type                 | `spendly category-types delete --help`                          |
 | Find tags                              | `spendly --agent --json --non-interactive tags --help`          |
 | Find account types                     | `spendly --agent --json --non-interactive account-types --help` |
 
@@ -119,6 +120,14 @@ without deleting them. Get explicit approval of that impact, then commit with
 `--idempotency-key`. If the impact changes or the token expires, preview again
 and get renewed approval. Use hide instead when the user wants to keep the plan
 and categorization.
+
+To delete a category type, find its ID with `category-types list`. Run
+`category-types delete TYPE_ID --dry-run --include-categories` in agent mode.
+Show the user the exact affected categories, including hidden ones across
+cycles, and get explicit approval. Only the type is removed; categories, plans,
+and expense assignments stay intact. Pass `data.confirmationToken` as
+`--confirmation-token` with a fresh `--idempotency-key`. If the token is stale
+or expired, get a fresh preview and renewed approval.
 
 For cycle-copy snapshot guards and replay, follow [Cycles](references/cycle-workflows.md).
 For a currency change, check `settings set-currency --help` and follow

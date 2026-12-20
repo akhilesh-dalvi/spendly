@@ -366,6 +366,156 @@ const categoryTypeEditView = v.object({
 	name: v.string(),
 });
 
+const MAX_CATEGORY_TYPE_DELETE_LINKS = 500;
+const MAX_CATEGORY_TYPE_DELETE_BYTES = 1024 * 1024;
+const linkedCategoryView = v.object({
+	cycleId: v.id("expense_cycles"),
+	id: v.id("categories"),
+	isHidden: v.boolean(),
+	name: v.string(),
+});
+
+const prepareCategoryTypeDelete = async (
+	ctx: QueryCtx,
+	userId: Id<"users">,
+	categoryTypeId: string
+) => {
+	const type = await getOwnedCategoryType(ctx, userId, categoryTypeId);
+	const categoryType = {
+		color: type.color ?? null,
+		id: type._id,
+		name: type.name,
+	};
+	const categories: Infer<typeof linkedCategoryView>[] = [];
+	let bytes = 0;
+	// Read at most one extra row; refuse oversized previews and commits alike.
+	for await (const category of ctx.db
+		.query("categories")
+		.withIndex("by_categoryTypeId", (q) => q.eq("categoryTypeId", type._id))) {
+		if (category.userId !== userId) {
+			throw new ConvexError("NOT_FOUND");
+		}
+		bytes += getDocumentSize(category);
+		if (
+			categories.length >= MAX_CATEGORY_TYPE_DELETE_LINKS ||
+			bytes > MAX_CATEGORY_TYPE_DELETE_BYTES
+		) {
+			throw new ConvexError("CATEGORY_TYPE_DELETE_LIMIT");
+		}
+		categories.push({
+			cycleId: category.cycleId,
+			id: category._id,
+			isHidden: category.isHidden ?? false,
+			name: category.name,
+		});
+	}
+	categories.sort((left, right) => left.id.localeCompare(right.id, "en"));
+	// Bind approval to the exact reviewed categories, not to unrelated plan edits.
+	const snapshot = await fingerprintRequest({ categories, categoryType });
+	return { categories, categoryType, snapshot };
+};
+
+export const previewCategoryTypeDelete = mutation({
+	args: {
+		categoryTypeId: v.string(),
+		includeCategories: v.optional(v.boolean()),
+	},
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const { categories, categoryType, snapshot } =
+				await prepareCategoryTypeDelete(ctx, user._id, args.categoryTypeId);
+			const expiresAt = Date.now() + DELETION_CONFIRMATION_LIFETIME_MS;
+			const confirmationToken = await ctx.db.insert(
+				"cli_category_type_deletion_confirmations",
+				{
+					categoryTypeId: categoryType.id,
+					expiresAt,
+					snapshot,
+					userId: user._id,
+				}
+			);
+			return {
+				affectedCategoryCount: categories.length,
+				categories: args.includeCategories ? categories : undefined,
+				categoryType,
+				confirmationToken,
+				expiresAt: toIsoTimestamp(expiresAt),
+			};
+		}),
+	returns: v.object({
+		affectedCategoryCount: v.number(),
+		categories: v.optional(v.array(linkedCategoryView)),
+		categoryType: categoryTypeEditView,
+		confirmationToken: v.id("cli_category_type_deletion_confirmations"),
+		expiresAt: v.string(),
+	}),
+});
+
+export const deleteCategoryType = mutation({
+	args: {
+		agent: v.optional(v.boolean()),
+		categoryTypeId: v.string(),
+		confirmationToken: v.string(),
+		idempotencyKey: v.string(),
+	},
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const { agent, idempotencyKey, ...request } = args;
+			const source = resolveCliActionSource(agent);
+			return await executeIdempotentMutation(ctx, {
+				execute: async () => {
+					const tokenId = ctx.db.normalizeId(
+						"cli_category_type_deletion_confirmations",
+						request.confirmationToken
+					);
+					const token = tokenId ? await ctx.db.get(tokenId) : null;
+					if (
+						!token ||
+						token.userId !== user._id ||
+						token.categoryTypeId !== request.categoryTypeId ||
+						token.usedAt !== undefined
+					) {
+						throw new ConvexError("DELETION_CONFIRMATION_INVALID");
+					}
+					const now = Date.now();
+					if (token.expiresAt <= now) {
+						throw new ConvexError("DELETION_CONFIRMATION_EXPIRED");
+					}
+					const { categories, categoryType, snapshot } =
+						await prepareCategoryTypeDelete(
+							ctx,
+							user._id,
+							request.categoryTypeId
+						);
+					if (snapshot !== token.snapshot) {
+						throw new ConvexError("CATEGORY_TYPE_DELETE_IMPACT_CHANGED");
+					}
+					await forEachSequential(categories, async ({ id }) => {
+						await ctx.db.patch(id, { categoryTypeId: undefined });
+					});
+					await ctx.db.delete(categoryType.id);
+					await ctx.db.patch(token._id, { usedAt: now });
+					return {
+						categoryType,
+						deleted: true as const,
+						unlinkedCategoryCount: categories.length,
+					};
+				},
+				key: idempotencyKey,
+				operation: "categoryTypes.delete",
+				request: { ...request, source },
+				userId: user._id,
+			});
+		}),
+	returns: v.object({
+		categoryType: categoryTypeEditView,
+		deleted: v.literal(true),
+		unlinkedCategoryCount: v.number(),
+	}),
+});
+
 const prepareCategoryTypeEdit = async (
 	ctx: QueryCtx,
 	userId: Id<"users">,

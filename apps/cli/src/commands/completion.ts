@@ -40,6 +40,7 @@ const completionWords = [
 	"--balance-nature",
 	"--help",
 	"--if-preferred-currency",
+	"--include-categories",
 	"--include-expenses",
 	"--version",
 	"--interactive",
