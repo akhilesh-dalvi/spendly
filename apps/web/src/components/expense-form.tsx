@@ -593,6 +593,9 @@ export function ExpenseForm({
 								formatCurrency={formatCurrency}
 								id={field.name}
 								onChange={changeAccount}
+								savedAccountId={
+									isEditing ? defaultValues?.accountId : undefined
+								}
 								selectedAccountId={field.state.value}
 							/>
 						</Field>
@@ -941,6 +944,7 @@ interface AccountComboboxProps {
 	formatCurrency: (amount: number) => string;
 	id: string;
 	onChange: (accountId: string) => void;
+	savedAccountId?: string;
 	selectedAccountId: string;
 }
 
@@ -948,6 +952,7 @@ function AccountCombobox({
 	accounts,
 	descriptionId,
 	id,
+	savedAccountId,
 	selectedAccountId,
 	onChange,
 	formatCurrency,
@@ -957,6 +962,9 @@ function AccountCombobox({
 
 	const normalizedQuery = query.trim().toLowerCase();
 	const allAccounts = accounts || [];
+	const savedAccountName = allAccounts.find(
+		(account) => account._id === savedAccountId
+	)?.name;
 	const selectedAccount = useMemo(
 		() => allAccounts.find((account) => account._id === selectedAccountId),
 		[allAccounts, selectedAccountId]
@@ -1046,7 +1054,9 @@ function AccountCombobox({
 										<div className="flex min-w-0 flex-col">
 											<span>Unassigned</span>
 											<span className="text-muted-foreground text-xs">
-												This expense won’t affect any account balance.
+												{savedAccountId
+													? `Saving will add this expense’s original amount back to ${savedAccountName ?? "the previous account"} in Spendly.`
+													: "This expense won’t affect any account balance."}
 											</span>
 										</div>
 									</ExpenseOption>

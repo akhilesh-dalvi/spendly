@@ -745,6 +745,29 @@ describe("ExpenseForm", () => {
 		).not.toBeInTheDocument();
 	});
 
+	it("names the saved account under Unassigned even after choosing a different draft account", async () => {
+		render(
+			<ExpenseForm defaultValues={{ accountId, amount: 10 }} expenseId="edit" />
+		);
+		const interaction = userEvent.setup();
+		await interaction.click(combobox("Cash"));
+		await interaction.click(screen.getByRole("option", { name: CREDIT_LABEL }));
+		await interaction.click(combobox("Credit card"));
+		expect(
+			screen.getByRole("option", { name: NO_ACCOUNT_LABEL })
+		).toHaveTextContent(
+			"Saving will add this expense’s original amount back to Cash in Spendly."
+		);
+	});
+
+	it("keeps the existing Unassigned text when the saved expense has no account", async () => {
+		render(<ExpenseForm defaultValues={{ amount: 10 }} expenseId="edit" />);
+		await userEvent.setup().click(combobox("Unassigned"));
+		expect(
+			screen.getByRole("option", { name: NO_ACCOUNT_LABEL })
+		).toHaveTextContent("This expense won’t affect any account balance.");
+	});
+
 	it("preserves an explicitly empty initial account despite available defaults", async () => {
 		render(<ExpenseForm defaultValues={{ accountId: "", amount: 10 }} />);
 		expect(combobox("Unassigned")).toBeInTheDocument();
