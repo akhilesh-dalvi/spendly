@@ -165,7 +165,9 @@ export const registerReadCommands = (
 
 	const categories = program
 		.command("categories")
-		.description("List, add, edit, hide, and restore expense categories");
+		.description(
+			"List, add, edit, hide, restore, and delete expense categories"
+		);
 	categories
 		.command("add")
 		.description("Add one category to an existing cycle")
@@ -253,6 +255,33 @@ export const registerReadCommands = (
 				);
 			});
 	}
+	categories
+		.command("delete")
+		.argument("<category-id>", "stable ID from categories list")
+		.description(
+			"Permanently remove a category and its plan; keep its expenses as uncategorized"
+		)
+		.option(
+			"--dry-run",
+			"preview the impact and create a confirmation valid for five minutes"
+		)
+		.option(
+			"--include-expenses",
+			"include the exact linked expenses in a dry run"
+		)
+		.option(
+			"--confirmation-token <token>",
+			"confirmation from a reviewed dry run"
+		)
+		.option("--idempotency-key <key>", "stable key for this intended commit")
+		.addHelpText(
+			"after",
+			"\nScripts and agents: review --dry-run, then commit with --confirmation-token and --idempotency-key. Use categories hide to keep categorization and the plan."
+		)
+		.action(async (categoryId: string, options, command: Command) => {
+			const { runCategoryDelete } = await import("./category-delete.js");
+			await runCategoryDelete(categoryId, options, command, runtime);
+		});
 	categories
 		.command("list")
 		.description("List categories in one cycle")

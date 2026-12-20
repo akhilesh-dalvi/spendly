@@ -105,6 +105,8 @@ const DOMAIN_CODE_MAP: Record<string, CliDomainErrorCode> = {
 	ACCOUNT_TYPE_NOT_FOUND: "RESOURCE_NOT_FOUND",
 	AUTHENTICATION_REQUIRED: "AUTHENTICATION_REQUIRED",
 	CATEGORY_CYCLE_MISMATCH: "CATEGORY_CYCLE_MISMATCH",
+	CATEGORY_DELETE_IMPACT_CHANGED: "DELETION_CONFIRMATION_INVALID",
+	CATEGORY_DELETE_LIMIT: "RESOURCE_LIMIT_EXCEEDED",
 	CATEGORY_EDIT_CONFLICT: "CATEGORY_EDIT_CONFLICT",
 	CATEGORY_PLAN_REPAIR_REQUIRED: "CATEGORY_PLAN_REPAIR_REQUIRED",
 	CATEGORY_TYPE_LIMIT_REACHED: "CATEGORY_TYPE_LIMIT_REACHED",
@@ -161,6 +163,10 @@ const DOMAIN_CODE_MAP: Record<string, CliDomainErrorCode> = {
 };
 
 const DOMAIN_MESSAGE_OVERRIDES: Record<string, string> = {
+	CATEGORY_DELETE_IMPACT_CHANGED:
+		"The category or its linked expenses changed; review a fresh deletion preview",
+	CATEGORY_DELETE_LIMIT:
+		"This category has too much linked expense data to delete safely in one operation; use categories hide instead",
 	CYCLE_COMPARE_CATEGORY_MISMATCH:
 		"An expense refers to a category outside its cycle; correct the assignment before comparing",
 	CYCLE_COMPARE_CURRENCY_MISMATCH:

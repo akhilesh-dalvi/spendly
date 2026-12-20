@@ -277,6 +277,11 @@ recognized rather than applied twice.
 - Keep the [preferred-currency guard](/docs/cli/settings) and any other
   financial guards from the approved preview. If a needed flag is missing,
   update the CLI instead of saving without that guard.
+- [Category deletion](/docs/cli/categories#delete-a-category) removes the plan
+  and uncategorizes expenses without deleting them. Review the exact count
+  (or pass `--include-expenses` on the dry run to identify each expense).
+  Commit only after explicit approval, with the reviewed token and a fresh
+  idempotency key. Hiding instead keeps the plan and expense links.
 - Expense deletion requires a single-use token bound to that expense and
   revision, valid for five minutes. Supply the preview's token with
   `--confirmation-token` and its revision with `--if-revision`. Deletion is

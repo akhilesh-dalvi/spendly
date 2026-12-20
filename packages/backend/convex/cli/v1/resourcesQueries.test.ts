@@ -20,6 +20,208 @@ const setup = async () => {
 	return { cycle, owner, test, userId };
 };
 
+describe("guarded CLI category deletion", () => {
+	const preview = api.cli.v1.resources.previewCategoryDelete;
+	const remove = api.cli.v1.resources.deleteCategory;
+	const seedDelete = async () => {
+		const fixture = await setup();
+		const { cycle, owner } = fixture;
+		if (!cycle) {
+			throw new Error("Expected cycle");
+		}
+		const category = await owner.mutation(api.categories.create, {
+			cycleId: cycle._id,
+			name: "Takeout",
+			plannedAmount: 120,
+		});
+		if (!category) {
+			throw new Error("Expected category");
+		}
+		return { ...fixture, categoryId: category._id };
+	};
+
+	it("previews exact links on request and deletes only the plan and category links, with replay", async () => {
+		const { categoryId, owner, test } = await seedDelete();
+		const [type] = await owner.query(api.accountTypes.list, {});
+		if (!type) {
+			throw new Error("Expected account type");
+		}
+		const { id: accountId } = await owner.mutation(api.cli.v1.accounts.create, {
+			accountTypeId: type._id,
+			date: "2026-01-01",
+			idempotencyKey: "delete-plan-account",
+			name: "Checking",
+			startingBalance: 100,
+		});
+		const { id: expenseId } = await owner.mutation(api.cli.v1.expenses.create, {
+			accountId,
+			amount: 15,
+			categoryId,
+			date: "2026-01-02",
+			idempotencyKey: "delete-plan-expense",
+			spentOn: "Pizza",
+		});
+		const readExpense = () =>
+			test.run(async (ctx) => await ctx.db.get(expenseId));
+		const readAccountHistory = () =>
+			Promise.all([
+				owner.query(api.cli.v1.accounts.get, { accountId }),
+				owner.query(api.cli.v1.accounts.listTransactions, { accountId }),
+			]);
+		const [expenseBefore, historyBefore] = await Promise.all([
+			readExpense(),
+			readAccountHistory(),
+		]);
+		const summary = await owner.mutation(preview, { categoryId });
+		expect(summary.affectedExpenseCount).toBe(1);
+		expect(summary).not.toHaveProperty("expenses");
+		const reviewed = await owner.mutation(preview, {
+			categoryId,
+			includeExpenses: true,
+		});
+		expect(reviewed).toMatchObject({
+			category: { plannedAmount: 120 },
+			expenses: [{ amount: 15, description: "Pizza", id: expenseId }],
+		});
+		expect(await readExpense()).toEqual(expenseBefore);
+		const input = {
+			agent: true,
+			categoryId,
+			confirmationToken: reviewed.confirmationToken,
+			idempotencyKey: "delete-plan-commit",
+		};
+		const result = await owner.mutation(remove, input);
+		expect(result).toMatchObject({
+			deleted: true,
+			uncategorizedExpenseCount: 1,
+		});
+		expect(
+			await test.run(async (ctx) => await ctx.db.get(categoryId))
+		).toBeNull();
+		const after = await readExpense();
+		expect(after).not.toHaveProperty("categoryId");
+		expect(after).toEqual({
+			...expenseBefore,
+			categoryId: undefined,
+			lastModifiedSource: "cli_agent",
+			revision: 2,
+		});
+		expect(await readAccountHistory()).toEqual(historyBefore);
+		await test.run(
+			async (ctx) => await ctx.db.delete(reviewed.confirmationToken)
+		);
+		expect(await owner.mutation(remove, input)).toEqual(result);
+		await expect(
+			owner.mutation(remove, { ...input, agent: false })
+		).rejects.toMatchObject({ data: { code: "IDEMPOTENCY_CONFLICT" } });
+	});
+
+	it("refuses a same-count swap, foreign ownership and an expired confirmation", async () => {
+		const { categoryId, owner, test, userId } = await seedDelete();
+		const seedExpense = async () =>
+			await test.run(
+				async (ctx) =>
+					await ctx.db.insert("expenses", {
+						amount: 0,
+						categoryId,
+						createdAt: 1,
+						date: "2026-01-02",
+						userId,
+					})
+			);
+		const first = await seedExpense();
+		const reviewed = await owner.mutation(preview, { categoryId });
+		const input = {
+			categoryId,
+			confirmationToken: reviewed.confirmationToken,
+			idempotencyKey: "delete-stale-impact",
+		};
+		const second = await seedExpense();
+		await test.run(
+			async (ctx) => await ctx.db.patch(first, { categoryId: undefined })
+		);
+		await expect(owner.mutation(remove, input)).rejects.toMatchObject({
+			data: { code: "DELETION_CONFIRMATION_INVALID" },
+		});
+		expect(
+			await test.run(async (ctx) => await ctx.db.get(second))
+		).toMatchObject({ categoryId });
+		expect(
+			await test.run(async (ctx) => await ctx.db.get(categoryId))
+		).not.toBeNull();
+
+		const other = test.withIdentity({ subject: "foreign-category-delete" });
+		const foreignUser = await other.mutation(api.users.create, {
+			email: "other@example.com",
+		});
+		await expect(other.mutation(remove, input)).rejects.toMatchObject({
+			data: { code: "DELETION_CONFIRMATION_INVALID" },
+		});
+		await test.run(
+			async (ctx) => await ctx.db.patch(second, { userId: foreignUser })
+		);
+		await expect(owner.mutation(preview, { categoryId })).rejects.toMatchObject(
+			{ data: { code: "RESOURCE_NOT_FOUND" } }
+		);
+		await test.run(
+			async (ctx) =>
+				await ctx.db.patch(reviewed.confirmationToken, { expiresAt: 1 })
+		);
+		await expect(owner.mutation(remove, input)).rejects.toMatchObject({
+			data: { code: "DELETION_CONFIRMATION_EXPIRED" },
+		});
+	});
+
+	it.each([
+		{ count: 101, description: "" },
+		{ count: 2, description: "x".repeat(600_000) },
+	])(
+		"refuses excessive rows or bytes without modifying linked expenses (count: $count)",
+		async ({ count, description }) => {
+			const { categoryId, owner, test, userId } = await seedDelete();
+			const { confirmationToken } = await owner.mutation(preview, {
+				categoryId,
+			});
+			await test.run(async (ctx) => {
+				await forEachSequential(
+					Array.from({ length: count }, (_, index) => index),
+					async (index) => {
+						await ctx.db.insert("expenses", {
+							amount: 1,
+							categoryId,
+							createdAt: index,
+							date: "2026-01-02",
+							spentOn: description,
+							userId,
+						});
+					}
+				);
+			});
+			await expect(
+				owner.mutation(preview, { categoryId })
+			).rejects.toMatchObject({ data: { code: "RESOURCE_LIMIT_EXCEEDED" } });
+			const links = await test.run(
+				async (ctx) =>
+					await ctx.db
+						.query("expenses")
+						.withIndex("by_categoryId", (q) => q.eq("categoryId", categoryId))
+						.collect()
+			);
+			await expect(
+				owner.mutation(remove, {
+					categoryId,
+					confirmationToken,
+					idempotencyKey: "over-limit-category-delete",
+				})
+			).rejects.toMatchObject({ data: { code: "RESOURCE_LIMIT_EXCEEDED" } });
+			expect(links).toHaveLength(count);
+			expect(
+				await test.run(async (ctx) => await ctx.db.get(categoryId))
+			).not.toBeNull();
+		}
+	);
+});
+
 describe("standalone CLI tag creation", () => {
 	const preview = api.cli.v1.resources.previewTagCreate;
 	const create = api.cli.v1.resources.createTag;

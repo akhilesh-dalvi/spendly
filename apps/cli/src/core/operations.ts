@@ -294,6 +294,11 @@ const cycleCreateInputFields = {
 	startDate: localDateSchema,
 } as const;
 
+const categoryDeleteAmountSchema = z.union([
+	categorySchema.shape.plannedAmount,
+	z.enum(["NaN", "Infinity", "-Infinity"]),
+]);
+
 const commitFields = {
 	idempotencyKey: idempotencyKeySchema,
 } as const;
@@ -552,6 +557,24 @@ export const operationDefinitions = {
 		mode: "mutation",
 		outputSchema: categorySchema,
 	},
+	"categories.delete": {
+		commit: true,
+		functionName: "cli/v1/resources:deleteCategory",
+		inputSchema: z
+			.object({
+				...commitFields,
+				categoryId: idSchema,
+				confirmationToken: idSchema,
+			})
+			.strict(),
+		mode: "mutation",
+		outputSchema: z.object({
+			categoryId: idSchema,
+			cycleId: idSchema,
+			deleted: z.literal(true),
+			uncategorizedExpenseCount: z.number().int().nonnegative(),
+		}),
+	},
 	"categories.edit": {
 		commit: true,
 		functionName: "cli/v1/resources:editCategory",
@@ -570,6 +593,40 @@ export const operationDefinitions = {
 		inputSchema: z.object(categoryCreateFields).strict(),
 		mode: "query",
 		outputSchema: categoryCreatePreviewSchema,
+	},
+	"categories.previewDelete": {
+		functionName: "cli/v1/resources:previewCategoryDelete",
+		inputSchema: z
+			.object({
+				categoryId: idSchema,
+				includeExpenses: z.boolean().optional(),
+			})
+			.strict(),
+		mode: "mutation",
+		outputSchema: z.object({
+			affectedExpenseCount: z.number().int().nonnegative(),
+			category: z.object({
+				cycleId: idSchema,
+				cycleName: z.string(),
+				id: idSchema,
+				isHidden: z.boolean(),
+				name: z.string(),
+				plannedAmount: categoryDeleteAmountSchema,
+			}),
+			confirmationToken: idSchema,
+			expenses: z
+				.array(
+					z.object({
+						amount: categoryDeleteAmountSchema,
+						date: z.string(),
+						description: z.string(),
+						id: idSchema,
+					})
+				)
+				.optional(),
+			expiresAt: z.iso.datetime(),
+			preferredCurrency: z.string().min(1),
+		}),
 	},
 	"categories.previewEdit": {
 		functionName: "cli/v1/resources:previewCategoryEdit",

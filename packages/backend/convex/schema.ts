@@ -102,6 +102,16 @@ export default defineSchema({
 		.index("by_userId", ["userId"])
 		.index("by_userId_order", ["userId", "order"]),
 
+	cli_category_deletion_confirmations: defineTable({
+		categoryId: v.id("categories"),
+		expiresAt: v.number(),
+		snapshot: v.string(),
+		usedAt: v.optional(v.number()),
+		userId: v.id("users"),
+	})
+		.index("by_userId", ["userId"])
+		.index("by_expiresAt", ["expiresAt"]),
+
 	cli_cycle_deletion_confirmations: defineTable({
 		categorySnapshot: v.string(),
 		createdAt: v.number(),

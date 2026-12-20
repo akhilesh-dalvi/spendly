@@ -1,11 +1,11 @@
 ---
 title: Categories
-description: Find, add, edit, hide, or restore categories for an expense cycle.
+description: Find and manage categories for an expense cycle.
 ---
 
 Categories group expenses within a cycle, such as Food or Transport. A cycle is
 the date range you use to track spending. The CLI lists a cycle’s categories and
-can add, edit, hide, or restore one category at a time and create reusable category types.
+can add, edit, hide, restore, or delete one category at a time and create reusable category types.
 Use Spendly Web to add multiple categories in one form.
 
 For example, put Lunch in Food so you can review your food spending later.
@@ -219,6 +219,43 @@ Save with `--if-edit-snapshot` from `data.editSnapshot` and a fresh
 uncertain save, check the category list first. For an authorized replay within
 30 days, use the same command, ID, snapshot, and key with `--non-interactive`
 (keep `--agent` if used).
+
+</details>
+
+<details className="docs-disclosure">
+<summary id="delete-a-category">Delete a category</summary>
+
+If you want to keep the plan and categorization, [hide the category](#hide-or-restore-a-category)
+instead. Deletion permanently removes the category and its plan. Linked
+expenses become Uncategorized but keep their cycles and accounts. Balances
+and ledger history do not change.
+
+Run `spendly categories delete CATEGORY_ID` in a terminal. Before confirming,
+you can choose **Review linked expenses** to see which expenses will be
+uncategorized. If the category or its linked expenses change after the preview,
+review again. The CLI refuses a deletion it cannot complete in one bounded
+operation (at most 100 linked expenses and subject to a data-size limit).
+
+For scripts and agents:
+
+```bash
+spendly --agent --json categories delete CATEGORY_ID --dry-run
+spendly --agent --json categories delete CATEGORY_ID --dry-run --include-expenses
+```
+
+Choose one preview. The second includes the exact linked expenses in
+`data.expenses`; the first reports only their count. Use the token from the
+preview you reviewed. After explicit approval of the impact, commit within five
+minutes:
+
+```bash
+spendly --agent --json categories delete CATEGORY_ID \
+  --confirmation-token TOKEN --idempotency-key KEY
+```
+
+If the outcome is uncertain, check the cycle's category list first. For an
+authorized replay within 30 days, use the same ID, token, key, and agent mode
+with `--non-interactive`. Don't mint a new token or key to replay the same save.
 
 </details>
 

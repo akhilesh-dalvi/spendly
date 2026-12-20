@@ -44,7 +44,7 @@ example, `REVISION_CONFLICT` requires a fresh read rather than a blind retry.
 | List, add, edit, delete expenses       | `spendly --agent --json --non-interactive expenses --help`      |
 | Accounts, balances, history, transfers | `spendly --agent --json --non-interactive accounts --help`      |
 | List, add, edit, delete cycles         | `spendly --agent --json --non-interactive cycles --help`        |
-| Find, hide, or restore categories      | `spendly --agent --json --non-interactive categories --help`    |
+| Find/hide/restore/delete categories    | `spendly --agent --json --non-interactive categories --help`    |
 | Find tags                              | `spendly --agent --json --non-interactive tags --help`          |
 | Find account types                     | `spendly --agent --json --non-interactive account-types --help` |
 
@@ -100,6 +100,15 @@ For category visibility, check `categories hide --help` or
 exact category ID and `isHidden` state. Preview the command and get approval
 before saving. Hiding keeps the category, expense links, and plans intact;
 explicit expense assignment by category ID still works in the matching cycle.
+
+For permanent removal, check `categories delete --help`. Use the category ID in
+a dry run; add `--include-expenses` if the user wants to review the exact linked
+expenses. Explain that deletion removes the plan and uncategorizes the expenses
+without deleting them. Get explicit approval of that impact, then commit with
+`data.confirmationToken` as `--confirmation-token` and a fresh
+`--idempotency-key`. If the impact changes or the token expires, preview again
+and get renewed approval. Use hide instead when the user wants to keep the plan
+and categorization.
 
 For cycle-copy snapshot guards and replay, follow [Cycles](references/cycle-workflows.md).
 For a currency change, check `settings set-currency --help` and follow

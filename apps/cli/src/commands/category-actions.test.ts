@@ -64,6 +64,146 @@ const approvedPrompter = () => ({
 	text: vi.fn(),
 });
 
+describe("categories delete", () => {
+	const command = ["categories", "delete", category.id];
+	const preview = {
+		affectedExpenseCount: 1,
+		category: { ...category, cycleName: "July" },
+		confirmationToken: "review-token",
+		expiresAt: "2026-07-10T00:05:00.000Z",
+		preferredCurrency: "EUR",
+	};
+	const expenses = [
+		{
+			amount: 25,
+			date: "2026-07-10",
+			description: "Pizza",
+			id: "expense-demo",
+		},
+	];
+	const result = {
+		categoryId: category.id,
+		cycleId: category.cycleId,
+		deleted: true,
+		uncategorizedExpenseCount: 1,
+	};
+
+	it.each([false, true])(
+		"returns expense details only when requested (%s)",
+		async (includeExpenses) => {
+			const { mutation, runtime, stdout } = createRuntime();
+			mutation.mockResolvedValueOnce(
+				includeExpenses ? { ...preview, expenses } : preview
+			);
+			expect(
+				await runCli(
+					[
+						...command,
+						"--dry-run",
+						"--json",
+						...(includeExpenses ? ["--include-expenses"] : []),
+					],
+					runtime
+				)
+			).toBe(0);
+			expect(mutation).toHaveBeenCalledExactlyOnceWith(
+				"cli/v1/resources:previewCategoryDelete",
+				{
+					categoryId: category.id,
+					...(includeExpenses ? { includeExpenses: true } : {}),
+				}
+			);
+			expect(JSON.parse(stdout()).data.expenses).toEqual(
+				includeExpenses ? expenses : undefined
+			);
+		}
+	);
+
+	it.each([undefined, []])(
+		"refuses to return an incomplete expense preview (%j)",
+		async (incomplete) => {
+			const { mutation, runtime, stdout } = createRuntime();
+			mutation.mockResolvedValueOnce({ ...preview, expenses: incomplete });
+			expect(
+				await runCli(
+					[...command, "--dry-run", "--json", "--include-expenses"],
+					runtime
+				)
+			).not.toBe(0);
+			const output = JSON.parse(stdout());
+			expect(output).toMatchObject({ error: { code: "INTERNAL_ERROR" } });
+			expect(output).not.toHaveProperty("data");
+			expect(mutation).toHaveBeenCalledTimes(1);
+		}
+	);
+
+	it.each([false, true])(
+		"shows the exact reviewed expenses and only commits after confirmation (%s)",
+		async (approved) => {
+			const prompter = approvedPrompter();
+			prompter.select.mockResolvedValue("review");
+			prompter.confirm.mockResolvedValue(approved);
+			const { mutation, runtime } = createRuntime(prompter);
+			mutation
+				.mockResolvedValueOnce({ ...preview, expenses })
+				.mockResolvedValueOnce(result);
+			await runCli(command, runtime);
+			expect(prompter.select).toHaveBeenCalledWith(
+				expect.objectContaining({ initialValue: "cancel" })
+			);
+			expect(runtime.stderr.write).toHaveBeenCalledWith(
+				expect.stringContaining("Pizza")
+			);
+			expect(prompter.confirm).toHaveBeenCalledWith(
+				expect.objectContaining({ initialValue: false })
+			);
+			expect(mutation).toHaveBeenCalledTimes(approved ? 2 : 1);
+			if (approved) {
+				expect(mutation).toHaveBeenLastCalledWith(
+					"cli/v1/resources:deleteCategory",
+					{
+						categoryId: category.id,
+						confirmationToken: preview.confirmationToken,
+						idempotencyKey: "generated-category-key",
+					}
+				);
+			}
+		}
+	);
+
+	it("requires a reviewed token and key for an agent and does not re-preview", async () => {
+		const { mutation, runtime } = createRuntime();
+		expect(await runCli([...command, "--agent", "--json"], runtime)).not.toBe(
+			0
+		);
+		expect(mutation).not.toHaveBeenCalled();
+		mutation.mockResolvedValueOnce(result);
+		expect(
+			await runCli(
+				[
+					...command,
+					"--agent",
+					"--json",
+					"--confirmation-token",
+					preview.confirmationToken,
+					"--idempotency-key",
+					"explicit-delete-key",
+				],
+				runtime
+			)
+		).toBe(0);
+		expect(mutation).toHaveBeenCalledExactlyOnceWith(
+			"cli/v1/resources:deleteCategory",
+			{
+				agent: true,
+				categoryId: category.id,
+				confirmationToken: preview.confirmationToken,
+				idempotencyKey: "explicit-delete-key",
+			}
+		);
+	});
+});
+
 const args = [
 	"categories",
 	"add",
