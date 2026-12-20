@@ -336,7 +336,9 @@ There is no standalone `/categories` list page. Category lists and management ap
 
 **Effects:** Creates an active account and one opening ledger entry. The opening date applies to that entry only, not the account’s creation time. Sets the default account if none exists and marks optional account setup complete as needed.
 
-**Notes:** No currency selector, opening date/note, default checkbox, or inline type management. The shared form's type-management controls are not enabled on this route.
+**Notes:** The opening balance uses the preferred currency. No opening note, default checkbox, or inline type management.
+
+**Web P2-05 — skipped:** New Account intentionally has no currency selector. Spending and budget reports do not handle unlike currencies separately, so a per-account picker would imply support the Web app does not provide. Settings confirmation is a separate change.
 
 ### `/accounts/[id]`
 
@@ -414,12 +416,12 @@ There is no standalone `/categories` list page. Category lists and management ap
 **View and actions**
 - **R:** Read displayed name/avatar/primary email and preferred currency.
 - Manage Profile opens Clerk's profile interface.
-- **W:** Change currency immediately: USD, EUR, GBP, INR, CAD, AUD, JPY, AED. No separate Save.
+- **W:** Select a different preferred currency (USD, EUR, GBP, INR, CAD, AUD, JPY, AED), then confirm with **Change currency** to save. **Cancel** keeps the current preference.
 - Choose Light/Dark/System theme; stored as a browser preference, not a Spendly backend preference.
 - Return to dashboard.
 
 **Notes**
-- Currency changes relabel expense/plan displays without converting amounts. Accounts with explicit currency retain it; accounts without one follow the user preference. Account records and ledger entries are not rewritten.
+- The confirmation uses the current and selected currency codes to show how an amount can be relabeled without conversion, for example, 100 USD may appear as 100 EUR. The new preference applies to spending and budget displays and defaults for new accounts. Accounts with a saved currency keep it; balances on accounts without one follow the preference. Existing account records and ledger entries are not rewritten.
 - Clerk profile/security options depend on provider configuration and were not browser-tested.
 - No timezone, language, notification, data export/reset, or default-account setting here.
 
@@ -432,7 +434,7 @@ There is no standalone `/categories` list page. Category lists and management ap
 ### `/onboarding/start`
 
 - **R:** Read saved currency/setup path.
-- Choose currency and Start tracking freely or Plan & track; choices stay local until Save and continue.
+- Choose a primary currency and Start tracking freely or Plan & track. Inline help explains that the currency can be changed later but amounts are not converted. Choices stay local until **Save and continue**; no separate currency confirmation.
 - **W:** Save advances to cycle, resets completion/account-setup status, and seeds missing account types.
 - Existing saved cycle/categories are not erased. No skip/back/reset-all control here.
 
