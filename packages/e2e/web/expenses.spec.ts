@@ -179,6 +179,33 @@ test("saves a cycle-free expense from the Add Expense modal on a short viewport"
 	]);
 });
 
+test("keeps Add Expense reachable from a category on a short viewport", async ({
+	page,
+	user,
+}) => {
+	const { cycleId } = await seedUser(user);
+	const { meals } = await seedExpenseMetadata(user, cycleId);
+	await page.setViewportSize({ height: 400, width: 800 });
+	await page.goto(`/categories/${meals._id}`);
+	await page
+		.getByRole("button", { exact: true, name: "Add Expense" })
+		.first()
+		.click();
+	const modal = page.getByRole("dialog", {
+		exact: true,
+		name: `Add Expense to ${meals.name}`,
+	});
+	await expect(modal.getByRole("combobox", { name: "Category" })).toContainText(
+		meals.name
+	);
+	const submit = modal.getByRole("button", {
+		exact: true,
+		name: "Add Expense",
+	});
+	await submit.scrollIntoViewIfNeeded();
+	await expect(submit).toBeInViewport();
+});
+
 test("edits a direct expense detail URL and cancels then confirms deletion, restoring the balance", {
 	tag: "@smoke",
 }, async ({ page, user }) => {

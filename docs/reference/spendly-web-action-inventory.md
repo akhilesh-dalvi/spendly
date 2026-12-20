@@ -127,10 +127,10 @@ For a surface-by-surface checklist and subsequent local expense follow-ups, see 
 - Return to dashboard.
 
 **Notes**
-- At most 500 expenses that match the server-side filters are fetched. Table pages, local search, and loaded totals can omit older matches.
+- Expense history caps results at 500. Some server queries cap candidates before applying all filters; explicit date-range queries cap matching results instead. Table pages, local search, and loaded totals can omit older matches.
 - Header count/total does not change with table search; the table footer does.
-- Removing a cycle can leave an invisible Uncategorized restriction. Changing cycle can retain a category from the previous cycle.
-- An invalid account link can apply no account filter. Named category/cycle/tag/search/sort/page URL initialization is not generally supported.
+- Changing or clearing the cycle also clears the category filter.
+- An unavailable account in a URL shows a filter-unavailable state rather than unfiltered history. Account, category, cycle, tag, and date filters are URL-backed; local search, sort, and pagination are not.
 - No bulk edit/delete/categorize controls.
 
 ### `/expenses/new`
