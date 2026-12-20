@@ -15,7 +15,7 @@ export interface E2EEnvironment {
 
 const invalidConfiguration = () =>
 	new Error(
-		"E2E configuration requires explicit opt-in, matching development Clerk keys and a matching dev Convex deployment key. See CONTRIBUTING.md."
+		"E2E configuration requires explicit opt-in, matching development Clerk keys and a matching dev Convex deployment key. See packages/e2e/README.md."
 	);
 
 const parseOrigin = (value: string): URL => {

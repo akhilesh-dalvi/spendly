@@ -8,12 +8,12 @@ terminal or AI agent.
 macOS, Node.js 22+:
 
 ```bash
-npm install --global spendly@next
+npm install --global spendly@latest
 spendly --version
 spendly auth login
 ```
 
-Use `spendly` instead of `spendly@next` for npm's default release. Check installed
+Use `spendly@next` only for pre-release testing. Check installed
 `--help` for supported commands; source changes may not be published.
 
 [User documentation](https://spendly.akhileshdalvi.com/docs/cli) ·

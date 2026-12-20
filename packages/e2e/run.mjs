@@ -201,7 +201,7 @@ try {
 	// Do not echo raw errors: invalid configuration and deployment failures can
 	// include credentials. Offline tests cover the boundary without connections.
 	process.stderr.write(
-		"E2E configuration or runner failure; output withheld. See CONTRIBUTING.md.\n"
+		"E2E configuration or runner failure; output withheld. See packages/e2e/README.md.\n"
 	);
 	record("configuration or runner", 1);
 	process.exitCode = 1;

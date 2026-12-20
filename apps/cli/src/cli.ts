@@ -290,7 +290,7 @@ const createProgram = (
 		)
 		.addHelpText(
 			"after",
-			"\nBare spendly: opens the menu when input and prompt output are TTYs; otherwise prints help.\nGuided mode: spendly --interactive (requires a terminal)\nScripts and agents: use explicit commands with --non-interactive; --agent and --json never prompt. Missing required inputs report an error.\nFor command-specific guidance: spendly <command> --help\nDocumentation: https://spendly.akhileshdalvi.com/docs/cli\nInstall from npm (next channel): npm install --global spendly@next"
+			"\nBare spendly: opens the menu when input and prompt output are TTYs; otherwise prints help.\nGuided mode: spendly --interactive (requires a terminal)\nScripts and agents: use explicit commands with --non-interactive; --agent and --json never prompt. Missing required inputs report an error.\nFor command-specific guidance: spendly <command> --help\nDocumentation: https://spendly.akhileshdalvi.com/docs/cli\nInstall/update: npm install --global spendly@latest"
 		)
 		.showSuggestionAfterError(true)
 		.showHelpAfterError(false)
