@@ -6,6 +6,7 @@ import type {
 	Cycle,
 	CycleComparison,
 	Expense,
+	ExpenseActionSource,
 	Summary,
 	Tag,
 	Transaction,
@@ -63,8 +64,24 @@ export const renderContext = (
 	);
 };
 
+const expenseOriginLabels = {
+	cli: "Spendly CLI",
+	cli_agent: "Spendly CLI (agent-marked)",
+	web: "Web",
+} as const;
+
+const formatExpenseActionSource = (source: ExpenseActionSource): string => {
+	if (source === null) {
+		return "Unknown (not recorded)";
+	}
+	const origin = expenseOriginLabels[source.origin];
+	return source.basis === "creation_fallback"
+		? `${origin} (creation fallback)`
+		: origin;
+};
+
 export const renderExpense = (
-	expense: Expense,
+	expense: Expense & { actionSource?: ExpenseActionSource },
 	options: HumanRenderOptions = {}
 ): string =>
 	renderHumanLines(
@@ -78,6 +95,11 @@ export const renderExpense = (
 			`Tags: ${expense.tags.map((tag) => tag.name).join(", ") || "none"}`,
 			`ID: ${expense.id}`,
 			`Revision: ${expense.revision}`,
+			...(expense.actionSource === undefined
+				? []
+				: [
+						`Recorded action source: ${formatExpenseActionSource(expense.actionSource)}`,
+					]),
 		],
 		options
 	);

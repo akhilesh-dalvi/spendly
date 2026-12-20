@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { runCli } from "../cli.js";
 import type { RuntimeConfig } from "../config.js";
+import { expensePageSchema } from "../domain/read-schemas.js";
 import { CLI_EXIT_CODE } from "../errors.js";
 import type { BackendQuery, CliRuntime } from "../runtime.js";
 
@@ -253,6 +254,87 @@ describe("cycle comparison", () => {
 		).not.toBe(CLI_EXIT_CODE.success);
 		expect(interactive.getStderr()).toContain(
 			"Cycle comparison requires flags"
+		);
+	});
+});
+
+describe("expense action origin", () => {
+	const [expense] = expensePageSchema.parse(expensePageFixture).items;
+	const flags = ["expenses", "get", "expense-lunch"];
+
+	it.each([
+		[
+			{ basis: "last_modified", origin: "cli_agent" },
+			"Spendly CLI (agent-marked)",
+		],
+		[{ basis: "last_modified", origin: "web" }, "Web"],
+		[
+			{ basis: "creation_fallback", origin: "cli" },
+			"Spendly CLI (creation fallback)",
+		],
+		[null, "Unknown (not recorded)"],
+	])(
+		"includes opted-in origin %j in terminal and JSON output",
+		async (actionSource, label) => {
+			const calls: Array<{
+				args: Readonly<Record<string, unknown>>;
+				name: string;
+			}> = [];
+			const backend = createFixtureQuery(
+				{ "cli/v1/expenses:get": { ...expense, actionSource } },
+				calls
+			);
+			const human = createTestRuntime(backend);
+			expect(await runCli([...flags, "--with-source"], human.runtime)).toBe(
+				CLI_EXIT_CODE.success
+			);
+			expect(human.getStdout()).toContain(`Recorded action source: ${label}\n`);
+			expect(human.getStderr()).toBe("");
+
+			const json = createTestRuntime(backend);
+			expect(
+				await runCli([...flags, "--with-source", "--json"], json.runtime)
+			).toBe(CLI_EXIT_CODE.success);
+			expect(JSON.parse(json.getStdout())).toEqual({
+				data: { ...expense, actionSource },
+				meta: {},
+				schemaVersion: 1,
+			});
+			expect(json.getStderr()).toBe("");
+			expect(calls).toEqual(
+				Array.from({ length: 2 }, () => ({
+					args: { expenseId: expense.id, withSource: true },
+					name: "cli/v1/expenses:get",
+				}))
+			);
+		}
+	);
+
+	it("keeps unflagged terminal and JSON output unchanged", async () => {
+		const calls: Array<{
+			args: Readonly<Record<string, unknown>>;
+			name: string;
+		}> = [];
+		const backend = createFixtureQuery({}, calls);
+		const human = createTestRuntime(backend);
+		expect(await runCli(flags, human.runtime)).toBe(CLI_EXIT_CODE.success);
+		expect(human.getStdout()).toContain("Revision: 2\n");
+		expect(human.getStdout()).not.toContain("Recorded action source");
+
+		const json = createTestRuntime(backend);
+		expect(await runCli([...flags, "--json"], json.runtime)).toBe(
+			CLI_EXIT_CODE.success
+		);
+		expect(JSON.parse(json.getStdout())).toEqual({
+			data: expense,
+			meta: {},
+			schemaVersion: 1,
+		});
+		expect(calls).toEqual(
+			Array.from({ length: 2 }, () => ({
+				args: { expenseId: expense.id },
+				name: "cli/v1/expenses:get",
+			}))
 		);
 	});
 });

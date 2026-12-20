@@ -36,8 +36,8 @@ import {
 	cycleComparisonSchema,
 	cycleSchema,
 	expensePageSchema,
-	expenseSchema,
 	expenseTotalsSchema,
+	expenseWithSourceSchema,
 	summarySchema,
 	tagSchema,
 	transactionPageSchema,
@@ -684,11 +684,15 @@ export const operationDefinitions = {
 	},
 	"expenses.get": {
 		functionName: "cli/v1/expenses:get",
-		inputSchema: z.object({ expenseId: idSchema }).strict(),
+		inputSchema: z
+			.object({ expenseId: idSchema, withSource: z.boolean().optional() })
+			.strict(),
 		mode: "query",
-		outputSchema: expenseSchema.extend({
-			preferredCurrency: z.string().min(1).optional(),
-		}),
+		outputSchema: expenseWithSourceSchema
+			.partial({ actionSource: true })
+			.extend({
+				preferredCurrency: z.string().min(1).optional(),
+			}),
 	},
 	"expenses.list": {
 		functionName: "cli/v1/expenses:list",

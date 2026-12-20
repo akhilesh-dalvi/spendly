@@ -125,6 +125,22 @@ remains. In JSON, use `meta.nextCursor` while `meta.hasMore` is `true`; an empty
 `data` array alone does not mean the search is exhausted. Search text is a shell
 argument and may be saved in shell history or visible in process listings.
 
+To check where a recorded action on one expense originated:
+
+```bash
+spendly expenses get EXPENSE_ID --with-source
+spendly expenses get EXPENSE_ID --with-source --json
+```
+
+This shows Web, Spendly CLI, or Spendly CLI (agent-marked). It uses the recorded
+last-modified source (also set at creation). If only the creation source is
+recorded, it is labeled as a creation fallback, not as the source of an edit.
+If neither is recorded, the result is unknown. JSON adds `data.actionSource`
+with `origin` (`web`, `cli`, or `cli_agent`) and `basis` (`last_modified` or
+`creation_fallback`), or `null` if unknown. This is not actor identity, a change
+history, or an explanation of how an account or category was assigned. Without
+`--with-source`, output is unchanged. The flag is not available on `list`.
+
 </details>
 
 <details className="docs-disclosure">

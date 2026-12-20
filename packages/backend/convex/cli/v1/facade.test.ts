@@ -311,6 +311,55 @@ describe("cli/v1 facade", () => {
 			bob.client.query(api.cli.v1.expenses.get, { expenseId: expense.id }),
 			"RESOURCE_NOT_FOUND"
 		);
+		await expectCliError(
+			bob.client.query(api.cli.v1.expenses.get, {
+				expenseId: expense.id,
+				withSource: true,
+			}),
+			"RESOURCE_NOT_FOUND"
+		);
+	});
+
+	it("returns expense action origin only when requested, with an explicit legacy fallback", async () => {
+		const test = createBackendTest();
+		const { client } = await createAuthenticatedUser(
+			test,
+			"expense-origin-read"
+		);
+		const { id: expenseId } = await client.mutation(
+			api.cli.v1.expenses.create,
+			{
+				amount: 12,
+				date: "2026-09-01",
+				idempotencyKey: "origin-expense",
+			}
+		);
+		const getWithSource = () =>
+			client.query(api.cli.v1.expenses.get, { expenseId, withSource: true });
+		const unflagged = await client.query(api.cli.v1.expenses.get, {
+			expenseId,
+		});
+		expect(unflagged).not.toHaveProperty("actionSource");
+		expect(await getWithSource()).toEqual({
+			...unflagged,
+			actionSource: { basis: "last_modified", origin: "cli" },
+		});
+
+		await test.run(async (ctx) => {
+			await ctx.db.patch(expenseId, {
+				lastModifiedSource: undefined,
+				revision: 2,
+			});
+		});
+		expect(await getWithSource()).toMatchObject({
+			actionSource: { basis: "creation_fallback", origin: "cli" },
+			revision: 2,
+		});
+
+		await test.run(async (ctx) => {
+			await ctx.db.patch(expenseId, { createdSource: undefined });
+		});
+		expect(await getWithSource()).toMatchObject({ actionSource: null });
 	});
 
 	it("records Web, direct CLI, and agent CLI provenance", async () => {
@@ -391,6 +440,14 @@ describe("cli/v1 facade", () => {
 		expect(webUpdatedExpense).toMatchObject({
 			createdSource: "cli_agent",
 			lastModifiedSource: "web",
+		});
+		expect(
+			await owner.client.query(api.cli.v1.expenses.get, {
+				expenseId: agentExpense.id,
+				withSource: true,
+			})
+		).toMatchObject({
+			actionSource: { basis: "last_modified", origin: "web" },
 		});
 		const webUpdateSources = await test.run(async (ctx) => ({
 			account: await ctx.db.get(agentAccount.id),

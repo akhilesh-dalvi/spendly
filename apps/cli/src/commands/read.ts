@@ -29,10 +29,15 @@ export const registerReadCommands = (
 		.command("get")
 		.description("Get an expense by ID")
 		.argument("[expense-id]", "stable expense ID")
+		.option("--with-source", "include the recorded action origin")
 		.action(
-			async (expenseId: string | undefined, _options, command: Command) => {
+			async (
+				expenseId: string | undefined,
+				options: { withSource?: boolean },
+				command: Command
+			) => {
 				const { runExpenseGet } = await import("./read-actions.js");
-				await runExpenseGet(expenseId, command, runtime);
+				await runExpenseGet(expenseId, options, command, runtime);
 			}
 		);
 	const addExpenseFilters = (command: Command): Command =>

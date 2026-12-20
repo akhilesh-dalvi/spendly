@@ -16,6 +16,7 @@ import {
 	expensePageSchema,
 	expenseSchema,
 	expenseTotalsSchema,
+	expenseWithSourceSchema,
 	summarySchema,
 	tagSchema,
 	transactionPageSchema,
@@ -313,6 +314,7 @@ export const runContext = async (
 
 export const runExpenseGet = async (
 	expenseId: string | undefined,
+	options: { withSource?: boolean },
 	command: Command,
 	runtime: CliRuntime
 ): Promise<void> => {
@@ -329,15 +331,16 @@ export const runExpenseGet = async (
 				message: "Choose an expense",
 				prompter: requirePrompter(prompter),
 			}));
-		const expense = await queryParsed(
-			context,
-			"expenses.get",
-			{ expenseId: resolvedExpenseId },
-			expenseSchema
-		);
+		const result = await context.operations.invoke("expenses.get", {
+			expenseId: resolvedExpenseId,
+			...(options.withSource ? { withSource: true } : {}),
+		});
+		const expense = (
+			options.withSource ? expenseWithSourceSchema : expenseSchema
+		).parse(result);
 		writeReadSuccess({
 			context,
-			data: expenseSchema.parse(expense),
+			data: expense,
 			human: renderExpense(expense, resolveHumanRenderOptions(runtime.stdout)),
 			runtime,
 		});

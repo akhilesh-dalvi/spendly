@@ -6,7 +6,10 @@ import {
 	type QueryCtx,
 	query,
 } from "../../_generated/server";
-import { resolveCliActionSource } from "../../domain/actionSource";
+import {
+	actionSourceValidator,
+	resolveCliActionSource,
+} from "../../domain/actionSource";
 import { validateLocalDate } from "../../domain/dates";
 import {
 	commitExpenseCreate,
@@ -203,19 +206,53 @@ const matchesListFilters = (
 	);
 };
 
+const presentExpenseActionSource = (expense: Doc<"expenses">) => {
+	if (expense.lastModifiedSource !== undefined) {
+		return {
+			basis: "last_modified",
+			origin: expense.lastModifiedSource,
+		} as const;
+	}
+	if (expense.createdSource !== undefined) {
+		return {
+			basis: "creation_fallback",
+			origin: expense.createdSource,
+		} as const;
+	}
+	return null;
+};
+
 export const get = query({
-	args: { expenseId: v.id("expenses") },
+	args: {
+		expenseId: v.id("expenses"),
+		withSource: v.optional(v.boolean()),
+	},
 	handler: async (ctx, args) =>
 		await withCliErrors(async () => {
 			const user = await getCurrentUser(ctx);
 			const expense = await requireOwnedExpense(ctx, args.expenseId, user._id);
 			return {
 				...(await presentExpense(ctx, expense, user)),
+				...(args.withSource
+					? { actionSource: presentExpenseActionSource(expense) }
+					: {}),
 				preferredCurrency: getEffectivePreferredCurrency(user.currency),
 			};
 		}),
 	returns: v.object({
 		...expenseSummaryValidator.fields,
+		actionSource: v.optional(
+			v.union(
+				v.null(),
+				v.object({
+					basis: v.union(
+						v.literal("last_modified"),
+						v.literal("creation_fallback")
+					),
+					origin: actionSourceValidator,
+				})
+			)
+		),
 		preferredCurrency: v.string(),
 	}),
 });

@@ -122,7 +122,7 @@ const examples: Readonly<Record<string, CommandExamples>> = {
 		guided: "spendly expenses edit --interactive --dry-run",
 	},
 	"expenses get": {
-		flags: "spendly expenses get expense_demo",
+		flags: "spendly expenses get expense_demo --with-source",
 		guided: "spendly expenses get --interactive",
 	},
 	"expenses list": {

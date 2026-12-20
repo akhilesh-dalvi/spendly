@@ -9,7 +9,7 @@ Based on [Spendly web features and actions](spendly-web-action-inventory.md), wi
 
 **Scope:** This matrix includes features supported by Web, CLI, or both. Features unsupported on both are omitted. Counts are based on the support markers in the table, not a weighted parity score.
 
-**Overall:** 73 supported on both · 60 Web-only · 20 CLI-only · 153 total. Web supports 133/153; CLI supports 93/153.
+**Overall:** 74 supported on both · 59 Web-only · 20 CLI-only · 153 total. Web supports 133/153; CLI supports 94/153.
 
 **Implementation priorities:** **P1** = first (core entry/editing, assignment correctness, and essential CLI creation); **P2** = next (reporting, lifecycle management, workflow improvements, and broader feature coverage); **P3** = last (polish, advanced/destructive operations, integrations, and monetization). Within each priority, implement Web gaps before CLI gaps: **P1 Web → P1 CLI → P2 Web → P2 CLI → P3 Web → P3 CLI**. Existing features use **—**; **N/A** means an intentionally surface-specific control, not a proposed implementation gap. Availability counts reflect the source-level ✅/❌ markers, including N/A rows, not deployment state.
 
@@ -22,9 +22,9 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Priority | Web | CLI | Total |
 | --- | ---: | ---: | ---: |
 | P1 | 0 | 0 | 0 |
-| P2 | 0 | 11 | 11 |
+| P2 | 0 | 10 | 10 |
 | P3 | 0 | 0 | 0 |
-| **Total** | **0** | **11** | **11** |
+| **Total** | **0** | **10** | **10** |
 
 ## Dashboard and comparison
 
@@ -44,7 +44,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 
 ## Expenses
 
-| Feature | Web (28/30) | CLI (24/30) | Web priority | CLI priority |
+| Feature | Web (28/30) | CLI (25/30) | Web priority | CLI priority |
 | --- | :---: | :---: | :---: | :---: |
 | List expenses and view an individual expense | ✅ | ✅ | — | — |
 | Filter by cycle, category, or Uncategorized | ✅ | ✅ | — | — |
@@ -74,7 +74,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Create a new tag inline while entering/editing an expense | ✅ | ✅ | — | — |
 | Keep entering expenses with retained form selections using Add another | ✅ | ❌ | — | ⏸️ Deferred |
 | Delete an expense, refunding its account and retaining compensating ledger history | ✅ | ✅ | — | — |
-| Read non-web change/provenance information | ✅ | ❌ | — | P2 |
+| Read non-web change/provenance information | ✅ | ✅ (by expense ID, opt-in) | — | — |
 | Inspect CLI vs AI-agent origin through hover/keyboard-focus tooltips | ✅ | ❌ | — | N/A |
 
 ## Expense cycles
@@ -263,7 +263,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 - Web shows a loaded expense total within its fetch cap. CLI `expenses totals` uses the shared structured filters (not `--search`) but returns a single-currency total and count only when the entire filtered result can be scanned within its limits. It never returns a page subtotal or converts currencies.
 - `categories add` creates one category in an existing cycle; Web supports multiple draft rows. CLI `--if-copy-snapshot` guards the effective copied category configuration, including copy-none, between preview and save. Web reads copied metadata at save time without this guard.
 - CLI expense tag options select existing tags; they do not create tags. `tags add` creates an unassigned tag and rejects case-insensitive name conflicts; Web still reuses exact names. `tags rename` updates an existing tag by ID with a reviewed preview and keeps its expense links; deletion remains Web-only. `account-types add` creates a type by name and asset/liability nature without creating an account; `account-types edit` updates an existing type with a reviewed preview. Clearing its style and lifecycle management remain Web-only.
-- CLI read schemas expose no action-source/provenance fields. Recording CLI/agent origin on writes is not the same as reading that origin back. Expense creation previews/results do expose `accountSource` (explicit/default/none), `categorySource` (explicit/history/none), and projected/applied account effects; those explain assignment choices, not who made the change.
+- `expenses get --with-source` shows the recorded action origin for one expense, using the last-modified source or a labeled creation fallback. It distinguishes Web from missing metadata, unlike the Web badge. Unflagged reads, expense lists, and account/ledger reads do not expose this origin. Expense creation previews/results separately expose `accountSource` (explicit/default/none), `categorySource` (explicit/history/none), and projected/applied account effects; those explain assignment choices, not action origin.
 - CLI guided selectors really do support local, case-insensitive substring search, not just exact-name flags. Expense account/category selectors enable it above 10 choices (including special choices); tags and shared account/cycle/expense selectors above 8 resources. Search matches labels, not hints: for example, the expense chooser searches date/description, not the account/amount hint. It searches one loaded 50-expense page at a time and offers Load more or Enter an expense ID. Static accessible prompts use numbers, not search. Web comparison search also matches cycle dates; CLI cycle-selector search matches the name only.
 - Web filter pills/Clear all and table search/sort are distinct from CLI controls. Guided expense listing has a Change filters choice while more pages remain, but it reuses prior options rather than providing a general clear-all/reset. A new CLI invocation can supply a different filter set. Exact-name flags are separate from interactive search; `--non-interactive` selectors require stable IDs.
 - Expense follow-up sources: Web `apps/web/src/components/expense-form.tsx`, `expense-form.test.tsx`, and `apps/web/src/app/(app)/expenses/expenses-pages.test.tsx`; CLI `apps/cli/src/commands/expense-mutations.ts`, `expense-mutation-actions.ts`, and `expense-mutation-actions.test.ts`; shared backend `packages/backend/convex/domain/expenseOperations.ts`, Web `expenses.ts`/`expenses.test.ts`, and CLI `cli/v1/expenses.ts`/`validators.ts`. CLI source was reviewed and the existing mocked CLI mutation tests were rerun; no live financial writes were used to establish parity.

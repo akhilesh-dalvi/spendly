@@ -22,6 +22,22 @@ Follow [pagination](cli-contract.md#ids-dates-and-pages) across empty pages
 before reporting no match. Use the returned ID with `expenses get`; ask the
 user to disambiguate if multiple records fit.
 
+## Investigate recorded action origin
+
+Resolve the expense ID first. Check `spendly expenses get --help` for
+`--with-source`; if the installed CLI lacks it, say it cannot report the origin.
+
+```bash
+spendly --agent --json --non-interactive expenses get "$EXPENSE_ID" --with-source
+```
+
+Read `data.actionSource`. Report `web` as Web, `cli` as Spendly CLI, and
+`cli_agent` as agent-marked Spendly CLI. If `basis` is `creation_fallback`, say
+that only the creation origin is known, not the edit origin. If the value is
+`null`, say no origin was recorded. Report the recorded channel, not who acted
+or which fields changed. `accountSource` and `categorySource` explain
+assignment choices, not action origin.
+
 ## Total filtered spending
 
 Check installed help before using `totals`; older releases may not have it.

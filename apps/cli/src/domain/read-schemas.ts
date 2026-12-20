@@ -54,6 +54,19 @@ export const expenseSchema = z.object({
 	tags: z.array(z.object({ id: idSchema, name: z.string() })),
 });
 
+export const expenseWithSourceSchema = expenseSchema.extend({
+	actionSource: z
+		.object({
+			basis: z.enum(["last_modified", "creation_fallback"]),
+			origin: z.enum(["web", "cli", "cli_agent"]),
+		})
+		.nullable(),
+});
+
+export type ExpenseActionSource = z.infer<
+	typeof expenseWithSourceSchema
+>["actionSource"];
+
 export const expensePageSchema = z.object({
 	hasMore: z.boolean(),
 	items: z.array(expenseSchema),
