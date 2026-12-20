@@ -182,6 +182,30 @@ key with `--non-interactive` (keep `--agent` if used).
 </details>
 
 <details className="docs-disclosure">
+<summary id="edit-a-category-type">Edit a category type</summary>
+
+Find the type ID with `spendly category-types list`, then preview a rename,
+a recolor, or both:
+
+```bash
+spendly category-types edit TYPE_ID --name "Trips" --color "#14b8a6" --dry-run
+```
+
+Omitted fields stay unchanged. Categories across cycles show the new name or
+color without changing assignments, budgets, expenses, or balances. On a
+color-enabled terminal, swatches appear beside the hex values; plain output
+still shows the hex values.
+
+To save in a terminal, repeat without `--dry-run` and confirm. For scripts,
+read `data.editSnapshot` from the `--dry-run --json` response and pass it as
+`--if-edit-snapshot` with the same edit flags and a fresh `--idempotency-key`.
+If the preview is stale, review a new one. If the save outcome is unknown,
+check current state first; to replay within 30 days, use the original inputs,
+snapshot and key with `--non-interactive` (keep `--agent` if used).
+
+</details>
+
+<details className="docs-disclosure">
 <summary id="edit-a-category">Edit a category</summary>
 
 Find the stable category ID with `spendly categories list --cycle-id CYCLE_ID`.

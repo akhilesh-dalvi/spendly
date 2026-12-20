@@ -13,6 +13,7 @@ export type CliDomainErrorCode =
 	| "CATEGORY_CYCLE_MISMATCH"
 	| "CATEGORY_EDIT_CONFLICT"
 	| "CATEGORY_PLAN_REPAIR_REQUIRED"
+	| "CATEGORY_TYPE_EDIT_CONFLICT"
 	| "CATEGORY_TYPE_LIMIT_REACHED"
 	| "CATEGORY_TYPE_NAME_CONFLICT"
 	| "CYCLE_COPY_CONFLICT"
@@ -56,6 +57,8 @@ const ERROR_MESSAGES: Record<CliDomainErrorCode, string> = {
 		"The category edit no longer matches the reviewed preview; review a fresh preview",
 	CATEGORY_PLAN_REPAIR_REQUIRED:
 		"The saved category plan is invalid; use --clear-planned-amount or supply a valid --planned-amount",
+	CATEGORY_TYPE_EDIT_CONFLICT:
+		"The category type changed after preview or the edit differs; review a fresh preview",
 	CATEGORY_TYPE_LIMIT_REACHED: "The category type limit has been reached",
 	CATEGORY_TYPE_NAME_CONFLICT:
 		"A category type with that name already exists; use the existing type ID or choose another name",
@@ -109,6 +112,7 @@ const DOMAIN_CODE_MAP: Record<string, CliDomainErrorCode> = {
 	CATEGORY_DELETE_LIMIT: "RESOURCE_LIMIT_EXCEEDED",
 	CATEGORY_EDIT_CONFLICT: "CATEGORY_EDIT_CONFLICT",
 	CATEGORY_PLAN_REPAIR_REQUIRED: "CATEGORY_PLAN_REPAIR_REQUIRED",
+	CATEGORY_TYPE_EDIT_CONFLICT: "CATEGORY_TYPE_EDIT_CONFLICT",
 	CATEGORY_TYPE_LIMIT_REACHED: "CATEGORY_TYPE_LIMIT_REACHED",
 	CATEGORY_TYPE_NAME_CONFLICT: "CATEGORY_TYPE_NAME_CONFLICT",
 	CATEGORY_TYPE_USAGE_LIMIT: "RESOURCE_LIMIT_EXCEEDED",

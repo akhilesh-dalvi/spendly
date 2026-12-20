@@ -296,7 +296,7 @@ export const registerReadCommands = (
 
 	const categoryTypes = program
 		.command("category-types")
-		.description("List and create reusable category types");
+		.description("List, create, and edit reusable category types");
 	categoryTypes
 		.command("list")
 		.description(
@@ -316,6 +316,31 @@ export const registerReadCommands = (
 		.action(async (options, command: Command) => {
 			const { runCategoryTypeAdd } = await import("./category-type-actions.js");
 			await runCategoryTypeAdd(options, command, runtime);
+		});
+
+	categoryTypes
+		.command("edit")
+		.argument("<id>", "stable category type ID from category-types list")
+		.description(
+			"Rename or recolor a category type without changing assignments"
+		)
+		.option("--name <name>", "new name")
+		.option("--color <hex>", "new color as #RRGGBB")
+		.option(
+			"--if-edit-snapshot <snapshot>",
+			"snapshot from the identical dry-run patch"
+		)
+		.option("--idempotency-key <key>", "stable key for this intended commit")
+		.option("--dry-run", "validate and preview without saving")
+		.addHelpText(
+			"after",
+			"\nProvide --name, --color, or both. Non-interactive saves require\n--if-edit-snapshot from the same dry run and an --idempotency-key."
+		)
+		.action(async (id: string, options, command: Command) => {
+			const { runCategoryTypeEdit } = await import(
+				"./category-type-actions.js"
+			);
+			await runCategoryTypeEdit(id, options, command, runtime);
 		});
 
 	const tags = program

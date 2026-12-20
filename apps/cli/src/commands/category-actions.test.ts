@@ -708,6 +708,138 @@ describe("category visibility commands", () => {
 	});
 });
 
+describe("category-types edit", () => {
+	const typeEditArgs = [
+		"category-types",
+		"edit",
+		"type-demo",
+		"--color",
+		"#14b8a6",
+	];
+	const snapshot = "a".repeat(64);
+	const preview = {
+		after: { color: "#14b8a6", id: "type-demo", name: "Travel" },
+		before: { color: "#3b82f6", id: "type-demo", name: "Travel" },
+		editSnapshot: snapshot,
+	};
+
+	it("previews only the supplied patch and saves the reviewed agent request", async () => {
+		const { runtime, query, mutation, stdout } = createRuntime();
+		query.mockResolvedValueOnce(preview);
+		expect(
+			await runCli([...typeEditArgs, "--dry-run", "--json"], runtime)
+		).toBe(0);
+		expect(query).toHaveBeenCalledExactlyOnceWith(
+			"cli/v1/resources:previewCategoryTypeEdit",
+			{ categoryTypeId: "type-demo", color: "#14b8a6" }
+		);
+		expect(JSON.parse(stdout())).toEqual({
+			data: preview,
+			meta: { dryRun: true },
+			schemaVersion: 1,
+		});
+		expect(mutation).not.toHaveBeenCalled();
+		const save = createRuntime();
+		save.mutation.mockResolvedValueOnce(preview.after);
+		expect(
+			await runCli(
+				[
+					...typeEditArgs,
+					"--agent",
+					"--json",
+					"--if-edit-snapshot",
+					snapshot,
+					"--idempotency-key",
+					"type-edit",
+				],
+				save.runtime
+			)
+		).toBe(0);
+		expect(save.query).not.toHaveBeenCalled();
+		expect(save.mutation).toHaveBeenCalledExactlyOnceWith(
+			"cli/v1/resources:editCategoryType",
+			{
+				agent: true,
+				categoryTypeId: "type-demo",
+				color: "#14b8a6",
+				expectedEditSnapshot: snapshot,
+				idempotencyKey: "type-edit",
+			}
+		);
+		expect(JSON.parse(save.stdout())).toMatchObject({ data: preview.after });
+	});
+
+	it("rejects non-interactive saves without a snapshot or key", async () => {
+		const { runtime, query, mutation } = createRuntime();
+		expect(await runCli([...typeEditArgs, "--non-interactive"], runtime)).toBe(
+			2
+		);
+		expect(
+			await runCli(
+				[...typeEditArgs, "--non-interactive", "--if-edit-snapshot", snapshot],
+				runtime
+			)
+		).toBe(2);
+		expect(query).not.toHaveBeenCalled();
+		expect(mutation).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		{ environment: {}, flags: [], isTTY: true, swatch: true },
+		{ environment: {}, flags: ["--no-color"], isTTY: true, swatch: false },
+		{ environment: {}, flags: ["--accessible"], isTTY: true, swatch: false },
+		{ environment: {}, flags: [], isTTY: false, swatch: false },
+		{ environment: { NO_COLOR: "1" }, flags: [], isTTY: true, swatch: false },
+		{ environment: { TERM: "dumb" }, flags: [], isTTY: true, swatch: false },
+	])(
+		"renders the color preview with swatches only on eligible output: %j",
+		async ({ flags, environment, isTTY, swatch }) => {
+			const { runtime, query, stdout } = createRuntime();
+			runtime.stdout.isTTY = isTTY;
+			runtime.environment = environment;
+			query.mockResolvedValueOnce(preview);
+			expect(
+				await runCli([...typeEditArgs, "--dry-run", ...flags], runtime)
+			).toBe(0);
+			const esc = String.fromCharCode(27);
+			expect(stdout()).toContain(
+				swatch
+					? `Color: ${esc}[38;2;59;130;246m■${esc}[39m #3b82f6 → ${esc}[38;2;20;184;166m■${esc}[39m #14b8a6`
+					: "Color: #3b82f6 → #14b8a6"
+			);
+		}
+	);
+
+	it("confirms on stderr and never saves a declined preview", async () => {
+		const prompter = approvedPrompter();
+		prompter.confirm.mockResolvedValueOnce(false);
+		const { runtime, query, mutation } = createRuntime(prompter);
+		runtime.stderr.isTTY = true;
+		query.mockResolvedValueOnce(preview);
+		expect(await runCli(typeEditArgs, runtime)).toBe(0);
+		expect(prompter.confirm).toHaveBeenCalledExactlyOnceWith({
+			initialValue: false,
+			message: "Save these category type changes?",
+		});
+		expect(runtime.stderr.write).toHaveBeenCalledWith(
+			expect.stringContaining("■")
+		);
+		expect(mutation).not.toHaveBeenCalled();
+	});
+
+	it("reports the original snapshot and generated key for uncertain terminal saves", async () => {
+		const { runtime, query, mutation } = createRuntime(approvedPrompter());
+		query.mockResolvedValueOnce(preview);
+		mutation.mockRejectedValueOnce(new CliError("NETWORK_ERROR", "lost reply"));
+		expect(await runCli(typeEditArgs, runtime)).toBe(7);
+		expect(runtime.stderr.write).toHaveBeenCalledWith(
+			expect.stringContaining(
+				`--if-edit-snapshot ${snapshot} and --idempotency-key generated-category-key`
+			)
+		);
+	});
+});
+
 describe("categories edit", () => {
 	const editArgs = ["categories", "edit", category.id];
 	const editSnapshot = "a".repeat(64);

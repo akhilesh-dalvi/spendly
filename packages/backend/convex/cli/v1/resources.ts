@@ -355,6 +355,119 @@ const getOwnedCategoryType = async (
 	return type;
 };
 
+const categoryTypeEditInput = v.object({
+	categoryTypeId: v.string(),
+	color: v.optional(v.string()),
+	name: v.optional(v.string()),
+});
+const categoryTypeEditView = v.object({
+	color: v.union(v.string(), v.null()),
+	id: v.id("category_types"),
+	name: v.string(),
+});
+
+const prepareCategoryTypeEdit = async (
+	ctx: QueryCtx,
+	userId: Id<"users">,
+	input: Infer<typeof categoryTypeEditInput>
+) => {
+	const { categoryTypeId, color, name } = input;
+	if (
+		(name === undefined && color === undefined) ||
+		(color !== undefined && (color.length !== 7 || !hexColor.test(color)))
+	) {
+		throw new ConvexError("INVALID_INPUT");
+	}
+	const type = await getOwnedCategoryType(ctx, userId, categoryTypeId);
+	const before = { color: type.color ?? null, id: type._id, name: type.name };
+	const patch = {
+		...(color === undefined ? {} : { color }),
+		...(name === undefined ? {} : { name: categoryText(name, 100) }),
+	};
+	const after = { ...before, ...patch };
+	const editSnapshot = await fingerprintRequest({
+		before,
+		operation: "categoryTypes.edit",
+		patch,
+	});
+	return { after, before, editSnapshot, patch };
+};
+
+const assertCategoryTypeNameAvailable = async (
+	ctx: QueryCtx,
+	userId: Id<"users">,
+	before: Infer<typeof categoryTypeEditView>,
+	after: Infer<typeof categoryTypeEditView>
+) => {
+	if (before.name === after.name) {
+		return;
+	}
+	const duplicate = await ctx.db
+		.query("category_types")
+		.withIndex("by_userId", (q) => q.eq("userId", userId))
+		.filter((q) => q.eq(q.field("name"), after.name))
+		.first();
+	if (duplicate) {
+		throw new ConvexError("CATEGORY_TYPE_NAME_CONFLICT");
+	}
+};
+
+export const previewCategoryTypeEdit = query({
+	args: categoryTypeEditInput.fields,
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const { after, before, editSnapshot } = await prepareCategoryTypeEdit(
+				ctx,
+				user._id,
+				args
+			);
+			await assertCategoryTypeNameAvailable(ctx, user._id, before, after);
+			return { after, before, editSnapshot };
+		}),
+	returns: v.object({
+		after: categoryTypeEditView,
+		before: categoryTypeEditView,
+		editSnapshot: v.string(),
+	}),
+});
+
+export const editCategoryType = mutation({
+	args: {
+		...categoryTypeEditInput.fields,
+		agent: v.optional(v.boolean()),
+		expectedEditSnapshot: v.string(),
+		idempotencyKey: v.string(),
+	},
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const { agent, expectedEditSnapshot, idempotencyKey, ...input } = args;
+			if (!editSnapshotPattern.test(expectedEditSnapshot)) {
+				throw new ConvexError("INVALID_INPUT");
+			}
+			return await executeIdempotentMutation(ctx, {
+				execute: async () => {
+					const { after, before, editSnapshot, patch } =
+						await prepareCategoryTypeEdit(ctx, user._id, input);
+					if (editSnapshot !== expectedEditSnapshot) {
+						throw new ConvexError("CATEGORY_TYPE_EDIT_CONFLICT");
+					}
+					await assertCategoryTypeNameAvailable(ctx, user._id, before, after);
+					if (before.name !== after.name || before.color !== after.color) {
+						await ctx.db.patch(before.id, patch);
+					}
+					return after;
+				},
+				key: idempotencyKey,
+				operation: "categoryTypes.edit",
+				request: { ...input, agent, expectedEditSnapshot },
+				userId: user._id,
+			});
+		}),
+	returns: categoryTypeEditView,
+});
+
 const prepareCategoryCreate = async (
 	ctx: QueryCtx,
 	userId: Id<"users">,

@@ -20,6 +20,162 @@ const setup = async () => {
 	return { cycle, owner, test, userId };
 };
 
+describe("CLI category type edit", () => {
+	const preview = api.cli.v1.resources.previewCategoryTypeEdit;
+	const edit = api.cli.v1.resources.editCategoryType;
+
+	it("updates the same type in place and preserves linked records and omitted fields", async () => {
+		const { cycle, owner, test } = await setup();
+		const type = await owner.mutation(api.categories.createType, {
+			name: "Travel",
+			order: 20,
+		});
+		if (!type) {
+			throw new Error("Expected category type");
+		}
+		const category = await owner.mutation(api.categories.create, {
+			categoryTypeId: type._id,
+			cycleId: cycle._id,
+			isHidden: true,
+			name: "Flights",
+			plannedAmount: 250,
+		});
+		if (!category) {
+			throw new Error("Expected category");
+		}
+		const expense = await owner.mutation(api.expenses.create, {
+			amount: 85,
+			categoryId: category._id,
+			date: "2026-01-10",
+		});
+		const readLinks = async () =>
+			await test.run(async (ctx) => [
+				await ctx.db.get(category._id),
+				await ctx.db.get(expense._id),
+			]);
+		const linkedBefore = await readLinks();
+		const input = { categoryTypeId: type._id, name: "  Trips  " };
+		const result = await owner.query(preview, input);
+		expect(result).toMatchObject({
+			after: { color: null, id: type._id, name: "Trips" },
+			before: { color: null, id: type._id, name: "Travel" },
+		});
+		expect(await test.run(async (ctx) => await ctx.db.get(type._id))).toEqual(
+			type
+		);
+		const request = {
+			...input,
+			expectedEditSnapshot: result.editSnapshot,
+			idempotencyKey: "type-rename",
+		};
+		expect(await owner.mutation(edit, request)).toEqual(result.after);
+		const color = { categoryTypeId: type._id, color: "#14b8a6" };
+		const recolor = await owner.query(preview, color);
+		expect(
+			await owner.mutation(edit, {
+				...color,
+				expectedEditSnapshot: recolor.editSnapshot,
+				idempotencyKey: "type-recolor",
+			})
+		).toEqual({ color: "#14b8a6", id: type._id, name: "Trips" });
+		expect(await owner.mutation(edit, request)).toEqual(result.after);
+		await expect(
+			owner.mutation(edit, { ...request, name: "Tours" })
+		).rejects.toMatchObject({ data: { code: "IDEMPOTENCY_CONFLICT" } });
+		expect(await readLinks()).toEqual(linkedBefore);
+		expect(await test.run(async (ctx) => await ctx.db.get(type._id))).toEqual({
+			...type,
+			color: "#14b8a6",
+			name: "Trips",
+		});
+	});
+
+	it("rejects stale state and changed patches and rechecks duplicates at save", async () => {
+		const { owner } = await setup();
+		const type = await owner.mutation(api.categories.createType, {
+			color: "#3b82f6",
+			name: "Travel",
+		});
+		if (!type) {
+			throw new Error("Expected category type");
+		}
+		const input = { categoryTypeId: type._id, name: "Trips" };
+		const reviewed = await owner.query(preview, input);
+		const request = {
+			...input,
+			expectedEditSnapshot: reviewed.editSnapshot,
+			idempotencyKey: "type-rename",
+		};
+		const conflict = { data: { code: "CATEGORY_TYPE_EDIT_CONFLICT" } };
+		await expect(
+			owner.mutation(edit, { ...request, color: "#14b8a6" })
+		).rejects.toMatchObject(conflict);
+		await owner.mutation(api.categories.updateType, {
+			color: "#112233",
+			id: type._id,
+			name: "Travel",
+		});
+		await expect(owner.mutation(edit, request)).rejects.toMatchObject(conflict);
+		const refreshed = await owner.query(preview, input);
+		await owner.mutation(api.categories.createType, { name: "Trips" });
+		const duplicate = { data: { code: "CATEGORY_TYPE_NAME_CONFLICT" } };
+		await expect(owner.query(preview, input)).rejects.toMatchObject(duplicate);
+		await expect(
+			owner.mutation(edit, {
+				...request,
+				expectedEditSnapshot: refreshed.editSnapshot,
+			})
+		).rejects.toMatchObject(duplicate);
+	});
+
+	it("scopes type edits to the owner and validates both entry points", async () => {
+		const { owner, test } = await setup();
+		const stranger = test.withIdentity({ subject: "other-type-owner" });
+		await stranger.mutation(api.users.create, { email: "other@example.com" });
+		const type = await owner.mutation(api.categories.createType, {
+			name: "Travel",
+		});
+		if (!type) {
+			throw new Error("Expected category type");
+		}
+		const input = { categoryTypeId: type._id, name: "Trips" };
+		const { editSnapshot } = await owner.query(preview, input);
+		const commit = {
+			expectedEditSnapshot: editSnapshot,
+			idempotencyKey: "type-edit",
+		};
+		const notFound = { data: { code: "RESOURCE_NOT_FOUND" } };
+		await expect(stranger.query(preview, input)).rejects.toMatchObject(
+			notFound
+		);
+		await expect(
+			stranger.mutation(edit, { ...input, ...commit })
+		).rejects.toMatchObject(notFound);
+		await expect(
+			owner.query(preview, { ...input, categoryTypeId: "missing" })
+		).rejects.toMatchObject(notFound);
+		await forEachSequential(
+			[
+				{},
+				{ color: "teal" },
+				{ name: "\nTrips" },
+				{ name: " ".repeat(3) },
+				{ name: "a".repeat(101) },
+			],
+			async (patch) => {
+				const invalid = { categoryTypeId: type._id, ...patch };
+				const error = { data: { code: "INVALID_INPUT" } };
+				await expect(owner.query(preview, invalid)).rejects.toMatchObject(
+					error
+				);
+				await expect(
+					owner.mutation(edit, { ...invalid, ...commit })
+				).rejects.toMatchObject(error);
+			}
+		);
+	});
+});
+
 describe("CLI category type usage", () => {
 	const list = api.cli.v1.resources.listCategoryTypes;
 	const limitError = { data: { code: "RESOURCE_LIMIT_EXCEEDED" } };

@@ -9,7 +9,7 @@ Based on [Spendly web features and actions](spendly-web-action-inventory.md), wi
 
 **Scope:** This matrix includes features supported by Web, CLI, or both. Features unsupported on both are omitted. Counts are based on the support markers in the table, not a weighted parity score.
 
-**Overall:** 78 supported on both · 55 Web-only · 20 CLI-only · 153 total. Web supports 133/153; CLI supports 98/153.
+**Overall:** 79 supported on both · 54 Web-only · 20 CLI-only · 153 total. Web supports 133/153; CLI supports 99/153.
 
 **Implementation priorities:** **P1** = first (core entry/editing, assignment correctness, and essential CLI creation); **P2** = next (reporting, lifecycle management, workflow improvements, and broader feature coverage); **P3** = last (polish, advanced/destructive operations, integrations, and monetization). Within each priority, implement Web gaps before CLI gaps: **P1 Web → P1 CLI → P2 Web → P2 CLI → P3 Web → P3 CLI**. Existing features use **—**; **N/A** means an intentionally surface-specific control, not a proposed implementation gap. Availability counts reflect the source-level ✅/❌ markers, including N/A rows, not deployment state.
 
@@ -22,9 +22,9 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Priority | Web | CLI | Total |
 | --- | ---: | ---: | ---: |
 | P1 | 0 | 0 | 0 |
-| P2 | 0 | 6 | 6 |
+| P2 | 0 | 5 | 5 |
 | P3 | 0 | 0 | 0 |
-| **Total** | **0** | **6** | **6** |
+| **Total** | **0** | **5** | **5** |
 
 ## Dashboard and comparison
 
@@ -117,13 +117,13 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 
 ## Category types
 
-| Feature | Web (8/8) | CLI (3/8) | Web priority | CLI priority |
+| Feature | Web (8/8) | CLI (4/8) | Web priority | CLI priority |
 | --- | :---: | :---: | :---: | :---: |
 | Read all category-type names, including unused types | ✅ | ✅ | — | — |
 | View category-type usage counts across all cycles | ✅ | ✅ | — | — |
 | Create a standalone category type | ✅ | ✅ | — | — |
 | Create a category type inline while adding or editing a category | ✅ | ❌ | — | ⏸️ Deferred |
-| Edit a category type's name or color | ✅ | ❌ | — | P2 |
+| Edit a category type's name or color | ✅ | ✅ (by type ID, reviewed) | — | — |
 | Delete a category type while retaining categories and expenses | ✅ | ❌ | — | P2 |
 | Search category-type names and filter to types in use | ✅ | ❌ | — | ⏸️ Deferred |
 | Sort and paginate category types on desktop | ✅ | ❌ | — | N/A |

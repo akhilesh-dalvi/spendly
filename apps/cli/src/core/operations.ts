@@ -96,6 +96,17 @@ const categoryTypePreviewSchema = z.object({
 		.regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u),
 });
 
+const categoryTypeEditFields = {
+	categoryTypeId: idSchema,
+	color: categoryTypeColorSchema.optional(),
+	name: z.string().min(1).optional(),
+};
+const categoryTypeEditViewSchema = z.object({
+	color: z.string().nullable(),
+	id: idSchema,
+	name: z.string(),
+});
+
 const categoryCreateFields = {
 	categoryTypeId: idSchema.optional(),
 	cycleId: idSchema,
@@ -676,11 +687,34 @@ export const operationDefinitions = {
 		mode: "mutation",
 		outputSchema: categoryTypePreviewSchema.extend({ id: idSchema }),
 	},
+	"categoryTypes.edit": {
+		commit: true,
+		functionName: "cli/v1/resources:editCategoryType",
+		inputSchema: z
+			.object({
+				...categoryTypeEditFields,
+				...commitFields,
+				expectedEditSnapshot: editSnapshotSchema,
+			})
+			.strict(),
+		mode: "mutation",
+		outputSchema: categoryTypeEditViewSchema,
+	},
 	"categoryTypes.previewCreate": {
 		functionName: "cli/v1/resources:previewCategoryTypeCreate",
 		inputSchema: z.object(categoryTypeCreateFields).strict(),
 		mode: "query",
 		outputSchema: categoryTypePreviewSchema,
+	},
+	"categoryTypes.previewEdit": {
+		functionName: "cli/v1/resources:previewCategoryTypeEdit",
+		inputSchema: z.object(categoryTypeEditFields).strict(),
+		mode: "query",
+		outputSchema: z.object({
+			after: categoryTypeEditViewSchema,
+			before: categoryTypeEditViewSchema,
+			editSnapshot: editSnapshotSchema,
+		}),
 	},
 	"context.get": {
 		functionName: "cli/v1/context:get",

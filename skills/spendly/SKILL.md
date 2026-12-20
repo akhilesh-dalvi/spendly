@@ -1,6 +1,6 @@
 ---
 name: spendly
-description: Use the local Spendly CLI to track and categorize expenses, manage categories, cycles, and accounts, reconcile balances, record transfers, or change preferred currency.
+description: Use the local Spendly CLI to track and categorize expenses, manage categories, category types, cycles, and accounts, reconcile balances, record transfers, or change preferred currency.
 ---
 
 # Spendly CLI
@@ -46,6 +46,7 @@ example, `REVISION_CONFLICT` requires a fresh read rather than a blind retry.
 | List, add, edit, delete cycles         | `spendly --agent --json --non-interactive cycles --help`        |
 | Find/hide/restore/delete categories    | `spendly --agent --json --non-interactive categories --help`    |
 | Find category types and usage          | `spendly category-types list --help`                            |
+| Rename or recolor a category type      | `spendly category-types edit --help`                            |
 | Find tags                              | `spendly --agent --json --non-interactive tags --help`          |
 | Find account types                     | `spendly --agent --json --non-interactive account-types --help` |
 
@@ -95,12 +96,14 @@ writes require a version that advertises them in `cycles --help`.
 `--agent --json --non-interactive` declares agent use, gives structured output,
 and disables prompts. List and get commands provide stable IDs. Preview with
 `--dry-run`; commit only after approval, using the same inputs, a fresh
-idempotency key, and the guards shown in installed help. Account-type edits,
-category edits and hide/restore, and tag renames use the preview's
+idempotency key, and the guards shown in installed help. Account-type and
+category-type edits, category edits and hide/restore, and tag renames use
 `data.editSnapshot` with `--if-edit-snapshot`, not a revision. See
 [Accounts](https://spendly.akhileshdalvi.com/docs/cli/accounts),
 [Categories](https://spendly.akhileshdalvi.com/docs/cli/categories), or
 [Tags](https://spendly.akhileshdalvi.com/docs/cli/tags) for the relevant save.
+For `CATEGORY_TYPE_EDIT_CONFLICT`, get a fresh preview and renewed approval
+before saving.
 
 For category visibility, check `categories hide --help` or
 `categories restore --help`. Use `categories list --cycle-id` to identify the
