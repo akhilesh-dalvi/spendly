@@ -178,9 +178,11 @@ describe("setup choice", () => {
 			"aria-pressed",
 			"true"
 		);
-		await user.click(
-			screen.getByRole("combobox", { name: "Primary currency" })
+		const currency = screen.getByRole("combobox", { name: "Primary currency" });
+		expect(currency).toHaveAccessibleDescription(
+			"Choose the currency you use for everyday spending and budgeting. You can change it later, but Spendly won’t convert any amounts."
 		);
+		await user.click(currency);
 		await user.click(screen.getByRole("option", { name: EURO_OPTION }));
 		await user.click(screen.getByRole("button", { name: FREE_PATH }));
 		await user.click(screen.getByRole("button", { name: "Save and continue" }));

@@ -156,6 +156,7 @@ export default function OnboardingStartPage() {
 						<Label htmlFor="onboarding-currency">Primary currency</Label>
 						<Select onValueChange={changeCurrency} value={currency}>
 							<SelectTrigger
+								aria-describedby="onboarding-currency-description"
 								className="w-full sm:max-w-sm"
 								id="onboarding-currency"
 							>
@@ -169,9 +170,12 @@ export default function OnboardingStartPage() {
 								))}
 							</SelectContent>
 						</Select>
-						<p className="text-muted-foreground text-sm">
-							Spendly uses this for planned amounts and new accounts. You can
-							change it later.
+						<p
+							className="text-muted-foreground text-sm"
+							id="onboarding-currency-description"
+						>
+							Choose the currency you use for everyday spending and budgeting.
+							You can change it later, but Spendly won’t convert any amounts.
 						</p>
 					</div>
 

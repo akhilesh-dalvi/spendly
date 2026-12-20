@@ -6,8 +6,17 @@ import { useMutation, useQuery } from "convex/react";
 import { BadgeCheck, ChevronLeft, Globe, Moon, Sun } from "lucide-react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
-import { useCallback } from "react";
+import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
+import {
+	AlertDialog,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,11 +29,16 @@ import {
 import {
 	Select,
 	SelectContent,
+	SelectGroup,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { isSupportedCurrency, SUPPORTED_CURRENCIES } from "@/lib/currencies";
+import {
+	isSupportedCurrency,
+	SUPPORTED_CURRENCIES,
+	type SupportedCurrency,
+} from "@/lib/currencies";
 
 export default function SettingsPage() {
 	const { user: clerkUser } = useUser();
@@ -37,16 +51,47 @@ export default function SettingsPage() {
 	const darkTheme = useCallback(() => setTheme("dark"), [setTheme]);
 	const systemTheme = useCallback(() => setTheme("system"), [setTheme]);
 
-	const handleCurrencyChange = async (value: string) => {
+	const [pendingCurrency, setPendingCurrency] = useState<SupportedCurrency>();
+	const [isSavingCurrency, setIsSavingCurrency] = useState(false);
+	const currencyTriggerRef = useRef<HTMLButtonElement>(null);
+	const currentCurrency = convexUser?.currency || "USD";
+	const handleCurrencyDialogOpenChange = (open: boolean) => {
+		if (!(open || isSavingCurrency)) {
+			setPendingCurrency(undefined);
+		}
+	};
+	const restoreCurrencyFocus = (event: Event) => {
+		event.preventDefault();
+		currencyTriggerRef.current?.focus();
+	};
+
+	const selectCurrency = (value: string) => {
 		if (!isSupportedCurrency(value)) {
 			toast.error("Unsupported currency");
 			return;
 		}
+		if (value !== currentCurrency) {
+			setPendingCurrency(value);
+		}
+	};
+
+	const confirmCurrency = async () => {
+		if (!pendingCurrency || isSavingCurrency) {
+			return;
+		}
+		if (pendingCurrency === currentCurrency) {
+			setPendingCurrency(undefined);
+			return;
+		}
+		setIsSavingCurrency(true);
 		try {
-			await updateCurrency({ currency: value });
-			toast.success(`Currency updated to ${value}`);
+			await updateCurrency({ currency: pendingCurrency });
+			setPendingCurrency(undefined);
+			toast.success(`Currency updated to ${pendingCurrency}`);
 		} catch {
 			toast.error("Failed to update currency");
+		} finally {
+			setIsSavingCurrency(false);
 		}
 	};
 
@@ -108,26 +153,31 @@ export default function SettingsPage() {
 							<CardHeader className="pb-3">
 								<div className="flex items-center gap-2">
 									<Globe className="h-4 w-4 text-muted-foreground" />
-									<CardTitle className="text-base">Currency</CardTitle>
+									<CardTitle className="text-base" id="settings-currency-label">
+										Currency
+									</CardTitle>
 								</div>
-								<CardDescription>
-									Primary currency for your expenses.
+								<CardDescription id="settings-currency-description">
+									Preferred currency. Amounts aren’t converted.
 								</CardDescription>
 							</CardHeader>
 							<CardContent>
-								<Select
-									onValueChange={handleCurrencyChange}
-									value={convexUser.currency || "USD"}
-								>
-									<SelectTrigger>
+								<Select onValueChange={selectCurrency} value={currentCurrency}>
+									<SelectTrigger
+										aria-describedby="settings-currency-description"
+										aria-labelledby="settings-currency-label"
+										ref={currencyTriggerRef}
+									>
 										<SelectValue placeholder="Select currency" />
 									</SelectTrigger>
 									<SelectContent>
-										{SUPPORTED_CURRENCIES.map((c) => (
-											<SelectItem key={c.value} value={c.value}>
-												{c.label} ({c.value})
-											</SelectItem>
-										))}
+										<SelectGroup>
+											{SUPPORTED_CURRENCIES.map((c) => (
+												<SelectItem key={c.value} value={c.value}>
+													{c.label} ({c.value})
+												</SelectItem>
+											))}
+										</SelectGroup>
 									</SelectContent>
 								</Select>
 							</CardContent>
@@ -181,6 +231,39 @@ export default function SettingsPage() {
 					</div>
 				</section>
 			</div>
+			<AlertDialog
+				onOpenChange={handleCurrencyDialogOpenChange}
+				open={pendingCurrency !== undefined}
+			>
+				<AlertDialogContent onCloseAutoFocus={restoreCurrencyFocus}>
+					<AlertDialogHeader>
+						<AlertDialogTitle>
+							Change preferred currency to {pendingCurrency}?
+						</AlertDialogTitle>
+						<AlertDialogDescription>
+							Spending, budgets, and some balances will show {pendingCurrency}.
+							New accounts default to {pendingCurrency}. No amounts are
+							converted.{" "}
+							<span className="mt-2 block">
+								Display example: 100 {currentCurrency} may appear as 100{" "}
+								{pendingCurrency}.
+							</span>
+						</AlertDialogDescription>
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel disabled={isSavingCurrency}>
+							Cancel
+						</AlertDialogCancel>
+						<Button
+							disabled={isSavingCurrency}
+							onClick={confirmCurrency}
+							type="button"
+						>
+							{isSavingCurrency ? "Changing currency…" : "Change currency"}
+						</Button>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
 		</div>
 	);
 }
