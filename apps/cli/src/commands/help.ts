@@ -128,6 +128,9 @@ const examples: Readonly<Record<string, CommandExamples>> = {
 	"expenses save-status": {
 		flags: "spendly expenses save-status SAVE_REFERENCE",
 	},
+	"expenses totals": {
+		flags: "spendly expenses totals --from 2026-09-01 --to 2026-09-30",
+	},
 	summary: {
 		flags: "spendly summary --date 2026-09-14",
 		guided: "spendly summary --interactive",

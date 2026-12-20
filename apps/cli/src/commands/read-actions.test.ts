@@ -228,6 +228,106 @@ describe("Phase 4 read commands", () => {
 		});
 	});
 
+	it("prints a single total and uses the list's filter resolution", async () => {
+		const calls: Array<{
+			args: Readonly<Record<string, unknown>>;
+			name: string;
+		}> = [];
+		const testRuntime = createTestRuntime(
+			createFixtureQuery(
+				{
+					"cli/v1/expenses:totals": {
+						amount: 400,
+						currency: "INR",
+						matchedCount: 3,
+					},
+				},
+				calls
+			)
+		);
+
+		const exitCode = await runCli(
+			[
+				"expenses",
+				"totals",
+				"--account",
+				"Daily Wallet",
+				"--cycle",
+				"September",
+				"--category",
+				"Food",
+				"--tag",
+				"Essential",
+				"--tag-id",
+				"tag-essential",
+				"--from",
+				"2026-09-01",
+				"--to",
+				"2026-09-30",
+			],
+			testRuntime.runtime
+		);
+
+		expect(exitCode).toBe(CLI_EXIT_CODE.success);
+		expect(testRuntime.getStdout()).toContain(
+			"Total: INR 400.00 across 3 matching expenses"
+		);
+		expect(calls.at(-1)).toEqual({
+			args: {
+				accountId: "account-wallet",
+				categoryId: "category-food",
+				cycleId: "cycle-september",
+				from: "2026-09-01",
+				tagIds: ["tag-essential"],
+				to: "2026-09-30",
+			},
+			name: "cli/v1/expenses:totals",
+		});
+		expect(calls.some(({ name }) => name === "cli/v1/expenses:list")).toBe(
+			false
+		);
+	});
+
+	it("returns a single JSON document for a complete empty result", async () => {
+		const testRuntime = createTestRuntime(
+			createFixtureQuery({
+				"cli/v1/expenses:totals": {
+					amount: 0,
+					currency: null,
+					matchedCount: 0,
+				},
+			})
+		);
+
+		expect(
+			await runCli(
+				["expenses", "totals", "--unassigned", "--json", "--non-interactive"],
+				testRuntime.runtime
+			)
+		).toBe(CLI_EXIT_CODE.success);
+		expect(JSON.parse(testRuntime.getStdout())).toEqual({
+			data: { amount: 0, currency: null, matchedCount: 0 },
+			meta: {},
+			schemaVersion: 1,
+		});
+		expect(testRuntime.getStderr()).toBe("");
+	});
+
+	it.each(["--limit", "--cursor"])(
+		"rejects pagination flag %s before reading totals",
+		async (flag) => {
+			const calls: Array<{
+				args: Readonly<Record<string, unknown>>;
+				name: string;
+			}> = [];
+			const testRuntime = createTestRuntime(createFixtureQuery({}, calls));
+			expect(
+				await runCli(["expenses", "totals", flag, "1"], testRuntime.runtime)
+			).not.toBe(CLI_EXIT_CODE.success);
+			expect(calls).toEqual([]);
+		}
+	);
+
 	it("renders human account names and resolves exact account selectors", async () => {
 		const calls: Array<{
 			args: Readonly<Record<string, unknown>>;

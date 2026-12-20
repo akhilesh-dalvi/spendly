@@ -14,6 +14,7 @@ import {
 	cycleSchema,
 	expensePageSchema,
 	expenseSchema,
+	expenseTotalsSchema,
 	summarySchema,
 	tagSchema,
 	transactionPageSchema,
@@ -23,6 +24,7 @@ import { CliError } from "../errors.js";
 import { PromptCancelledError } from "../input/types.js";
 import { resolveGlobalOptions } from "../options.js";
 import {
+	formatMoney,
 	renderHumanLines,
 	resolveHumanRenderOptions,
 } from "../output/human.js";
@@ -879,6 +881,29 @@ export const runExpenseList = async (
 			},
 			runtime,
 		});
+	});
+};
+
+export const runExpenseTotals = async (
+	options: Omit<ExpenseListOptions, "cursor" | "limit">,
+	command: Command,
+	runtime: CliRuntime
+): Promise<void> => {
+	const validated = validateExpenseListOptions(options, command, runtime);
+	await withBackend(command, runtime, async (context) => {
+		const args = await resolveExpenseListArgs(context, options, validated);
+		const data = await queryParsed(
+			context,
+			"expenses.totals",
+			args,
+			expenseTotalsSchema
+		);
+		const { amount, currency, matchedCount } = data;
+		const human =
+			currency === null
+				? "No expenses match these filters."
+				: `Total: ${formatMoney(amount, currency)} across ${matchedCount} matching ${matchedCount === 1 ? "expense" : "expenses"}`;
+		writeReadSuccess({ context, data, human, runtime });
 	});
 };
 

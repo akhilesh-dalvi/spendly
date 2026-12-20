@@ -1622,6 +1622,149 @@ describe("cli/v1 facade", () => {
 		expect(seenIds.size).toBe(3);
 	});
 
+	it("totals only owned expenses matching inclusive dates and every tag", async () => {
+		const test = createBackendTest();
+		const owner = await createAuthenticatedUser(test, "total-owner");
+		const other = await createAuthenticatedUser(test, "total-other");
+		const firstTag = await owner.client.mutation(api.tags.create, {
+			name: "Travel",
+		});
+		const secondTag = await owner.client.mutation(api.tags.create, {
+			name: "Work",
+		});
+		const foreignTag = await other.client.mutation(api.tags.create, {
+			name: "Foreign",
+		});
+		await test.run(async ({ db }) => {
+			await db.patch(owner.userId, { currency: "INR" });
+			const rows = [
+				{
+					amount: 12.24,
+					date: "2026-09-01",
+					tagIds: [firstTag, secondTag],
+					userId: owner.userId,
+				},
+				{
+					amount: 0.25,
+					date: "2026-09-30",
+					tagIds: [firstTag, secondTag],
+					userId: owner.userId,
+				},
+				{
+					amount: 100,
+					date: "2026-09-30",
+					tagIds: [firstTag],
+					userId: owner.userId,
+				},
+				{
+					amount: 100,
+					date: "2026-10-01",
+					tagIds: [firstTag, secondTag],
+					userId: owner.userId,
+				},
+				{
+					amount: 100,
+					date: "2026-09-30",
+					tagIds: [firstTag, secondTag],
+					userId: other.userId,
+				},
+			];
+			await forEachSequential(rows, async (row) => {
+				await db.insert("expenses", { ...row, createdAt: 1 });
+			});
+		});
+
+		expect(
+			await owner.client.query(api.cli.v1.expenses.totals, {
+				from: "2026-09-01",
+				tagIds: [firstTag, secondTag],
+				to: "2026-09-30",
+				unassigned: true,
+				uncategorized: true,
+			})
+		).toEqual({ amount: 12.49, currency: "INR", matchedCount: 2 });
+		expect(
+			await owner.client.query(api.cli.v1.expenses.totals, {
+				from: "2026-11-01",
+			})
+		).toEqual({
+			amount: 0,
+			currency: null,
+			matchedCount: 0,
+		});
+		await expectCliError(
+			owner.client.query(api.cli.v1.expenses.totals, { tagIds: [foreignTag] }),
+			"RESOURCE_NOT_FOUND"
+		);
+	});
+
+	it("uses an archived account currency and refuses to combine different effective currencies", async () => {
+		const test = createBackendTest();
+		const owner = await createAuthenticatedUser(test, "total-currency");
+		const account = await createAccount(owner.client, owner.accountType._id, {
+			key: "total-archive-key",
+			name: "Archived Wallet",
+			startingBalance: 100,
+		});
+		await test.run(async ({ db }) => {
+			await db.patch(owner.userId, { currency: "USD" });
+			await db.patch(account.id, { currency: "INR", isArchived: true });
+			const common = { createdAt: 1, date: "2026-09-01", userId: owner.userId };
+			await db.insert("expenses", {
+				...common,
+				accountId: account.id,
+				amount: 25,
+			});
+			await db.insert("expenses", { ...common, amount: 2 });
+		});
+
+		expect(
+			await owner.client.query(api.cli.v1.expenses.totals, {
+				accountId: account.id,
+			})
+		).toEqual({
+			amount: 25,
+			currency: "INR",
+			matchedCount: 1,
+		});
+		await expectCliError(
+			owner.client.query(api.cli.v1.expenses.totals, {}),
+			"INVALID_INPUT"
+		);
+	});
+
+	it("succeeds at the candidate cap and rejects over-cap scans even with no matches", async () => {
+		const test = createBackendTest();
+		const owner = await createAuthenticatedUser(test, "total-cap");
+		const tag = await owner.client.mutation(api.tags.create, {
+			name: "Sparse",
+		});
+		await test.run(async ({ db }) => {
+			await forEachSequential(
+				Array.from({ length: 501 }, (_, i) => i),
+				async (i) => {
+					await db.insert("expenses", {
+						amount: 1,
+						createdAt: i,
+						date: i < 500 ? "2026-09-01" : "2026-09-02",
+						userId: owner.userId,
+					});
+				}
+			);
+		});
+
+		expect(
+			await owner.client.query(api.cli.v1.expenses.totals, { to: "2026-09-01" })
+		).toMatchObject({
+			amount: 500,
+			matchedCount: 500,
+		});
+		await expectCliError(
+			owner.client.query(api.cli.v1.expenses.totals, { tagIds: [tag] }),
+			"RESOURCE_LIMIT_EXCEEDED"
+		);
+	});
+
 	it("returns stable supporting reads and exclusive cycle boundaries", async () => {
 		const test = createBackendTest();
 		const owner = await createAuthenticatedUser(test, "supporting-reads");

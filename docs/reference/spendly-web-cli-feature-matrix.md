@@ -9,7 +9,7 @@ Based on [Spendly web features and actions](spendly-web-action-inventory.md), wi
 
 **Scope:** This matrix includes features supported by Web, CLI, or both. Features unsupported on both are omitted. Counts are based on the support markers in the table, not a weighted parity score.
 
-**Overall:** 70 supported on both · 63 Web-only · 20 CLI-only · 153 total. Web supports 133/153; CLI supports 90/153.
+**Overall:** 71 supported on both · 62 Web-only · 20 CLI-only · 153 total. Web supports 133/153; CLI supports 91/153.
 
 **Implementation priorities:** **P1** = first (core entry/editing, assignment correctness, and essential CLI creation); **P2** = next (reporting, lifecycle management, workflow improvements, and broader feature coverage); **P3** = last (polish, advanced/destructive operations, integrations, and monetization). Within each priority, implement Web gaps before CLI gaps: **P1 Web → P1 CLI → P2 Web → P2 CLI → P3 Web → P3 CLI**. Existing features use **—**; **N/A** means an intentionally surface-specific control, not a proposed implementation gap. Availability counts reflect the source-level ✅/❌ markers, including N/A rows, not deployment state.
 
@@ -22,9 +22,9 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Priority | Web | CLI | Total |
 | --- | ---: | ---: | ---: |
 | P1 | 0 | 0 | 0 |
-| P2 | 0 | 14 | 14 |
+| P2 | 0 | 13 | 13 |
 | P3 | 0 | 0 | 0 |
-| **Total** | **0** | **14** | **14** |
+| **Total** | **0** | **13** | **13** |
 
 ## Dashboard and comparison
 
@@ -44,7 +44,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 
 ## Expenses
 
-| Feature | Web (28/30) | CLI (22/30) | Web priority | CLI priority |
+| Feature | Web (28/30) | CLI (23/30) | Web priority | CLI priority |
 | --- | :---: | :---: | :---: | :---: |
 | List expenses and view an individual expense | ✅ | ✅ | — | — |
 | Filter by cycle, category, or Uncategorized | ✅ | ✅ | — | — |
@@ -57,7 +57,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Sort expenses by date or amount using a dedicated control | ✅ | ❌ | — | ⏸️ Deferred |
 | Paginate expense history | ✅ | ✅ | — | — |
 | Read the number of loaded/listed expenses | ✅ | ✅ | — | — |
-| View a filtered expense total directly (within the Web fetch cap) | ✅ | ❌ | — | P2 |
+| View a filtered expense total directly | ✅ | ✅ | — | — |
 | Remove individual expense filter pills or clear all filters/search | ✅ | ❌ | — | N/A |
 | Open account-filtered or Uncategorized history through a URL | ✅ | ❌ | — | N/A |
 | Search account/category/tag selectors while entering an expense | ✅ | ✅ | — | — |
@@ -259,6 +259,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 
 - CLI `summary` is cycle-based, not a side-by-side comparison. Its JSON includes all category types for a summarized cycle but does not provide global usage counts.
 - CLI expense/ledger pagination uses `--limit` (1–100, default 50) and `--cursor`; JSON arrays are in `data`, with `hasMore`, `nextCursor`, and `pageSize` in `meta`. Human output reports the loaded count, not an all-results count or expense sum. Guided lists can load more pages; non-guided output provides a continuation command. Web expense-table pagination only pages an already capped fetch, whereas Web account-ledger pagination fetches more records. CLI expense filters other than date range are applied after each backend page, so a page can contain fewer matches or even none while `hasMore` is true; guided listing skips empty intermediate pages.
+- Web shows a loaded expense total within its fetch cap. CLI `expenses totals` uses the list filters but returns a single-currency total and count only when the entire filtered result can be scanned within its limits. It never returns a page subtotal or converts currencies.
 - `categories add` creates one category in an existing cycle; Web supports multiple draft rows. CLI `--if-copy-snapshot` guards the effective copied category configuration, including copy-none, between preview and save. Web reads copied metadata at save time without this guard.
 - CLI expense tag options select existing tags; they do not create tags. `tags add` creates an unassigned tag and rejects case-insensitive name conflicts; Web still reuses exact names. `tags rename` updates an existing tag by ID with a reviewed preview and keeps its expense links; deletion remains Web-only. `account-types add` creates a type by name and asset/liability nature without creating an account; `account-types edit` updates an existing type with a reviewed preview. Clearing its style and lifecycle management remain Web-only.
 - CLI read schemas expose no action-source/provenance fields. Recording CLI/agent origin on writes is not the same as reading that origin back. Expense creation previews/results do expose `accountSource` (explicit/default/none), `categorySource` (explicit/history/none), and projected/applied account effects; those explain assignment choices, not who made the change.

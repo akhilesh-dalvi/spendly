@@ -60,6 +60,12 @@ export const expensePageSchema = z.object({
 	nextCursor: z.string().nullable(),
 });
 
+export const expenseTotalsSchema = z.object({
+	amount: z.number().finite(),
+	currency: z.string().min(1).nullable(),
+	matchedCount: z.number().int().nonnegative(),
+});
+
 export const transactionSchema = z.object({
 	accountId: idSchema,
 	amount: z.number().finite(),

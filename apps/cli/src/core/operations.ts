@@ -36,6 +36,7 @@ import {
 	cycleSchema,
 	expensePageSchema,
 	expenseSchema,
+	expenseTotalsSchema,
 	summarySchema,
 	tagSchema,
 	transactionPageSchema,
@@ -716,6 +717,12 @@ export const operationDefinitions = {
 		inputSchema: z.object({ idempotencyKey: idempotencyKeySchema }).strict(),
 		mode: "query",
 		outputSchema: expenseSaveStatusSchema,
+	},
+	"expenses.totals": {
+		functionName: "cli/v1/expenses:totals",
+		inputSchema: expenseListInputSchema.omit({ cursor: true, limit: true }),
+		mode: "query",
+		outputSchema: expenseTotalsSchema,
 	},
 	"expenses.update": {
 		commit: true,

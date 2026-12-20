@@ -118,6 +118,9 @@ const DOMAIN_CODE_MAP: Record<string, CliDomainErrorCode> = {
 	EMPTY_TEXT_REQUIRES_EXPLICIT_CLEAR: "INVALID_INPUT",
 	EXPENSE_NOT_FOUND: "RESOURCE_NOT_FOUND",
 	EXPENSE_REVISION_CONFLICT: "EXPENSE_REVISION_CONFLICT",
+	EXPENSE_TOTAL_CURRENCY_MISMATCH: "INVALID_INPUT",
+	EXPENSE_TOTAL_OUT_OF_RANGE: "RESOURCE_LIMIT_EXCEEDED",
+	EXPENSE_TOTAL_SCAN_LIMIT: "RESOURCE_LIMIT_EXCEEDED",
 	IDEMPOTENCY_CONFLICT: "IDEMPOTENCY_CONFLICT",
 	INVALID_ACCOUNT_TYPE_COLOR: "INVALID_ACCOUNT_TYPE_COLOR",
 	INVALID_ACCOUNT_TYPE_ICON: "INVALID_ACCOUNT_TYPE_ICON",
@@ -148,6 +151,15 @@ const DOMAIN_CODE_MAP: Record<string, CliDomainErrorCode> = {
 	"User not found": "ACCOUNT_SETUP_REQUIRED",
 };
 
+const DOMAIN_MESSAGE_OVERRIDES: Record<string, string> = {
+	EXPENSE_TOTAL_CURRENCY_MISMATCH:
+		"Matching expenses do not have a single currency; narrow the filters",
+	EXPENSE_TOTAL_OUT_OF_RANGE:
+		"The expense total exceeds the supported numeric range",
+	EXPENSE_TOTAL_SCAN_LIMIT:
+		"Cannot total all matching expenses within the scan limit; narrow the date range",
+};
+
 const readErrorCode = (error: unknown): string | undefined => {
 	if (error instanceof ConvexError) {
 		if (typeof error.data === "string") {
@@ -175,7 +187,9 @@ export const throwCliDomainError = (error: unknown): never => {
 	throw new ConvexError({
 		code: publicCode,
 		details: {},
-		message: ERROR_MESSAGES[publicCode],
+		message:
+			(domainCode ? DOMAIN_MESSAGE_OVERRIDES[domainCode] : undefined) ??
+			ERROR_MESSAGES[publicCode],
 		retryable: false,
 	});
 };

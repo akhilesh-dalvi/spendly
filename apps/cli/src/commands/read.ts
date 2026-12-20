@@ -35,56 +35,73 @@ export const registerReadCommands = (
 				await runExpenseGet(expenseId, command, runtime);
 			}
 		);
-	expenses
-		.command("list")
-		.description("List expenses using cursor pagination")
-		.option("--cycle-id <id>", "filter by cycle ID")
-		.addOption(
-			new Option("--cycle <name>", "filter by exact cycle name").conflicts(
-				"cycleId"
+	const addExpenseFilters = (command: Command): Command =>
+		command
+			.option("--cycle-id <id>", "filter by cycle ID")
+			.addOption(
+				new Option("--cycle <name>", "filter by exact cycle name").conflicts(
+					"cycleId"
+				)
 			)
-		)
-		.option("--category-id <id>", "filter by category ID")
-		.addOption(
-			new Option(
-				"--category <name>",
-				"filter by exact category name"
-			).conflicts(["categoryId", "uncategorized"])
-		)
-		.addOption(
-			new Option(
-				"--uncategorized",
-				"show only uncategorized expenses"
-			).conflicts(["category", "categoryId"])
-		)
-		.option("--account-id <id>", "filter by account ID")
-		.addOption(
-			new Option("--account <name>", "filter by exact account name").conflicts([
-				"accountId",
-				"unassigned",
-			])
-		)
-		.addOption(
-			new Option("--unassigned", "show only unassigned expenses").conflicts([
-				"account",
-				"accountId",
-			])
-		)
-		.option("--tag-id <id>", "require a tag ID; repeatable", collectOption, [])
-		.option(
-			"--tag <name>",
-			"require an exact tag name; repeatable",
-			collectOption,
-			[]
-		)
-		.option("--from <date>", "inclusive start date YYYY-MM-DD")
-		.option("--to <date>", "inclusive end date YYYY-MM-DD")
+			.option("--category-id <id>", "filter by category ID")
+			.addOption(
+				new Option(
+					"--category <name>",
+					"filter by exact category name"
+				).conflicts(["categoryId", "uncategorized"])
+			)
+			.addOption(
+				new Option(
+					"--uncategorized",
+					"show only uncategorized expenses"
+				).conflicts(["category", "categoryId"])
+			)
+			.option("--account-id <id>", "filter by account ID")
+			.addOption(
+				new Option(
+					"--account <name>",
+					"filter by exact account name"
+				).conflicts(["accountId", "unassigned"])
+			)
+			.addOption(
+				new Option("--unassigned", "show only unassigned expenses").conflicts([
+					"account",
+					"accountId",
+				])
+			)
+			.option(
+				"--tag-id <id>",
+				"require a tag ID; repeatable",
+				collectOption,
+				[]
+			)
+			.option(
+				"--tag <name>",
+				"require an exact tag name; repeatable",
+				collectOption,
+				[]
+			)
+			.option("--from <date>", "inclusive start date YYYY-MM-DD")
+			.option("--to <date>", "inclusive end date YYYY-MM-DD");
+	addExpenseFilters(
+		expenses
+			.command("list")
+			.description("List expenses using cursor pagination")
+	)
 		.option("--limit <number>", "page size from 1 to 100")
 		.option("--cursor <cursor>", "opaque cursor from a previous response")
 		.action(async (options, command: Command) => {
 			const { runExpenseList } = await import("./read-actions.js");
 			await runExpenseList(options, command, runtime);
 		});
+	addExpenseFilters(
+		expenses
+			.command("totals")
+			.description("Total all expenses matching the filters")
+	).action(async (options, command: Command) => {
+		const { runExpenseTotals } = await import("./read-actions.js");
+		await runExpenseTotals(options, command, runtime);
+	});
 	registerExpenseMutationCommands(expenses, runtime);
 
 	const cycles = program.command("cycles").description("Manage expense cycles");
