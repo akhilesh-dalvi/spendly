@@ -3,6 +3,7 @@ import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { runCli } from "../cli.js";
 import type { RuntimeConfig } from "../config.js";
+import { transactionPageSchema } from "../domain/read-schemas.js";
 import { CLI_EXIT_CODE } from "../errors.js";
 import type {
 	InteractivePrompter,
@@ -886,6 +887,76 @@ describe("Phase 8.8 guided interactive inputs", () => {
 			kind: "query",
 			name: "cli/v1/expenses:list",
 		});
+	});
+
+	it("keeps ledger provenance enabled across guided pages", async () => {
+		const {
+			items: [transaction],
+		} = transactionPageSchema.parse(readFixture("accounts").transactions);
+		const queryName = "cli/v1/accounts:listTransactions";
+		const testRuntime = createTestRuntime(
+			{
+				selects: { "More transactions are available (1 loaded)": "load" },
+			},
+			{},
+			{
+				[queryName]: [
+					{
+						hasMore: true,
+						items: [
+							{
+								...transaction,
+								actionSource: { basis: "recorded", origin: "cli_agent" },
+							},
+						],
+						nextCursor: "next-ledger-page",
+					},
+					{
+						hasMore: false,
+						items: [
+							{
+								...transaction,
+								actionSource: { basis: "recorded", origin: "web" },
+								id: "transaction-web",
+							},
+						],
+						nextCursor: null,
+					},
+				],
+			}
+		);
+
+		expect(
+			await runCli(
+				[
+					"accounts",
+					"transactions",
+					"account-wallet",
+					"--interactive",
+					"--limit",
+					"1",
+					"--with-source",
+				],
+				testRuntime.runtime
+			)
+		).toBe(CLI_EXIT_CODE.success);
+		expect(
+			testRuntime.calls
+				.filter((call) => call.name === queryName)
+				.map((call) => call.args)
+		).toEqual([
+			{ accountId: "account-wallet", limit: 1, withSource: true },
+			{
+				accountId: "account-wallet",
+				cursor: "next-ledger-page",
+				limit: 1,
+				withSource: true,
+			},
+		]);
+		const output = testRuntime.getStdout();
+		expect(output).toContain("Spendly CLI (agent-marked)");
+		expect(output).toContain("Web");
+		expect(output).toContain("Showing 2. End of results.");
 	});
 
 	it("loads another expense page inside a guided session", async () => {

@@ -191,6 +191,27 @@ spendly accounts transactions "Daily checking" --limit 25 --cursor "NEXT_CURSOR"
 
 Copy it unchanged. If there is no next cursor, you have reached the end.
 
+To investigate where a change was recorded, opt in to source information:
+
+```bash
+spendly accounts get "Daily checking" --with-source
+spendly accounts transactions "Daily checking" --limit 25 --with-source
+```
+
+Account detail reports the last recorded modification source, which may be a
+balance change. If only the creation source is recorded, it is labeled as a
+creation fallback. The ledger reports each entry's own source in **Recorded via**,
+not the account's source. Both distinguish Web, Spendly CLI, agent-marked CLI,
+and missing metadata. Agent-marked is not verified actor identity, and the
+source is not an audit trail.
+
+With `--json`, account detail adds `data.actionSource` and ledger history adds
+`actionSource` to each row in `data`. The value is `null` when not recorded;
+otherwise it has an `origin` (`web`, `cli`, or `cli_agent`) and a `basis`
+(`last_modified` or `creation_fallback` for an account, `recorded` for a ledger
+entry). Repeat `--with-source` with the next cursor to keep sources visible.
+Without the flag, output is unchanged. `accounts list` does not expose sources.
+
 </details>
 
 <details className="docs-disclosure">

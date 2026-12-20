@@ -29,6 +29,7 @@ import {
 	preferredCurrencyGuardSchema,
 } from "../domain/mutation-schemas.js";
 import {
+	accountReadSchema,
 	accountSchema,
 	accountTypeSchema,
 	categorySchema,
@@ -340,9 +341,11 @@ export const operationDefinitions = {
 	},
 	"accounts.get": {
 		functionName: "cli/v1/accounts:get",
-		inputSchema: z.object({ accountId: idSchema }).strict(),
+		inputSchema: z
+			.object({ accountId: idSchema, withSource: z.boolean().optional() })
+			.strict(),
 		mode: "query",
-		outputSchema: accountSchema,
+		outputSchema: accountReadSchema,
 	},
 	"accounts.list": {
 		functionName: "cli/v1/accounts:list",
@@ -357,6 +360,7 @@ export const operationDefinitions = {
 				accountId: idSchema,
 				cursor: cursorSchema,
 				limit: pageSizeSchema,
+				withSource: z.boolean().optional(),
 			})
 			.strict(),
 		mode: "query",

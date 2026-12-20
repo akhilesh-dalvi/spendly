@@ -37,7 +37,7 @@ const examples: Readonly<Record<string, CommandExamples>> = {
 		guided: "spendly accounts edit --interactive --dry-run",
 	},
 	"accounts get": {
-		flags: "spendly accounts get account_demo",
+		flags: "spendly accounts get account_demo --with-source",
 		guided: "spendly accounts get --interactive",
 	},
 	"accounts list": {
@@ -53,7 +53,8 @@ const examples: Readonly<Record<string, CommandExamples>> = {
 		guided: "spendly accounts set-default --interactive --dry-run",
 	},
 	"accounts transactions": {
-		flags: "spendly accounts transactions account_demo --limit 25",
+		flags:
+			"spendly accounts transactions account_demo --limit 25 --with-source",
 		guided: "spendly accounts transactions --interactive",
 	},
 	"accounts transfer": {

@@ -315,16 +315,30 @@ export const registerReadCommands = (
 		.command("get")
 		.description("Get an account by ID or exact name")
 		.argument("[account]", "stable account ID or exact human name")
-		.action(async (account: string | undefined, _options, command: Command) => {
-			const { runAccountGet } = await import("./read-actions.js");
-			await runAccountGet(account, command, runtime);
-		});
+		.option(
+			"--with-source",
+			"show the last recorded account change source (falls back to creation)"
+		)
+		.action(
+			async (
+				account: string | undefined,
+				options: { withSource?: boolean },
+				command: Command
+			) => {
+				const { runAccountGet } = await import("./read-actions.js");
+				await runAccountGet(account, options, command, runtime);
+			}
+		);
 	accounts
 		.command("transactions")
 		.description("List an account's ledger transactions")
 		.argument("[account]", "stable account ID or exact human name")
 		.option("--limit <number>", "page size from 1 to 100")
 		.option("--cursor <cursor>", "opaque cursor from a previous response")
+		.option(
+			"--with-source",
+			"include the recorded action origin for each entry"
+		)
 		.action(async (account: string | undefined, options, command: Command) => {
 			const { runAccountTransactions } = await import("./read-actions.js");
 			await runAccountTransactions(account, options, command, runtime);

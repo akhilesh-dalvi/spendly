@@ -15,7 +15,11 @@ import {
 	prepareDefaultAccount,
 	prepareTransfer,
 } from "../../domain/accountOperations";
-import { resolveCliActionSource } from "../../domain/actionSource";
+import {
+	type ActionSource,
+	actionSourceValidator,
+	resolveCliActionSource,
+} from "../../domain/actionSource";
 import { executeIdempotentMutation } from "../../domain/idempotency";
 import { INITIAL_REVISION } from "../../domain/revisions";
 import { getCurrentUser, validateAccountOwnership } from "../../helpers";
@@ -86,8 +90,30 @@ export const list = query({
 	returns: v.array(accountSummaryValidator),
 });
 
+const presentAccountActionSource = (account: {
+	createdSource?: ActionSource;
+	lastModifiedSource?: ActionSource;
+}) => {
+	if (account.lastModifiedSource !== undefined) {
+		return {
+			basis: "last_modified",
+			origin: account.lastModifiedSource,
+		} as const;
+	}
+	if (account.createdSource !== undefined) {
+		return {
+			basis: "creation_fallback",
+			origin: account.createdSource,
+		} as const;
+	}
+	return null;
+};
+
 export const get = query({
-	args: { accountId: v.id("accounts") },
+	args: {
+		accountId: v.id("accounts"),
+		withSource: v.optional(v.boolean()),
+	},
 	handler: async (ctx, args) =>
 		await withCliErrors(async () => {
 			const user = await getCurrentUser(ctx);
@@ -96,9 +122,28 @@ export const get = query({
 				args.accountId,
 				user._id
 			);
-			return await presentAccount(ctx, account, user);
+			return {
+				...(await presentAccount(ctx, account, user)),
+				...(args.withSource
+					? { actionSource: presentAccountActionSource(account) }
+					: {}),
+			};
 		}),
-	returns: accountSummaryValidator,
+	returns: v.object({
+		...accountSummaryValidator.fields,
+		actionSource: v.optional(
+			v.union(
+				v.null(),
+				v.object({
+					basis: v.union(
+						v.literal("last_modified"),
+						v.literal("creation_fallback")
+					),
+					origin: actionSourceValidator,
+				})
+			)
+		),
+	}),
 });
 
 export const listTransactions = query({
@@ -106,6 +151,7 @@ export const listTransactions = query({
 		accountId: v.id("accounts"),
 		cursor: v.optional(v.string()),
 		limit: v.optional(v.number()),
+		withSource: v.optional(v.boolean()),
 	},
 	handler: async (ctx, args) =>
 		await withCliErrors(async () => {
@@ -123,13 +169,34 @@ export const listTransactions = query({
 				});
 			return {
 				hasMore: !page.isDone,
-				items: page.page.map(presentTransaction),
+				items: args.withSource
+					? page.page.map((transaction) => ({
+							...presentTransaction(transaction),
+							actionSource:
+								transaction.source === undefined
+									? null
+									: { basis: "recorded" as const, origin: transaction.source },
+						}))
+					: page.page.map(presentTransaction),
 				nextCursor: page.isDone ? null : page.continueCursor,
 			};
 		}),
 	returns: v.object({
 		hasMore: v.boolean(),
-		items: v.array(accountTransactionValidator),
+		items: v.array(
+			v.object({
+				...accountTransactionValidator.fields,
+				actionSource: v.optional(
+					v.union(
+						v.null(),
+						v.object({
+							basis: v.literal("recorded"),
+							origin: actionSourceValidator,
+						})
+					)
+				),
+			})
+		),
 		nextCursor: v.union(v.string(), v.null()),
 	}),
 });

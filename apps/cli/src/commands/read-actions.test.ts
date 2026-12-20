@@ -2,7 +2,11 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { runCli } from "../cli.js";
 import type { RuntimeConfig } from "../config.js";
-import { expensePageSchema } from "../domain/read-schemas.js";
+import {
+	accountSchema,
+	expensePageSchema,
+	transactionPageSchema,
+} from "../domain/read-schemas.js";
 import { CLI_EXIT_CODE } from "../errors.js";
 import type { BackendQuery, CliRuntime } from "../runtime.js";
 
@@ -22,6 +26,10 @@ const readFixture = (name: string): unknown =>
 			"utf8"
 		)
 	);
+
+const AGENT_LEDGER_SOURCE = /transaction-lunch +Spendly CLI \(agent-marked\)/u;
+const WEB_LEDGER_SOURCE = /transaction-web +Web/u;
+const LEGACY_LEDGER_SOURCE = /transaction-legacy +Unknown \(not recorded\)/u;
 
 const contextFixture = readFixture("context");
 const expensePageFixture = readFixture("expense-page");
@@ -255,6 +263,169 @@ describe("cycle comparison", () => {
 		expect(interactive.getStderr()).toContain(
 			"Cycle comparison requires flags"
 		);
+	});
+});
+
+describe("account action origin", () => {
+	const [account] = accountSchema.array().parse(accountsFixture.accounts);
+	const flags = ["accounts", "get", "account-wallet"];
+
+	it.each([
+		[{ basis: "last_modified", origin: "web" }, "Web"],
+		[
+			{ basis: "creation_fallback", origin: "cli" },
+			"Spendly CLI (creation fallback)",
+		],
+		[null, "Unknown (not recorded)"],
+	])("prints opted-in account provenance %j", async (actionSource, label) => {
+		const calls: Array<{
+			args: Readonly<Record<string, unknown>>;
+			name: string;
+		}> = [];
+		const backend = createFixtureQuery(
+			{ "cli/v1/accounts:get": { ...account, actionSource } },
+			calls
+		);
+		const human = createTestRuntime(backend);
+		expect(await runCli([...flags, "--with-source"], human.runtime)).toBe(
+			CLI_EXIT_CODE.success
+		);
+		expect(human.getStdout()).toContain(`Recorded action source: ${label}\n`);
+		const json = createTestRuntime(backend);
+		expect(
+			await runCli([...flags, "--with-source", "--json"], json.runtime)
+		).toBe(CLI_EXIT_CODE.success);
+		expect(JSON.parse(json.getStdout())).toEqual({
+			data: { ...account, actionSource },
+			meta: {},
+			schemaVersion: 1,
+		});
+		expect(calls.filter((call) => call.name === "cli/v1/accounts:get")).toEqual(
+			Array.from({ length: 2 }, () => ({
+				args: { accountId: "account-wallet", withSource: true },
+				name: "cli/v1/accounts:get",
+			}))
+		);
+	});
+
+	it("omits origin by default", async () => {
+		const human = createTestRuntime(createFixtureQuery());
+		expect(await runCli(flags, human.runtime)).toBe(CLI_EXIT_CODE.success);
+		expect(human.getStdout()).toContain("Revision: 3\n");
+		expect(human.getStdout()).not.toContain("Recorded action source");
+		const json = createTestRuntime(createFixtureQuery());
+		expect(await runCli([...flags, "--json"], json.runtime)).toBe(
+			CLI_EXIT_CODE.success
+		);
+		expect(JSON.parse(json.getStdout())).toEqual({
+			data: account,
+			meta: {},
+			schemaVersion: 1,
+		});
+	});
+});
+
+describe("ledger action origin", () => {
+	const page = transactionPageSchema.parse(accountsFixture.transactions);
+	const flags = ["accounts", "transactions", "account-wallet"];
+
+	it("renders per-entry provenance and retains it in the next-page command", async () => {
+		const [transaction] = page.items;
+		const items = [
+			{
+				...transaction,
+				actionSource: { basis: "recorded", origin: "cli_agent" },
+			},
+			{
+				...transaction,
+				actionSource: { basis: "recorded", origin: "web" },
+				id: "transaction-web",
+			},
+			{ ...transaction, actionSource: null, id: "transaction-legacy" },
+		];
+		const calls: Array<{
+			args: Readonly<Record<string, unknown>>;
+			name: string;
+		}> = [];
+		const backend = createFixtureQuery(
+			{
+				"cli/v1/accounts:listTransactions": {
+					hasMore: true,
+					items,
+					nextCursor: "next cursor",
+				},
+			},
+			calls
+		);
+		const human = createTestRuntime(backend, 140);
+		const withSourceFlags = [...flags, "--limit", "3", "--with-source"];
+		expect(await runCli(withSourceFlags, human.runtime)).toBe(
+			CLI_EXIT_CODE.success
+		);
+		const output = human.getStdout();
+		expect(output).toContain("RECORDED VIA");
+		expect(output).toMatch(AGENT_LEDGER_SOURCE);
+		expect(output).toMatch(WEB_LEDGER_SOURCE);
+		expect(output).toMatch(LEGACY_LEDGER_SOURCE);
+		expect(output).toContain(
+			"Next page: spendly accounts transactions account-wallet --limit 3 --with-source --cursor 'next cursor'"
+		);
+		const json = createTestRuntime(backend);
+		expect(
+			await runCli(
+				[...withSourceFlags, "--json", "--cursor", "previous"],
+				json.runtime
+			)
+		).toBe(CLI_EXIT_CODE.success);
+		expect(JSON.parse(json.getStdout())).toEqual({
+			data: items,
+			meta: {
+				accountId: "account-wallet",
+				hasMore: true,
+				nextCursor: "next cursor",
+				pageSize: 3,
+			},
+			schemaVersion: 1,
+		});
+		expect(
+			calls
+				.filter((call) => call.name === "cli/v1/accounts:listTransactions")
+				.map((call) => call.args)
+		).toEqual([
+			{ accountId: "account-wallet", limit: 3, withSource: true },
+			{
+				accountId: "account-wallet",
+				cursor: "previous",
+				limit: 3,
+				withSource: true,
+			},
+		]);
+		expect(
+			calls
+				.filter((call) => call.name === "cli/v1/accounts:get")
+				.map((call) => call.args)
+		).toEqual([{ accountId: "account-wallet" }]);
+	});
+
+	it("omits row provenance by default", async () => {
+		const human = createTestRuntime(createFixtureQuery());
+		expect(await runCli(flags, human.runtime)).toBe(CLI_EXIT_CODE.success);
+		expect(human.getStdout()).toContain("transaction-lunch");
+		expect(human.getStdout()).not.toContain("RECORDED VIA");
+		const json = createTestRuntime(createFixtureQuery());
+		expect(await runCli([...flags, "--json"], json.runtime)).toBe(
+			CLI_EXIT_CODE.success
+		);
+		expect(JSON.parse(json.getStdout())).toEqual({
+			data: page.items,
+			meta: {
+				accountId: "account-wallet",
+				hasMore: false,
+				nextCursor: null,
+				pageSize: 50,
+			},
+			schemaVersion: 1,
+		});
 	});
 });
 

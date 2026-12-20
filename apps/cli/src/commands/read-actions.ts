@@ -19,7 +19,6 @@ import {
 	expenseWithSourceSchema,
 	summarySchema,
 	tagSchema,
-	transactionPageSchema,
 } from "../domain/read-schemas.js";
 import { resolveExactName, resolveIdOrExactName } from "../domain/selectors.js";
 import { CliError, type CliErrorCode } from "../errors.js";
@@ -107,9 +106,10 @@ interface CycleSelectorOptions {
 	cycleId?: string;
 }
 
-interface PageOptions {
+interface AccountTransactionOptions {
 	cursor?: string;
 	limit?: string;
+	withSource?: boolean;
 }
 
 const parseLimit = (value: string | undefined): number | undefined => {
@@ -1371,6 +1371,7 @@ export const runAccountList = async (
 
 export const runAccountGet = async (
 	selector: string | undefined,
+	options: { withSource?: boolean },
 	command: Command,
 	runtime: CliRuntime
 ): Promise<void> => {
@@ -1390,12 +1391,10 @@ export const runAccountGet = async (
 						prompter: requirePrompter(prompter),
 					})
 				).id;
-		const account = await queryParsed(
-			context,
-			"accounts.get",
-			{ accountId },
-			accountSchema
-		);
+		const account = await context.operations.invoke("accounts.get", {
+			accountId,
+			...(options.withSource ? { withSource: true } : {}),
+		});
 		writeReadSuccess({
 			context,
 			data: account,
@@ -1407,7 +1406,7 @@ export const runAccountGet = async (
 
 export const runAccountTransactions = async (
 	selector: string | undefined,
-	options: PageOptions,
+	options: AccountTransactionOptions,
 	command: Command,
 	runtime: CliRuntime
 ): Promise<void> => {
@@ -1427,19 +1426,14 @@ export const runAccountTransactions = async (
 						prompter: requirePrompter(prompter),
 					})
 				).id;
-		const args: Record<string, unknown> = { accountId };
-		if (options.cursor !== undefined) {
-			args.cursor = options.cursor;
-		}
-		if (limit !== undefined) {
-			args.limit = limit;
-		}
-		let result = await queryParsed(
-			context,
-			"accounts.listTransactions",
-			args,
-			transactionPageSchema
-		);
+		const readPage = async (cursor: string | undefined) =>
+			await context.operations.invoke("accounts.listTransactions", {
+				accountId,
+				...(cursor === undefined ? {} : { cursor }),
+				...(limit === undefined ? {} : { limit }),
+				...(options.withSource ? { withSource: true } : {}),
+			});
+		let result = await readPage(options.cursor);
 		const transactions = [...result.items];
 		let stoppedEarly = false;
 		for await (const cursor of continuationCursors(
@@ -1458,13 +1452,7 @@ export const runAccountTransactions = async (
 				stoppedEarly = true;
 				break;
 			}
-			args.cursor = cursor;
-			result = await queryParsed(
-				context,
-				"accounts.listTransactions",
-				args,
-				transactionPageSchema
-			);
+			result = await readPage(cursor);
 			transactions.push(...result.items);
 		}
 		const account = context.globalOptions.json
@@ -1478,7 +1466,7 @@ export const runAccountTransactions = async (
 		const continuationCommand =
 			result.nextCursor && !stoppedEarly
 				? buildContinuationCommand({
-						args: { limit },
+						args: { limit, withSource: options.withSource },
 						command: ["accounts", "transactions", accountId],
 						nextCursor: result.nextCursor,
 					})
@@ -1489,11 +1477,10 @@ export const runAccountTransactions = async (
 			human: account
 				? [
 						`Account: ${account.name}`,
-						renderTransactions(
-							transactions,
-							account.currency,
-							resolveHumanRenderOptions(runtime.stdout)
-						),
+						renderTransactions(transactions, account.currency, {
+							...resolveHumanRenderOptions(runtime.stdout),
+							withSource: options.withSource === true,
+						}),
 						"",
 						renderPaginationFooter({
 							continuationCommand,

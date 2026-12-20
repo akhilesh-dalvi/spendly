@@ -3,6 +3,13 @@ import { z } from "zod";
 const idSchema = z.string().min(1);
 const timestampSchema = z.iso.datetime({ offset: true });
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u);
+const actionOriginSchema = z.enum(["web", "cli", "cli_agent"]);
+const resourceActionSourceSchema = z
+	.object({
+		basis: z.enum(["last_modified", "creation_fallback"]),
+		origin: actionOriginSchema,
+	})
+	.nullable();
 
 export const accountTypeMetadataSchema = z.object({
 	balanceNature: z.enum(["asset", "liability"]),
@@ -24,6 +31,10 @@ export const accountSchema = z.object({
 	revision: z.number().int().positive(),
 	startingBalance: z.number().finite(),
 	updatedAt: timestampSchema,
+});
+
+export const accountReadSchema = accountSchema.extend({
+	actionSource: resourceActionSourceSchema.optional(),
 });
 
 export const expenseSchema = z.object({
@@ -55,12 +66,7 @@ export const expenseSchema = z.object({
 });
 
 export const expenseWithSourceSchema = expenseSchema.extend({
-	actionSource: z
-		.object({
-			basis: z.enum(["last_modified", "creation_fallback"]),
-			origin: z.enum(["web", "cli", "cli_agent"]),
-		})
-		.nullable(),
+	actionSource: resourceActionSourceSchema,
 });
 
 export type ExpenseActionSource = z.infer<
@@ -97,11 +103,21 @@ export const transactionSchema = z.object({
 	]),
 });
 
+const transactionReadSchema = transactionSchema.extend({
+	actionSource: z
+		.object({ basis: z.literal("recorded"), origin: actionOriginSchema })
+		.nullable()
+		.optional(),
+});
+
 export const transactionPageSchema = z.object({
 	hasMore: z.boolean(),
-	items: z.array(transactionSchema),
+	items: z.array(transactionReadSchema),
 	nextCursor: z.string().nullable(),
 });
+
+export type AccountRead = z.infer<typeof accountReadSchema>;
+export type TransactionRead = z.infer<typeof transactionReadSchema>;
 
 export const accountTypeSchema = accountTypeMetadataSchema.extend({
 	createdAt: timestampSchema,

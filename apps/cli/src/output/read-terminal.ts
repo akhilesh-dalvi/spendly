@@ -1,5 +1,6 @@
 import type {
 	Account,
+	AccountRead,
 	AccountType,
 	Category,
 	Context,
@@ -10,6 +11,7 @@ import type {
 	Summary,
 	Tag,
 	Transaction,
+	TransactionRead,
 } from "../domain/read-schemas.js";
 import {
 	escapeTerminalText,
@@ -64,17 +66,19 @@ export const renderContext = (
 	);
 };
 
-const expenseOriginLabels = {
+const actionOriginLabels = {
 	cli: "Spendly CLI",
 	cli_agent: "Spendly CLI (agent-marked)",
 	web: "Web",
 } as const;
 
-const formatExpenseActionSource = (source: ExpenseActionSource): string => {
-	if (source === null) {
+const formatActionSource = (
+	source: ExpenseActionSource | TransactionRead["actionSource"]
+): string => {
+	if (!source) {
 		return "Unknown (not recorded)";
 	}
-	const origin = expenseOriginLabels[source.origin];
+	const origin = actionOriginLabels[source.origin];
 	return source.basis === "creation_fallback"
 		? `${origin} (creation fallback)`
 		: origin;
@@ -98,7 +102,7 @@ export const renderExpense = (
 			...(expense.actionSource === undefined
 				? []
 				: [
-						`Recorded action source: ${formatExpenseActionSource(expense.actionSource)}`,
+						`Recorded action source: ${formatActionSource(expense.actionSource)}`,
 					]),
 		],
 		options
@@ -285,7 +289,7 @@ export const renderCycleComparison = (
 };
 
 export const renderAccount = (
-	account: Account,
+	account: AccountRead,
 	options: HumanRenderOptions = {}
 ): string =>
 	renderHumanLines(
@@ -298,6 +302,11 @@ export const renderAccount = (
 			`Default: ${account.isDefault ? "Yes" : "No"}`,
 			`Status: ${account.isArchived ? "Archived" : "Active"}`,
 			`Revision: ${account.revision}`,
+			...(account.actionSource === undefined
+				? []
+				: [
+						`Recorded action source: ${formatActionSource(account.actionSource)}`,
+					]),
 		],
 		options
 	);
@@ -320,12 +329,20 @@ export const renderAccounts = (
 	);
 
 export const renderTransactions = (
-	transactions: Transaction[],
+	transactions: TransactionRead[],
 	currency: string,
-	options: HumanRenderOptions = {}
+	options: HumanRenderOptions & { withSource?: boolean } = {}
 ): string =>
 	renderHumanTable(
-		["DATE", "TYPE", "AMOUNT", "BALANCE AFTER", "NOTE", "ID"],
+		[
+			"DATE",
+			"TYPE",
+			"AMOUNT",
+			"BALANCE AFTER",
+			"NOTE",
+			"ID",
+			...(options.withSource ? ["RECORDED VIA"] : []),
+		],
 		transactions.map((transaction) => [
 			transaction.date,
 			transactionTypeLabels[transaction.type],
@@ -333,6 +350,9 @@ export const renderTransactions = (
 			formatMoney(transaction.balanceAfter, currency),
 			transaction.note ?? "-",
 			transaction.id,
+			...(options.withSource
+				? [formatActionSource(transaction.actionSource)]
+				: []),
 		]),
 		{
 			...options,

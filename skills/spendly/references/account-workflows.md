@@ -15,6 +15,24 @@ spendly --agent --json --non-interactive account-types list
 `accounts get` returns balance, currency, type, default status, archived status,
 and revision. Existing accounts and types may already fit the request.
 
+For reconciliation, check `accounts get --help` or `accounts transactions --help`
+for `--with-source`. If the installed command does not list the flag, say that
+version cannot report the source rather than guessing.
+
+```bash
+spendly --json --non-interactive accounts get "$ACCOUNT_ID" --with-source
+spendly --json --non-interactive accounts transactions "$ACCOUNT_ID" --limit 25 --with-source
+```
+
+The account's `data.actionSource` describes its last recorded modification
+(`last_modified`), or only its creation (`creation_fallback`). Each ledger
+row's `actionSource` describes that entry (`recorded`), independently of the
+account. Origins are `web`, `cli`, or `cli_agent` (agent-marked, not verified
+actor identity). A `null` source was not recorded; do not infer Web or agent.
+This is not an audit trail. Repeat `--with-source` when passing
+`meta.nextCursor` to `--cursor`. The default output and `accounts list` do not
+include origin.
+
 ## Add or edit an account
 
 ```bash

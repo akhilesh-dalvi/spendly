@@ -119,8 +119,8 @@ Use the reference that fits the task:
   recorded action origin, total filtered spending, add, edit, or delete.
 - [Cycles](references/cycle-workflows.md): create/copy category plans, inspect,
   change dates, or delete a cycle and its categories.
-- [Accounts](references/account-workflows.md): add, edit, archive,
-  reconcile, transfer, and inspect history.
+- [Accounts](references/account-workflows.md): reconcile, inspect account and
+  ledger origins, add, edit, archive, and transfer.
 - [Troubleshooting](references/troubleshooting.md): login, conflicts,
   confirmation tokens, expense save references, and uncertain writes.
 

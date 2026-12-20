@@ -362,6 +362,130 @@ describe("cli/v1 facade", () => {
 		expect(await getWithSource()).toMatchObject({ actionSource: null });
 	});
 
+	it("reads only opted-in account origin with precedence and legacy fallback", async () => {
+		const test = createBackendTest();
+		const owner = await createAuthenticatedUser(test, "account-origin-owner");
+		const other = await createAuthenticatedUser(test, "account-origin-other");
+		const account = await createAccount(owner.client, owner.accountType._id, {
+			key: "account-origin-wallet",
+			name: "Wallet",
+			startingBalance: 100,
+		});
+		const { get, list } = api.cli.v1.accounts;
+		const args = { accountId: account.id };
+		const readSource = () =>
+			owner.client.query(get, { ...args, withSource: true });
+		await owner.client.mutation(api.accounts.archive, {
+			...args,
+			isArchived: true,
+		});
+		const plain = await owner.client.query(get, args);
+		expect(plain).not.toHaveProperty("actionSource");
+		expect(await readSource()).toEqual({
+			...plain,
+			actionSource: { basis: "last_modified", origin: "web" },
+		});
+		const [listed] = await owner.client.query(list, { includeArchived: true });
+		expect(listed).toEqual(plain);
+
+		await test.run(async (ctx) => {
+			await ctx.db.patch(account.id, { lastModifiedSource: undefined });
+		});
+		expect(await readSource()).toEqual({
+			...plain,
+			actionSource: { basis: "creation_fallback", origin: "cli" },
+		});
+		await test.run(async (ctx) => {
+			await ctx.db.patch(account.id, { createdSource: undefined });
+		});
+		expect(await readSource()).toEqual({ ...plain, actionSource: null });
+		expect(await owner.client.query(get, args)).toEqual(plain);
+		await expectCliError(
+			other.client.query(get, { ...args, withSource: true }),
+			"RESOURCE_NOT_FOUND"
+		);
+	});
+
+	it("reads each ledger row's own origin without changing cursors or financial data", async () => {
+		const test = createBackendTest();
+		const owner = await createAuthenticatedUser(test, "ledger-origin-owner");
+		const other = await createAuthenticatedUser(test, "ledger-origin-other");
+		const account = await createAccount(owner.client, owner.accountType._id, {
+			key: "ledger-origin-wallet",
+			name: "Wallet",
+			startingBalance: 100,
+		});
+		const { get, listTransactions, adjustBalance } = api.cli.v1.accounts;
+		const args = { accountId: account.id };
+		await owner.client.mutation(adjustBalance, {
+			...args,
+			agent: true,
+			date: "2026-09-02",
+			expectedRevision: account.revision,
+			idempotencyKey: "ledger-origin-agent",
+			newBalance: 90,
+		});
+		await owner.client.mutation(api.accounts.updateBalance, {
+			...args,
+			date: "2026-09-03",
+			newBalance: 85,
+		});
+		const openingId = account.openingTransaction.id;
+		await test.run(async (ctx) => {
+			await ctx.db.patch(openingId, { source: undefined });
+		});
+
+		const beforeAccount = await owner.client.query(get, args);
+		const plain = await owner.client.query(listTransactions, args);
+		expect(plain.items).toHaveLength(3);
+		for (const item of plain.items) {
+			expect(item).not.toHaveProperty("actionSource");
+		}
+		const firstArgs = { ...args, limit: 1 };
+		const first = await owner.client.query(listTransactions, firstArgs);
+		const flaggedFirst = await owner.client.query(listTransactions, {
+			...firstArgs,
+			withSource: true,
+		});
+		expect(flaggedFirst).toEqual({
+			...first,
+			items: first.items.map((item) => ({
+				...item,
+				actionSource: { basis: "recorded", origin: "web" },
+			})),
+		});
+		expect(flaggedFirst.hasMore).toBe(true);
+		expect(flaggedFirst.nextCursor).not.toBeNull();
+
+		const remainingArgs = {
+			...args,
+			cursor: flaggedFirst.nextCursor ?? "",
+			limit: 2,
+		};
+		const remaining = await owner.client.query(listTransactions, remainingArgs);
+		const flaggedRemaining = await owner.client.query(listTransactions, {
+			...remainingArgs,
+			withSource: true,
+		});
+		expect(remaining.items).toEqual(plain.items.slice(1));
+		expect(flaggedRemaining).toEqual({
+			...remaining,
+			items: [
+				{
+					...remaining.items[0],
+					actionSource: { basis: "recorded", origin: "cli_agent" },
+				},
+				{ ...remaining.items[1], actionSource: null },
+			],
+		});
+		expect(await owner.client.query(get, args)).toEqual(beforeAccount);
+		expect(await owner.client.query(listTransactions, args)).toEqual(plain);
+		await expectCliError(
+			other.client.query(listTransactions, { ...args, withSource: true }),
+			"RESOURCE_NOT_FOUND"
+		);
+	});
+
 	it("records Web, direct CLI, and agent CLI provenance", async () => {
 		const test = createBackendTest();
 		const owner = await createAuthenticatedUser(test, "action-provenance");
