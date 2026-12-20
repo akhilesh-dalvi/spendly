@@ -572,6 +572,107 @@ export const editCategory = mutation({
 	returns: categorySummaryValidator,
 });
 
+const categoryVisibilityInput = v.object({
+	categoryId: v.string(),
+	isHidden: v.boolean(),
+});
+
+const categoryVisibilityState = v.object({ isHidden: v.boolean() });
+const categoryVisibilityResult = v.object({
+	after: categoryVisibilityState,
+	before: categoryVisibilityState,
+	changed: v.boolean(),
+	cycleId: v.id("expense_cycles"),
+	cycleName: v.string(),
+	id: v.id("categories"),
+	name: v.string(),
+});
+
+const prepareCategoryVisibility = async (
+	ctx: QueryCtx,
+	userId: Id<"users">,
+	input: Infer<typeof categoryVisibilityInput>
+) => {
+	const id = ctx.db.normalizeId("categories", input.categoryId);
+	if (!id) {
+		throw new ConvexError("NOT_FOUND");
+	}
+	const category = await validateCategoryOwnership(ctx, id, userId);
+	const cycle = await validateCycleOwnership(ctx, category.cycleId, userId);
+	const before = { isHidden: category.isHidden ?? false };
+	const after = { isHidden: input.isHidden };
+	const result = {
+		after,
+		before,
+		changed: before.isHidden !== after.isHidden,
+		cycleId: cycle._id,
+		cycleName: cycle.name,
+		id,
+		name: category.name,
+	};
+	const editSnapshot = await fingerprintRequest({
+		operation: "categories.setVisibility",
+		result,
+	});
+	return { editSnapshot, result };
+};
+
+export const previewCategoryVisibility = query({
+	args: categoryVisibilityInput.fields,
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const { editSnapshot, result } = await prepareCategoryVisibility(
+				ctx,
+				user._id,
+				args
+			);
+			return { ...result, editSnapshot };
+		}),
+	returns: v.object({
+		...categoryVisibilityResult.fields,
+		editSnapshot: v.string(),
+	}),
+});
+
+export const setCategoryVisibility = mutation({
+	args: {
+		...categoryVisibilityInput.fields,
+		agent: v.optional(v.boolean()),
+		expectedEditSnapshot: v.string(),
+		idempotencyKey: v.string(),
+	},
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const { agent, expectedEditSnapshot, idempotencyKey, ...input } = args;
+			if (!editSnapshotPattern.test(expectedEditSnapshot)) {
+				throw new ConvexError("INVALID_INPUT");
+			}
+			return await executeIdempotentMutation(ctx, {
+				execute: async () => {
+					const { editSnapshot, result } = await prepareCategoryVisibility(
+						ctx,
+						user._id,
+						input
+					);
+					if (editSnapshot !== expectedEditSnapshot) {
+						throw new ConvexError("CATEGORY_EDIT_CONFLICT");
+					}
+					if (result.changed) {
+						await ctx.db.patch(result.id, { isHidden: input.isHidden });
+					}
+					return result;
+				},
+				key: idempotencyKey,
+				operation: "categories.setVisibility",
+				request: { ...input, agent, expectedEditSnapshot },
+				userId: user._id,
+			});
+		}),
+	returns: categoryVisibilityResult,
+});
+
 export const listTags = query({
 	args: {},
 	handler: async (ctx) =>

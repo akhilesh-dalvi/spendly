@@ -431,6 +431,143 @@ describe("category-types add", () => {
 	);
 });
 
+describe("category visibility commands", () => {
+	const editSnapshot = "b".repeat(64);
+	const result = {
+		after: { isHidden: true },
+		before: { isHidden: false },
+		changed: true,
+		cycleId: category.cycleId,
+		cycleName: proposal.cycleName,
+		id: category.id,
+		name: category.name,
+	};
+	const preview = { ...result, editSnapshot };
+	const input = { categoryId: category.id, isHidden: true };
+	const hide = ["categories", "hide", category.id];
+	const guarded = [
+		"--if-edit-snapshot",
+		editSnapshot,
+		"--idempotency-key",
+		"visibility-key",
+	];
+
+	it("previews and saves a hide in JSON with the reviewed snapshot", async () => {
+		const dryRun = createRuntime();
+		dryRun.query.mockResolvedValueOnce(preview);
+		expect(
+			await runCli([...hide, "--agent", "--dry-run", "--json"], dryRun.runtime)
+		).toBe(0);
+		expect(dryRun.query).toHaveBeenCalledExactlyOnceWith(
+			"cli/v1/resources:previewCategoryVisibility",
+			input
+		);
+		expect(dryRun.mutation).not.toHaveBeenCalled();
+		expect(JSON.parse(dryRun.stdout())).toMatchObject({
+			data: preview,
+			meta: { dryRun: true },
+		});
+
+		const save = createRuntime();
+		save.mutation.mockResolvedValueOnce(result);
+		expect(
+			await runCli(
+				[...hide, ...guarded, "--agent", "--non-interactive", "--json"],
+				save.runtime
+			)
+		).toBe(0);
+		expect(save.query).not.toHaveBeenCalled();
+		expect(save.mutation).toHaveBeenCalledExactlyOnceWith(
+			"cli/v1/resources:setCategoryVisibility",
+			{
+				...input,
+				agent: true,
+				expectedEditSnapshot: editSnapshot,
+				idempotencyKey: "visibility-key",
+			}
+		);
+		expect(JSON.parse(save.stdout())).toMatchObject({
+			data: result,
+			meta: { dryRun: false },
+		});
+	});
+
+	it.each([false, true])(
+		"saves a restore only after confirmation (%s)",
+		async (confirmed) => {
+			const prompter = approvedPrompter();
+			prompter.confirm.mockResolvedValueOnce(confirmed);
+			const { mutation, query, runtime, stdout } = createRuntime(prompter);
+			const restored = {
+				...result,
+				after: result.before,
+				before: result.after,
+			};
+			query.mockResolvedValueOnce({ ...restored, editSnapshot });
+			mutation.mockResolvedValueOnce(restored);
+			expect(
+				await runCli(["categories", "restore", category.id], runtime)
+			).toBe(0);
+			expect(prompter.confirm).toHaveBeenCalledExactlyOnceWith({
+				initialValue: false,
+				message: "Restore this category?",
+			});
+			expect(runtime.stderr.write).toHaveBeenCalledWith(
+				expect.stringContaining("Hidden → Visible")
+			);
+			if (confirmed) {
+				expect(mutation).toHaveBeenCalledExactlyOnceWith(
+					"cli/v1/resources:setCategoryVisibility",
+					{
+						categoryId: category.id,
+						expectedEditSnapshot: editSnapshot,
+						idempotencyKey: "generated-category-key",
+						isHidden: false,
+					}
+				);
+				expect(stdout()).toContain("Restored: Bike repairs");
+			} else {
+				expect(mutation).not.toHaveBeenCalled();
+			}
+		}
+	);
+
+	it("reports a no-op without prompting and rejects a stale supplied snapshot", async () => {
+		const prompter = approvedPrompter();
+		const { mutation, query, runtime, stdout } = createRuntime(prompter);
+		const noChange = { ...result, before: result.after, changed: false };
+		query.mockResolvedValue({ ...noChange, editSnapshot });
+		mutation.mockResolvedValueOnce(noChange);
+		expect(await runCli(hide, runtime)).toBe(0);
+		expect(prompter.confirm).not.toHaveBeenCalled();
+		expect(stdout()).toContain("No change: Bike repairs is already hidden.");
+		expect(
+			await runCli([...hide, "--if-edit-snapshot", "a".repeat(64)], runtime)
+		).toBe(5);
+		expect(mutation).toHaveBeenCalledTimes(1);
+	});
+
+	it("requires a snapshot and key without a terminal and does not retry a stale commit", async () => {
+		const { mutation, query, runtime } = createRuntime();
+		expect(await runCli([...hide, "--non-interactive"], runtime)).toBe(2);
+		expect(
+			await runCli(
+				[...hide, "--non-interactive", ...guarded.slice(0, 2)],
+				runtime
+			)
+		).toBe(2);
+		expect(mutation).not.toHaveBeenCalled();
+		mutation.mockRejectedValueOnce(
+			new CliError("CATEGORY_EDIT_CONFLICT", "Review a new preview")
+		);
+		expect(
+			await runCli([...hide, ...guarded, "--non-interactive"], runtime)
+		).toBe(5);
+		expect(mutation).toHaveBeenCalledTimes(1);
+		expect(query).not.toHaveBeenCalled();
+	});
+});
+
 describe("categories edit", () => {
 	const editArgs = ["categories", "edit", category.id];
 	const editSnapshot = "a".repeat(64);

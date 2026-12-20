@@ -607,6 +607,233 @@ describe("standalone CLI category creation", () => {
 	});
 });
 
+describe("CLI category visibility", () => {
+	const { listCategories, previewCategoryVisibility, setCategoryVisibility } =
+		api.cli.v1.resources;
+	const fixture = async () => {
+		const context = await setup();
+		const category = await context.owner.mutation(api.categories.create, {
+			cycleId: context.cycle._id,
+			icon: "🚲",
+			name: "Bike repairs",
+			plannedAmount: 75,
+		});
+		if (!category) {
+			throw new Error("Expected category");
+		}
+		return { ...context, category, categoryId: category._id };
+	};
+
+	it("hides and restores entry choices without changing plans, history, reports, balances, or ledger", async () => {
+		const { category, categoryId, cycle, owner } = await fixture();
+		const [accountType] = await owner.query(api.cli.v1.accountTypes.list, {});
+		const { id: accountId } = await owner.mutation(api.cli.v1.accounts.create, {
+			accountTypeId: accountType.id,
+			date: "2026-01-01",
+			idempotencyKey: "visibility-wallet",
+			name: "Test wallet",
+			startingBalance: 100,
+		});
+		await forEachSequential(["02", "03", "04"], async (day) => {
+			await owner.mutation(api.expenses.create, {
+				accountId,
+				amount: 8,
+				categoryId,
+				date: `2026-01-${day}`,
+				spentOn: "Tune-up",
+			});
+		});
+		const cycleArgs = { cycleId: cycle._id };
+		const readFinancialState = () =>
+			Promise.all([
+				owner.query(api.cli.v1.expenses.list, { categoryId, ...cycleArgs }),
+				owner.query(api.cli.v1.resources.getSummary, {
+					...cycleArgs,
+					today: "2026-01-05",
+				}),
+				owner.query(api.cli.v1.accounts.get, { accountId }),
+				owner.query(api.cli.v1.accounts.listTransactions, { accountId }),
+			]);
+		const [history, summary, account, ledger] = await readFinancialState();
+		expect(summary).toMatchObject({ totalPlanned: 75, totalSpent: 24 });
+		const entry = { amount: 8, date: "2026-01-05", spentOn: "Tune-up" };
+		await expect(
+			owner.query(api.cli.v1.expenses.previewCreate, entry)
+		).resolves.toMatchObject({ categoryId, categorySource: "history" });
+
+		const transition = async (isHidden: boolean) => {
+			const input = { categoryId, isHidden };
+			const { editSnapshot, ...preview } = await owner.query(
+				previewCategoryVisibility,
+				input
+			);
+			expect(preview).toMatchObject({
+				after: { isHidden },
+				before: { isHidden: !isHidden },
+				changed: true,
+				id: categoryId,
+			});
+			await expect(
+				owner.query(api.categories.get, { id: categoryId })
+			).resolves.toEqual({ ...category, isHidden: !isHidden });
+			const request = {
+				...input,
+				expectedEditSnapshot: editSnapshot,
+				idempotencyKey: `visibility-${isHidden}`,
+			};
+			await expect(
+				owner.mutation(setCategoryVisibility, request)
+			).resolves.toEqual(preview);
+			await expect(
+				owner.mutation(setCategoryVisibility, request)
+			).resolves.toEqual(preview);
+			await expect(
+				owner.query(api.categories.get, { id: categoryId })
+			).resolves.toEqual({ ...category, isHidden });
+			await expect(owner.query(listCategories, cycleArgs)).resolves.toEqual([
+				expect.objectContaining({
+					id: categoryId,
+					isHidden,
+					plannedAmount: 75,
+				}),
+			]);
+			const context = await owner.query(api.cli.v1.context.get, {
+				date: entry.date,
+			});
+			expect(context.categories.map(({ id }) => id)).toEqual(
+				isHidden ? [] : [categoryId]
+			);
+			await expect(readFinancialState()).resolves.toEqual([
+				history,
+				summary,
+				account,
+				ledger,
+			]);
+		};
+		await transition(true);
+		await expect(
+			owner.query(api.cli.v1.expenses.previewCreate, entry)
+		).resolves.toMatchObject({ categorySource: "none" });
+		await expect(
+			owner.query(api.cli.v1.expenses.previewCreate, { ...entry, categoryId })
+		).resolves.toMatchObject({
+			categoryId,
+			categorySource: "explicit",
+		});
+		await transition(false);
+		await expect(
+			owner.query(api.cli.v1.expenses.previewCreate, entry)
+		).resolves.toMatchObject({ categoryId, categorySource: "history" });
+	});
+
+	it.each([true, false])(
+		"rejects stale or mismatched saves, including a stale request whose target state now matches (%s)",
+		async (isHidden) => {
+			const { categoryId, cycle, owner } = await fixture();
+			if (!isHidden) {
+				await owner.mutation(api.categories.update, {
+					id: categoryId,
+					isHidden: true,
+				});
+			}
+			const input = { categoryId, isHidden };
+			const { editSnapshot } = await owner.query(
+				previewCategoryVisibility,
+				input
+			);
+			const request = {
+				...input,
+				expectedEditSnapshot: editSnapshot,
+				idempotencyKey: "guard-visibility",
+			};
+			const another = await owner.mutation(api.categories.create, {
+				cycleId: cycle._id,
+				isHidden: !isHidden,
+				name: "Bike repairs",
+			});
+			if (!another) {
+				throw new Error("Expected another category");
+			}
+			const conflict = {
+				data: { code: "CATEGORY_EDIT_CONFLICT", retryable: false },
+			};
+			await expect(
+				owner.mutation(setCategoryVisibility, {
+					...request,
+					categoryId: another._id,
+				})
+			).rejects.toMatchObject(conflict);
+			await expect(
+				owner.mutation(setCategoryVisibility, {
+					...request,
+					isHidden: !isHidden,
+				})
+			).rejects.toMatchObject(conflict);
+			await owner.mutation(api.categories.update, { id: categoryId, isHidden });
+			await expect(
+				owner.mutation(setCategoryVisibility, request)
+			).rejects.toMatchObject(conflict);
+			const { editSnapshot: fresh, ...noChange } = await owner.query(
+				previewCategoryVisibility,
+				input
+			);
+			expect(noChange).toMatchObject({
+				after: { isHidden },
+				before: { isHidden },
+				changed: false,
+			});
+			await expect(
+				owner.mutation(setCategoryVisibility, {
+					...request,
+					expectedEditSnapshot: fresh,
+				})
+			).resolves.toEqual(noChange);
+		}
+	);
+
+	it("checks ownership on both paths and leaves an unrelated invalid plan alone", async () => {
+		const { categoryId, owner, test } = await fixture();
+		await test.run(
+			async (ctx) =>
+				await ctx.db.patch(categoryId, { plannedAmount: Number.NaN })
+		);
+		const stranger = test.withIdentity({ subject: "visibility-stranger" });
+		await stranger.mutation(api.users.create, {
+			email: "visibility@example.com",
+		});
+		const input = { categoryId, isHidden: true };
+		const { editSnapshot } = await owner.query(
+			previewCategoryVisibility,
+			input
+		);
+		const request = {
+			...input,
+			expectedEditSnapshot: editSnapshot,
+			idempotencyKey: "owner-visibility",
+		};
+		await forEachSequential(
+			[
+				[test, "AUTHENTICATION_REQUIRED"],
+				[stranger, "RESOURCE_NOT_FOUND"],
+			] as const,
+			async ([client, code]) => {
+				await expect(
+					client.query(previewCategoryVisibility, input)
+				).rejects.toMatchObject({ data: { code } });
+				await expect(
+					client.mutation(setCategoryVisibility, request)
+				).rejects.toMatchObject({ data: { code } });
+			}
+		);
+		await expect(
+			owner.mutation(setCategoryVisibility, request)
+		).resolves.toMatchObject({ changed: true });
+		await expect(
+			owner.query(api.categories.get, { id: categoryId })
+		).resolves.toMatchObject({ isHidden: true, plannedAmount: Number.NaN });
+	});
+});
+
 describe("standalone CLI category editing", () => {
 	const editFixture = async () => {
 		const fixture = await setup();

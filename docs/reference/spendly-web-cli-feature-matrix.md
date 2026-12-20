@@ -9,7 +9,7 @@ Based on [Spendly web features and actions](spendly-web-action-inventory.md), wi
 
 **Scope:** This matrix includes features supported by Web, CLI, or both. Features unsupported on both are omitted. Counts are based on the support markers in the table, not a weighted parity score.
 
-**Overall:** 75 supported on both · 58 Web-only · 20 CLI-only · 153 total. Web supports 133/153; CLI supports 95/153.
+**Overall:** 76 supported on both · 57 Web-only · 20 CLI-only · 153 total. Web supports 133/153; CLI supports 96/153.
 
 **Implementation priorities:** **P1** = first (core entry/editing, assignment correctness, and essential CLI creation); **P2** = next (reporting, lifecycle management, workflow improvements, and broader feature coverage); **P3** = last (polish, advanced/destructive operations, integrations, and monetization). Within each priority, implement Web gaps before CLI gaps: **P1 Web → P1 CLI → P2 Web → P2 CLI → P3 Web → P3 CLI**. Existing features use **—**; **N/A** means an intentionally surface-specific control, not a proposed implementation gap. Availability counts reflect the source-level ✅/❌ markers, including N/A rows, not deployment state.
 
@@ -22,9 +22,9 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Priority | Web | CLI | Total |
 | --- | ---: | ---: | ---: |
 | P1 | 0 | 0 | 0 |
-| P2 | 0 | 9 | 9 |
+| P2 | 0 | 8 | 8 |
 | P3 | 0 | 0 | 0 |
-| **Total** | **0** | **9** | **9** |
+| **Total** | **0** | **8** | **8** |
 
 ## Dashboard and comparison
 
@@ -100,7 +100,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 
 ## Categories
 
-| Feature | Web (12/12) | CLI (6/12) | Web priority | CLI priority |
+| Feature | Web (12/12) | CLI (7/12) | Web priority | CLI priority |
 | --- | :---: | :---: | :---: | :---: |
 | List a cycle's categories, including names, icons, types, plans, and hidden state | ✅ | ✅ | — | — |
 | View a category's expenses | ✅ | ✅ | — | — |
@@ -110,7 +110,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Edit an existing category's name, icon, type, or plan | ✅ | ✅ | — | — |
 | Fill a category plan from previous-cycle actual spending | ✅ | ❌ | — | ⏸️ Deferred |
 | Populate new category drafts from previous-cycle suggestions | ✅ | ❌ | — | ⏸️ Deferred |
-| Hide or restore a category | ✅ | ❌ | — | P2 |
+| Hide or restore a category | ✅ | ✅ | — | — |
 | Delete a category while retaining its expenses as uncategorized | ✅ | ❌ | — | P2 |
 | Read category-type names/colors attached to categories | ✅ | ✅ | — | — |
 | Choose category icons through a searchable emoji picker | ✅ | ❌ | — | N/A |

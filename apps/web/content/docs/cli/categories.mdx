@@ -1,11 +1,11 @@
 ---
 title: Categories
-description: Find, add, or edit categories for an expense cycle and use them to organize expenses.
+description: Find, add, edit, hide, or restore categories for an expense cycle.
 ---
 
 Categories group expenses within a cycle, such as Food or Transport. A cycle is
 the date range you use to track spending. The CLI lists a cycle’s categories and
-can add or edit one category at a time and create reusable category types.
+can add, edit, hide, or restore one category at a time and create reusable category types.
 Use Spendly Web to add multiple categories in one form.
 
 For example, put Lunch in Food so you can review your food spending later.
@@ -198,6 +198,31 @@ use `--non-interactive` (keep `--agent` if used). Do not replay after the
 </details>
 
 <details className="docs-disclosure">
+<summary id="hide-or-restore-a-category">Hide or restore a category</summary>
+
+Find the category ID in `spendly categories list --cycle-id CYCLE_ID`. Run
+`spendly categories hide CATEGORY_ID` to review and confirm in a terminal, or
+add `--dry-run` to preview without saving. Use `spendly categories restore
+CATEGORY_ID` to make it visible again.
+
+Hidden categories still appear as **Hidden** in the category list, and you can
+still filter expense history by them. Existing expenses stay linked; spending,
+plans, report totals, balances, and ledger entries do not change. Hiding removes
+the category from the Web dashboard category list and from CLI expense entry
+choices, including name lookup and automatic suggestions. The Web expense
+picker and explicit CLI `--category-id` can still assign it to an expense in
+the same cycle.
+
+For scripts and agents, review the same command with `--dry-run --json`.
+Save with `--if-edit-snapshot` from `data.editSnapshot` and a fresh
+`--idempotency-key`. A stale snapshot requires a fresh review. After an
+uncertain save, check the category list first. For an authorized replay within
+30 days, use the same command, ID, snapshot, and key with `--non-interactive`
+(keep `--agent` if used).
+
+</details>
+
+<details className="docs-disclosure">
 <summary id="add-a-new-categorized-expense">Add a new categorized expense</summary>
 
 Use this only for a purchase you have not recorded. It creates a new expense,
@@ -256,7 +281,7 @@ Repeat without `--dry-run` to save immediately. Verify with
 
 - **Food is missing:** It may be hidden or belong to another cycle. Check the
   expense's date and list that cycle's categories. Add a missing category in
-  that cycle or manage hidden categories in Spendly Web.
+  that cycle or [restore a hidden category](#hide-or-restore-a-category).
 - **No cycle contains the date:** Check the date. If it is correct, use
   [Cycles](/docs/cli/cycles) to set up the date range you need.
 - **A name is ambiguous:** More than one category matches. Use the intended

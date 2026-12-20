@@ -1,6 +1,6 @@
 ---
 name: spendly
-description: Use the local Spendly CLI to track and categorize expenses, manage cycles and accounts, reconcile balances, record transfers, or change preferred currency.
+description: Use the local Spendly CLI to track and categorize expenses, manage categories, cycles, and accounts, reconcile balances, record transfers, or change preferred currency.
 ---
 
 # Spendly CLI
@@ -44,7 +44,7 @@ example, `REVISION_CONFLICT` requires a fresh read rather than a blind retry.
 | List, add, edit, delete expenses       | `spendly --agent --json --non-interactive expenses --help`      |
 | Accounts, balances, history, transfers | `spendly --agent --json --non-interactive accounts --help`      |
 | List, add, edit, delete cycles         | `spendly --agent --json --non-interactive cycles --help`        |
-| Find categories                        | `spendly --agent --json --non-interactive categories --help`    |
+| Find, hide, or restore categories      | `spendly --agent --json --non-interactive categories --help`    |
 | Find tags                              | `spendly --agent --json --non-interactive tags --help`          |
 | Find account types                     | `spendly --agent --json --non-interactive account-types --help` |
 
@@ -88,12 +88,19 @@ advertises them in `cycles --help`.
 `--agent --json --non-interactive` declares agent use, gives structured output,
 and disables prompts. List and get commands provide stable IDs. Preview with
 `--dry-run`; commit only after approval, using the same inputs, a fresh
-idempotency key, and the guards shown in installed help. Account-type and
-category edits and tag renames use the preview's `data.editSnapshot` with
-`--if-edit-snapshot`, not a revision. See
+idempotency key, and the guards shown in installed help. Account-type edits,
+category edits and hide/restore, and tag renames use the preview's
+`data.editSnapshot` with `--if-edit-snapshot`, not a revision. See
 [Accounts](https://spendly.akhileshdalvi.com/docs/cli/accounts),
 [Categories](https://spendly.akhileshdalvi.com/docs/cli/categories), or
 [Tags](https://spendly.akhileshdalvi.com/docs/cli/tags) for the relevant save.
+
+For category visibility, check `categories hide --help` or
+`categories restore --help`. Use `categories list --cycle-id` to identify the
+exact category ID and `isHidden` state. Preview the command and get approval
+before saving. Hiding keeps the category, expense links, and plans intact;
+explicit expense assignment by category ID still works in the matching cycle.
+
 For cycle-copy snapshot guards and replay, follow [Cycles](references/cycle-workflows.md).
 For a currency change, check `settings set-currency --help` and follow
 [Preferred currency](https://spendly.akhileshdalvi.com/docs/cli/settings).

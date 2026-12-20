@@ -320,6 +320,19 @@ try {
 		"Installed binary did not expose categories edit help"
 	);
 
+	for (const action of ["hide", "restore"]) {
+		const visibilityHelp = run(binaryPath, ["categories", action, "--help"], {
+			cwd: verificationDirectory,
+		});
+		assert(
+			visibilityHelp.includes("<category-id>") &&
+				visibilityHelp.includes("--dry-run") &&
+				visibilityHelp.includes("--if-edit-snapshot") &&
+				visibilityHelp.includes("--idempotency-key"),
+			`Installed binary did not expose guarded categories ${action} help`
+		);
+	}
+
 	const categoryTypeAddHelp = run(
 		binaryPath,
 		["category-types", "add", "--help"],

@@ -767,6 +767,43 @@ describe("Phase 8.8 guided interactive inputs", () => {
 		expect(statusOutput).not.toContain("Private draft tag");
 	});
 
+	it.each([true, false])(
+		"offers a category in guided expense entry only when visible (hidden=%s)",
+		async (isHidden) => {
+			const testRuntime = createTestRuntime(
+				{
+					dates: { "Expense date": "2026-09-02" },
+					multiselects: { "Choose tags": [] },
+					selects: {
+						"Choose a category for 2026-09-02": "clear",
+						"Choose an account": "automatic",
+					},
+					texts: {
+						"Expense amount (INR)": "250",
+						"What was this spent on?": "Lunch",
+					},
+				},
+				{
+					"cli/v1/resources:listCategories": resourcesFixture.categories.map(
+						(category) => ({ ...category, isHidden })
+					),
+				}
+			);
+			expect(
+				await runCli(
+					["expenses", "add", "--interactive", "--dry-run"],
+					testRuntime.runtime
+				)
+			).toBe(CLI_EXIT_CODE.success);
+			const choices = testRuntime.selectOptions.get(
+				"Choose a category for 2026-09-02"
+			);
+			expect(choices?.some(({ value }) => value === "category-food")).toBe(
+				!isHidden
+			);
+		}
+	);
+
 	it("cancels a previewed expense without committing", async () => {
 		const testRuntime = createTestRuntime({
 			confirms: { "Add this expense?": false },

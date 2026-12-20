@@ -165,7 +165,7 @@ export const registerReadCommands = (
 
 	const categories = program
 		.command("categories")
-		.description("List, add, and edit expense categories");
+		.description("List, add, edit, hide, and restore expense categories");
 	categories
 		.command("add")
 		.description("Add one category to an existing cycle")
@@ -218,6 +218,41 @@ export const registerReadCommands = (
 			const { runCategoryEdit } = await import("./category-actions.js");
 			await runCategoryEdit(categoryId, options, command, runtime);
 		});
+	for (const [action, description] of [
+		[
+			"hide",
+			"Hide a category from the Web dashboard category list and CLI expense pickers",
+		],
+		[
+			"restore",
+			"Show a hidden category in the Web dashboard category list and CLI expense pickers again",
+		],
+	] as const) {
+		categories
+			.command(action)
+			.argument("<category-id>", "stable ID from categories list")
+			.description(description)
+			.option("--dry-run", "validate and preview without saving")
+			.option(
+				"--if-edit-snapshot <snapshot>",
+				"reviewed snapshot from --dry-run"
+			)
+			.option("--idempotency-key <key>", "stable key for this intended commit")
+			.addHelpText(
+				"after",
+				"\nExisting expenses and plans stay unchanged.\nScripts and agents: review --dry-run, then save with --if-edit-snapshot and --idempotency-key."
+			)
+			.action(async (categoryId: string, options, command: Command) => {
+				const { runCategoryVisibility } = await import("./category-actions.js");
+				await runCategoryVisibility(
+					categoryId,
+					action,
+					options,
+					command,
+					runtime
+				);
+			});
+	}
 	categories
 		.command("list")
 		.description("List categories in one cycle")

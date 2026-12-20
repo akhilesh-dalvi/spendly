@@ -268,6 +268,38 @@ const renderCategoryEdit = (
 		`Edit snapshot: ${preview.editSnapshot}`,
 	].join("\n");
 
+const throwCategoryEditSaveError = (
+	error: unknown,
+	options: { idempotencyKey?: string; snapshot?: string },
+	expectedEditSnapshot: string,
+	idempotencyKey: string
+): never => {
+	if (
+		error instanceof CliError &&
+		error.code === "NETWORK_ERROR" &&
+		error.details.outcome === "unknown"
+	) {
+		const snapshotFlag =
+			options.snapshot === undefined
+				? ` --if-edit-snapshot ${expectedEditSnapshot}`
+				: "";
+		const keyFlag =
+			options.idempotencyKey === undefined
+				? ` --idempotency-key ${idempotencyKey}`
+				: "";
+		throw new CliError(
+			error.code,
+			`The category save outcome is uncertain. Check the category first. If replaying, keep the original inputs and use --non-interactive${snapshotFlag}${keyFlag}.`,
+			{
+				cause: error,
+				details: { ...error.details, editSnapshot: expectedEditSnapshot },
+				retryable: error.retryable,
+			}
+		);
+	}
+	throw error;
+};
+
 export const runCategoryEdit = async (
 	categoryId: string,
 	options: CategoryEditOptions,
@@ -345,36 +377,155 @@ export const runCategoryEdit = async (
 				expectedEditSnapshot,
 				idempotencyKey,
 			})
-			.catch((error: unknown) => {
-				if (
-					error instanceof CliError &&
-					error.code === "NETWORK_ERROR" &&
-					error.details.outcome === "unknown"
-				) {
-					const snapshotFlag =
-						snapshot === undefined
-							? ` --if-edit-snapshot ${expectedEditSnapshot}`
-							: "";
-					const keyFlag =
-						options.idempotencyKey === undefined
-							? ` --idempotency-key ${idempotencyKey}`
-							: "";
-					throw new CliError(
-						error.code,
-						`The category save outcome is uncertain. Check the category first. If replaying, keep the original inputs and use --non-interactive${snapshotFlag}${keyFlag}.`,
-						{
-							cause: error,
-							details: { ...error.details, editSnapshot: expectedEditSnapshot },
-							retryable: error.retryable,
-						}
-					);
-				}
-				throw error;
-			});
+			.catch((error: unknown) =>
+				throwCategoryEditSaveError(
+					error,
+					{ idempotencyKey: options.idempotencyKey, snapshot },
+					expectedEditSnapshot,
+					idempotencyKey
+				)
+			);
 		writeMutationSuccess({
 			context,
 			data: category,
 			human: `Updated category\n${renderCategory(category, true)}`,
+			meta: { dryRun: false, idempotencyKey },
+			runtime,
+		});
+	});
+};
+
+type CategoryVisibilityOptions = Pick<
+	CategoryEditOptions,
+	"dryRun" | "idempotencyKey" | "ifEditSnapshot"
+>;
+
+const visibilityLabel = (isHidden: boolean): string =>
+	isHidden ? "Hidden" : "Visible";
+
+const visibilityResult = (
+	result: OperationOutput<"categories.setVisibility">
+): string => {
+	const name = terminalText(result.name);
+	if (!result.changed) {
+		return `No change: ${name} is already ${result.after.isHidden ? "hidden" : "visible"}.`;
+	}
+	return `${result.after.isHidden ? "Hidden" : "Restored"}: ${name}`;
+};
+
+const renderVisibilityPreview = (
+	preview: OperationOutput<"categories.previewVisibility">
+): string => {
+	const effect = preview.after.isHidden
+		? "Removes it from the Web dashboard category list and CLI expense pickers."
+		: "Makes it eligible for the Web dashboard category list and CLI expense pickers again.";
+	return [
+		`${terminalText(preview.name)} (${preview.id}) · ${terminalText(preview.cycleName)} (${preview.cycleId})`,
+		preview.changed
+			? `Visibility: ${visibilityLabel(preview.before.isHidden)} → ${visibilityLabel(preview.after.isHidden)}`
+			: visibilityResult(preview),
+		...(preview.changed ? [effect] : []),
+		"Existing expenses, plans, report totals, and account balances stay unchanged.",
+		`Edit snapshot: ${preview.editSnapshot}`,
+	].join("\n");
+};
+
+export const runCategoryVisibility = async (
+	categoryId: string,
+	action: "hide" | "restore",
+	options: CategoryVisibilityOptions,
+	command: Command,
+	runtime: CliRuntime
+): Promise<void> => {
+	const input = { categoryId, isHidden: action === "hide" };
+	const dryRun = options.dryRun === true;
+	const snapshot = options.ifEditSnapshot;
+	if (
+		snapshot !== undefined &&
+		(dryRun || !editSnapshotPattern.test(snapshot))
+	) {
+		throw new CliError(
+			"INVALID_INPUT",
+			"--if-edit-snapshot must be a snapshot from --dry-run and cannot be combined with --dry-run"
+		);
+	}
+	const prompter = await getPrompter(
+		resolveGlobalOptions(command, runtime.environment),
+		runtime
+	);
+	if (!(dryRun || prompter || snapshot)) {
+		throw new CliError(
+			"NON_INTERACTIVE_INPUT_REQUIRED",
+			"Non-interactive category visibility changes require --if-edit-snapshot from a reviewed dry run"
+		);
+	}
+	const idempotencyKey = resolveIdempotencyKey({
+		dryRun,
+		nonInteractive: !prompter,
+		provided: options.idempotencyKey,
+		runtime,
+	});
+
+	await withBackend(command, runtime, async (context) => {
+		let expectedEditSnapshot = snapshot;
+		if (dryRun || prompter) {
+			const preview = await context.operations.invoke(
+				"categories.previewVisibility",
+				input
+			);
+			if (snapshot !== undefined && snapshot !== preview.editSnapshot) {
+				throw new CliError(
+					"CATEGORY_EDIT_CONFLICT",
+					"The category visibility no longer matches the reviewed preview"
+				);
+			}
+			expectedEditSnapshot = preview.editSnapshot;
+			if (dryRun) {
+				writeMutationSuccess({
+					context,
+					data: preview,
+					human: renderVisibilityPreview(preview),
+					meta: { dryRun: true },
+					runtime,
+				});
+				return;
+			}
+			if (preview.changed) {
+				await confirmMutation({
+					message:
+						action === "hide"
+							? "Hide this category?"
+							: "Restore this category?",
+					preview: renderVisibilityPreview(preview),
+					prompter,
+					runtime,
+				});
+			}
+		}
+		if (!(expectedEditSnapshot && idempotencyKey)) {
+			throw new CliError(
+				"INTERNAL_ERROR",
+				"Missing snapshot or key for category visibility"
+			);
+		}
+		const result = await context.operations
+			.invoke("categories.setVisibility", {
+				...input,
+				expectedEditSnapshot,
+				idempotencyKey,
+			})
+			.catch((error: unknown) =>
+				throwCategoryEditSaveError(
+					error,
+					{ idempotencyKey: options.idempotencyKey, snapshot },
+					expectedEditSnapshot,
+					idempotencyKey
+				)
+			);
+		writeMutationSuccess({
+			context,
+			data: result,
+			human: visibilityResult(result),
 			meta: { dryRun: false, idempotencyKey },
 			runtime,
 		});

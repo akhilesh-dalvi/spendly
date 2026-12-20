@@ -124,6 +124,20 @@ const categoryEditFields = {
 	plannedAmount: categoryCreateFields.plannedAmount.nullable(),
 };
 const editSnapshotSchema = z.string().regex(/^[a-f0-9]{64}$/u);
+const categoryVisibilityFields = {
+	categoryId: idSchema,
+	isHidden: z.boolean(),
+};
+const categoryVisibilityState = z.object({ isHidden: z.boolean() });
+const categoryVisibilitySchema = z.object({
+	after: categoryVisibilityState,
+	before: categoryVisibilityState,
+	changed: z.boolean(),
+	cycleId: idSchema,
+	cycleName: z.string(),
+	id: idSchema,
+	name: z.string(),
+});
 // The backend normalizes IDs so all invalid or inaccessible targets are not found.
 export const preferredCurrencySchema = z.enum([
 	"USD",
@@ -574,6 +588,27 @@ export const operationDefinitions = {
 			preferredCurrency: z.string().min(1).optional(),
 		}),
 	},
+	"categories.previewVisibility": {
+		functionName: "cli/v1/resources:previewCategoryVisibility",
+		inputSchema: z.object(categoryVisibilityFields).strict(),
+		mode: "query",
+		outputSchema: categoryVisibilitySchema.extend({
+			editSnapshot: editSnapshotSchema,
+		}),
+	},
+	"categories.setVisibility": {
+		commit: true,
+		functionName: "cli/v1/resources:setCategoryVisibility",
+		inputSchema: z
+			.object({
+				...categoryVisibilityFields,
+				...commitFields,
+				expectedEditSnapshot: editSnapshotSchema,
+			})
+			.strict(),
+		mode: "mutation",
+		outputSchema: categoryVisibilitySchema,
+	},
 	"categoryTypes.create": {
 		commit: true,
 		functionName: "cli/v1/resources:createCategoryType",
@@ -932,6 +967,9 @@ const uncertainMutationAdvice = (name: OperationName, key?: string): string => {
 	}
 	if (name === "categories.edit") {
 		return "check the category before replaying the exact edit with the original snapshot and idempotency key";
+	}
+	if (name === "categories.setVisibility") {
+		return "check the category list before replaying the exact visibility change with the original snapshot and idempotency key";
 	}
 	if (name === "settings.setCurrency") {
 		return "check spendly auth status before replaying with the original snapshot and idempotency key";
