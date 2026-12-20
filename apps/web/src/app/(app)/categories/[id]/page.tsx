@@ -297,7 +297,7 @@ function CategoryDetailHeader({
 							Add Expense
 						</Button>
 					</DialogTrigger>
-					<DialogContent>
+					<DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
 						<DialogHeader>
 							<DialogTitle>Add Expense to {category.name}</DialogTitle>
 						</DialogHeader>

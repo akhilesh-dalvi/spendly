@@ -39,7 +39,7 @@ export const faqPageGroups: readonly FaqGroup[] = [
 		items: [
 			{
 				answer:
-					"In the web app, choose your currency and a starting path, then create a cycle - a date range for your spending. Add an expense: something you spent money on, like groceries or a taxi ride. Enter an amount and a date within that cycle.",
+					"In the web app, choose your currency and a starting path, then create a cycle - a date range for your spending. Add an expense: something you spent money on, like groceries or a taxi ride. Enter the amount and the date you paid.",
 				id: "first-expense",
 				question: "How do I start recording expenses?",
 			},
@@ -105,9 +105,9 @@ export const faqPageGroups: readonly FaqGroup[] = [
 			},
 			{
 				answer:
-					"In the web app, create a cycle covering the expense date, or correct the date if it is wrong. Past dates are allowed. Check the end date: it is excluded, so an expense on that day needs a different cycle.",
+					"Yes. After setup, you can save an expense even if no cycle covers its date. Past dates are allowed. The expense appears in your history without a category and does not count toward a cycle budget. To include it in a budget, create a cycle covering that date before saving.",
 				id: "outside-cycle",
-				question: "Why can't I save an expense outside my cycle dates?",
+				question: "Can I save an expense outside my cycle dates?",
 			},
 			{
 				answer:

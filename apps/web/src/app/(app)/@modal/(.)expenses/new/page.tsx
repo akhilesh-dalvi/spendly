@@ -31,7 +31,7 @@ export default function NewExpenseModal() {
 
 	return (
 		<Dialog onOpenChange={handleOpenChange} open={open}>
-			<DialogContent className="sm:max-w-[480px]">
+			<DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-[480px]">
 				<DialogHeader>
 					<DialogTitle>Add Expense</DialogTitle>
 					<DialogDescription>

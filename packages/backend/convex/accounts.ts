@@ -245,6 +245,7 @@ export const create = mutation({
 	args: {
 		accountTypeId: v.id("account_types"),
 		currency: v.optional(v.string()),
+		date: v.optional(v.string()),
 		name: v.string(),
 		startingBalance: v.number(),
 	},

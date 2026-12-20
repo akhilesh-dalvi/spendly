@@ -68,7 +68,7 @@ const featureSections = [
 	},
 	{
 		description:
-			"Correct amounts, dates, categories, tags, and notes - even after a cycle ends. When changing a date in the app, choose one covered by a cycle.",
+			"Correct amounts, dates, categories, tags, and notes - even after a cycle ends. If the category no longer fits the new date, remove it or choose a compatible one.",
 		title: "Keep past expenses accurate",
 	},
 ] as const;
@@ -127,8 +127,8 @@ export default function FeaturesPage() {
 								spending over time.
 							</p>
 							<p className="text-muted-foreground leading-relaxed">
-								In the app, create a cycle covering your expense date, then
-								enter a positive amount and date to save an expense. You can
+								After setting up your first cycle, enter a positive amount and
+								date to save an expense, even outside your cycle dates. You can
 								also add expenses with the{" "}
 								<Link
 									className="underline underline-offset-4"

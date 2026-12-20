@@ -113,6 +113,7 @@ For a surface-by-surface checklist and subsequent local expense follow-ups, see 
 - **R:** Expense history: date, amount, category, account/type, note, tags, and non-web change information. Cycle context comes from the filter, not a per-row cycle column.
 - **R:** Filter by cycle, a category within that cycle, Uncategorized, or account, including archived accounts.
 - **R:** Filter by tags: an expense must match **all selected tags**.
+- **R:** Filter by From and Through dates, both inclusive. The date range combines with other filters and is restored from `?from=...&to=...`.
 - **R:** Review filtered expense count/total and the table's search-filtered total.
 
 **Actions**
@@ -126,11 +127,11 @@ For a surface-by-surface checklist and subsequent local expense follow-ups, see 
 - Return to dashboard.
 
 **Notes**
-- At most 500 expenses are fetched before further filtering; table pages/search/totals can therefore omit older history.
+- Expense history caps results at 500. Some server queries cap candidates before applying all filters; explicit date-range queries cap matching results instead. Table pages, local search, and loaded totals can omit older matches.
 - Header count/total does not change with table search; the table footer does.
-- Removing a cycle can leave an invisible Uncategorized restriction. Changing cycle can retain a category from the previous cycle.
-- An invalid account link can apply no account filter. Named category/cycle/tag/search/sort/page URL initialization is not generally supported.
-- No date-range widget or bulk edit/delete/categorize controls.
+- Changing or clearing the cycle also clears the category filter.
+- An unavailable account in a URL shows a filter-unavailable state rather than unfiltered history. Account, category, cycle, tag, and date filters are URL-backed; local search, sort, and pagination are not.
+- No bulk edit/delete/categorize controls.
 
 ### `/expenses/new`
 
@@ -146,7 +147,7 @@ For a surface-by-surface checklist and subsequent local expense follow-ups, see 
 | Tags | Searchable multiple selection; remove selected tags or create a tag inline |
 
 **Actions and defaults**
-- **R/W:** Review the cycle containing the selected date and create an expense.
+- **R/W:** Review the matching cycle, if any, and create an expense.
 - Account initially defaults to active user default, then the single latest expense's active account. Choosing Unassigned explicitly prevents default-account assignment; late-loading defaults do not replace that choice. The Unassigned dropdown option explains: This expense won’t affect any account balance. The field helper stays: Choose where this expense was paid from.
 - Category can prefill from `?categoryId=...` or the latest expense.
 - **W:** Create a tag immediately and select it; it remains saved even if the expense is abandoned.
@@ -156,11 +157,11 @@ For a surface-by-surface checklist and subsequent local expense follow-ups, see 
 - Warnings, not blocks: amount above 10,000, date over 90 days old, or over 30 days ahead.
 
 **Notes**
-- Web submission requires a cycle for the date, although the underlying operation supports cycle-less expenses.
-- Once the date's cycle/categories load, incompatible categories are cleared. Latest-expense category defaults apply only once and only within that cycle; explicit Uncategorized is preserved. Saving is disabled while cycle/categories are unavailable.
-- Unassigned submits explicit `accountId: null`: no account assignment, balance debit, or account ledger entry. It remains in expense history and counts toward the date-matching cycle budget. Add another retains Unassigned. Uncategorized can still trigger historical category inference.
+- After setup, dates outside all cycles are allowed. The expense appears in history without a category or cycle budget; Create cycle is optional.
+- Saving waits for the date lookup and any matching cycle’s categories. Incompatible categories must be removed or replaced, or the date changed. Latest-expense category defaults apply only once within the matching cycle.
+- Unassigned submits explicit `accountId: null`: no account assignment, balance debit, or account ledger entry. It remains in expense history and counts toward a cycle budget only if the date matches. Add another retains Unassigned. Within a cycle, Uncategorized can still trigger historical category inference.
 - No currency/exchange-rate field; account amounts may use the user's currency formatter. Expenses have no currency snapshot.
-- Normal page success resets the form and stays here; the separate selected-date state used for cycle/category queries is not reset with the form, so the lookup date can diverge from the reset date field. Modal success closes/returns unless Add another is enabled.
+- Normal page success resets the form and its date lookup. Modal success closes/returns unless Add another is enabled.
 
 ### `/expenses/[id]`
 
@@ -174,8 +175,8 @@ For a surface-by-surface checklist and subsequent local expense follow-ups, see 
 **Notes**
 - Date changes resolve the cycle; category must match it. Amount/account changes create compensating balance entries.
 - An existing archived account can remain assigned; switching to another archived account is rejected.
-- **W:** Selecting Uncategorized clears an existing category. Changing dates into another cycle clears an incompatible category and can save in the new cycle. Unlike creation, explicit category clearing does not invoke historical inference.
-- Blank note still does not clear an existing note; whitespace-only text is rejected by the backend, not treated as an explicit clear.
+- **W:** Selecting Uncategorized clears an existing category. Changing dates requires resolving any incompatible category before saving. Unlike creation, explicit category clearing does not invoke historical inference.
+- Clearing the Note field or leaving only whitespace clears the saved note on Save. Unchanged notes are preserved.
 - Created on displays the expense date, not its creation timestamp. Normal page shows non-web change information; modal omits it.
 - Web saves do not require a revision precondition, and missing/unowned records have no page-specific recovery screen.
 
@@ -329,14 +330,16 @@ There is no standalone `/categories` list page. Category lists and management ap
 ### `/accounts/new`
 
 **Actions**
-- **W:** Create account with name, active account type, and finite opening balance; zero/negative balances allowed.
-- First active type is preselected. Opening balance defaults zero; blank balance also becomes zero.
+- **W:** Create an account with a name, active type, opening balance, and opening date; zero and negative balances are allowed.
+- First active type is preselected. Opening balance defaults to zero; blank balance also becomes zero. Opening date defaults to local today and allows earlier dates.
 - Open Manage account types if no active type exists.
 - Success opens account detail; Back returns to accounts.
 
-**Effects:** Creates active account with opening/current balance and opening ledger entry dated server UTC today. Sets default if none exists and marks optional account setup complete as needed.
+**Effects:** Creates an active account and one opening ledger entry. The opening date applies to that entry only, not the account’s creation time. Sets the default account if none exists and marks optional account setup complete as needed.
 
-**Notes:** No currency selector, opening date/note, default checkbox, or inline type management. The shared form's type-management controls are not enabled on this route.
+**Notes:** The opening balance uses the preferred currency. No opening note, default checkbox, or inline type management.
+
+**Web P2-05 — skipped:** New Account intentionally has no currency selector. Spending and budget reports do not handle unlike currencies separately, so a per-account picker would imply support the Web app does not provide. Settings confirmation is a separate change.
 
 ### `/accounts/[id]`
 
@@ -414,12 +417,12 @@ There is no standalone `/categories` list page. Category lists and management ap
 **View and actions**
 - **R:** Read displayed name/avatar/primary email and preferred currency.
 - Manage Profile opens Clerk's profile interface.
-- **W:** Change currency immediately: USD, EUR, GBP, INR, CAD, AUD, JPY, AED. No separate Save.
+- **W:** Select a different preferred currency (USD, EUR, GBP, INR, CAD, AUD, JPY, AED), then confirm with **Change currency** to save. **Cancel** keeps the current preference.
 - Choose Light/Dark/System theme; stored as a browser preference, not a Spendly backend preference.
 - Return to dashboard.
 
 **Notes**
-- Currency changes relabel expense/plan displays without converting amounts. Accounts with explicit currency retain it; accounts without one follow the user preference. Account records and ledger entries are not rewritten.
+- The confirmation uses the current and selected currency codes to show how an amount can be relabeled without conversion, for example, 100 USD may appear as 100 EUR. The new preference applies to spending and budget displays and defaults for new accounts. Accounts with a saved currency keep it; balances on accounts without one follow the preference. Existing account records and ledger entries are not rewritten.
 - Clerk profile/security options depend on provider configuration and were not browser-tested.
 - No timezone, language, notification, data export/reset, or default-account setting here.
 
@@ -432,7 +435,7 @@ There is no standalone `/categories` list page. Category lists and management ap
 ### `/onboarding/start`
 
 - **R:** Read saved currency/setup path.
-- Choose currency and Start tracking freely or Plan & track; choices stay local until Save and continue.
+- Choose a primary currency and Start tracking freely or Plan & track. Inline help explains that the currency can be changed later but amounts are not converted. Choices stay local until **Save and continue**; no separate currency confirmation.
 - **W:** Save advances to cycle, resets completion/account-setup status, and seeds missing account types.
 - Existing saved cycle/categories are not erased. No skip/back/reset-all control here.
 

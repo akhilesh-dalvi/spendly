@@ -301,6 +301,27 @@ describe("ExpenseForm", () => {
 		);
 	});
 
+	it("preserves an explicit uncategorized choice made before recent expenses load", async () => {
+		fixture(api.expenses.listRecent, undefined);
+		const defaults = { amount: 24 };
+		const view = render(<ExpenseForm defaultValues={defaults} />);
+		const interaction = userEvent.setup();
+		await interaction.click(combobox(UNCATEGORIZED_LABEL));
+		await interaction.click(
+			screen.getByRole("option", { name: UNCATEGORIZED_LABEL })
+		);
+
+		fixture(api.expenses.listRecent, recent);
+		view.rerender(<ExpenseForm defaultValues={defaults} />);
+		expect(combobox(UNCATEGORIZED_LABEL)).toBeInTheDocument();
+		await interaction.click(
+			screen.getByRole("button", { name: "Add Expense" })
+		);
+		expect(mocks.create).toHaveBeenCalledWith(
+			expect.objectContaining({ categoryId: undefined })
+		);
+	});
+
 	it("waits for categories and requires explicit removal of an incompatible category when editing", async () => {
 		const values = { amount: 24, categoryId };
 		const view = render(
@@ -745,6 +766,29 @@ describe("ExpenseForm", () => {
 		).not.toBeInTheDocument();
 	});
 
+	it("names the saved account under Unassigned even after choosing a different draft account", async () => {
+		render(
+			<ExpenseForm defaultValues={{ accountId, amount: 10 }} expenseId="edit" />
+		);
+		const interaction = userEvent.setup();
+		await interaction.click(combobox("Cash"));
+		await interaction.click(screen.getByRole("option", { name: CREDIT_LABEL }));
+		await interaction.click(combobox("Credit card"));
+		expect(
+			screen.getByRole("option", { name: NO_ACCOUNT_LABEL })
+		).toHaveTextContent(
+			"Saving will add this expense’s original amount back to Cash in Spendly."
+		);
+	});
+
+	it("keeps the existing Unassigned text when the saved expense has no account", async () => {
+		render(<ExpenseForm defaultValues={{ amount: 10 }} expenseId="edit" />);
+		await userEvent.setup().click(combobox("Unassigned"));
+		expect(
+			screen.getByRole("option", { name: NO_ACCOUNT_LABEL })
+		).toHaveTextContent("This expense won’t affect any account balance.");
+	});
+
 	it("preserves an explicitly empty initial account despite available defaults", async () => {
 		render(<ExpenseForm defaultValues={{ accountId: "", amount: 10 }} />);
 		expect(combobox("Unassigned")).toBeInTheDocument();
@@ -767,51 +811,61 @@ describe("ExpenseForm", () => {
 		expect(combobox("Cash")).toBeInTheDocument();
 	});
 
-	it("retains Unassigned through a failed save, account refresh, retry, and Add another", async () => {
-		mocks.create.mockRejectedValueOnce(new Error("offline"));
-		const onSuccess = vi.fn();
-		const view = render(<ExpenseForm onSuccess={onSuccess} />);
-		const interaction = await enterAmount();
-		await interaction.click(combobox("Cash"));
-		await interaction.click(
-			screen.getByRole("option", { name: NO_ACCOUNT_LABEL })
-		);
-		await interaction.click(
-			screen.getByRole("switch", { name: "Add another expense" })
-		);
-		await interaction.click(
-			screen.getByRole("button", { name: "Add Expense" })
-		);
-		await waitFor(() =>
-			expect(mocks.error).toHaveBeenCalledWith("Failed to add expense")
-		);
-		fixture(api.accounts.list, undefined);
-		view.rerender(<ExpenseForm onSuccess={onSuccess} />);
-		fixture(api.accounts.list, accounts);
-		fixture(api.users.get, { ...user, defaultAccountId: cardId });
-		view.rerender(<ExpenseForm onSuccess={onSuccess} />);
-		expect(combobox("Unassigned")).toBeInTheDocument();
-		expect(screen.getByLabelText("Amount")).toHaveValue("12.5");
-		await interaction.click(
-			screen.getByRole("button", { name: "Add Expense" })
-		);
-		await waitFor(() =>
-			expect(screen.getByLabelText("Amount")).toHaveValue("")
-		);
-		fixture(api.users.get, user);
-		fixture(api.expenses.listRecent, [{ ...recent[0], accountId: undefined }]);
-		view.rerender(<ExpenseForm onSuccess={onSuccess} />);
-		expect(combobox("Unassigned")).toBeInTheDocument();
-		await enterAmount("9");
-		await interaction.click(
-			screen.getByRole("button", { name: "Add Expense" })
-		);
-		await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(3));
-		for (const [payload] of mocks.create.mock.calls) {
-			expect(payload).toMatchObject({ accountId: null });
+	it.each([cycle, null])(
+		"retains Unassigned through failure, refresh, retry and Add another (cycle=%s)",
+		async (match) => {
+			fixture(api.cycles.getCurrent, match);
+			mocks.create.mockRejectedValueOnce(new Error("offline"));
+			const onSuccess = vi.fn();
+			const view = render(<ExpenseForm onSuccess={onSuccess} />);
+			const interaction = await enterAmount();
+			await interaction.click(combobox("Cash"));
+			await interaction.click(
+				screen.getByRole("option", { name: NO_ACCOUNT_LABEL })
+			);
+			await interaction.click(
+				screen.getByRole("switch", { name: "Add another expense" })
+			);
+			await interaction.click(
+				screen.getByRole("button", { name: "Add Expense" })
+			);
+			await waitFor(() =>
+				expect(mocks.error).toHaveBeenCalledWith("Failed to add expense")
+			);
+			fixture(api.accounts.list, undefined);
+			view.rerender(<ExpenseForm onSuccess={onSuccess} />);
+			fixture(api.accounts.list, accounts);
+			fixture(api.users.get, { ...user, defaultAccountId: cardId });
+			view.rerender(<ExpenseForm onSuccess={onSuccess} />);
+			expect(combobox("Unassigned")).toBeInTheDocument();
+			expect(screen.getByLabelText("Amount")).toHaveValue("12.5");
+			await interaction.click(
+				screen.getByRole("button", { name: "Add Expense" })
+			);
+			await waitFor(() =>
+				expect(screen.getByLabelText("Amount")).toHaveValue("")
+			);
+			vi.setSystemTime(new Date(2026, 6, 10, 12, 1));
+			fixture(api.users.get, user);
+			fixture(api.expenses.listRecent, [
+				{ ...recent[0], accountId: undefined },
+			]);
+			view.rerender(<ExpenseForm onSuccess={onSuccess} />);
+			expect(combobox("Unassigned")).toBeInTheDocument();
+			await enterAmount("9");
+			await interaction.click(
+				screen.getByRole("button", { name: "Add Expense" })
+			);
+			await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(3));
+			for (const [payload] of mocks.create.mock.calls) {
+				expect(payload).toMatchObject({
+					accountId: null,
+					categoryId: match ? categoryId : undefined,
+				});
+			}
+			expect(onSuccess).not.toHaveBeenCalled();
 		}
-		expect(onSuccess).not.toHaveBeenCalled();
-	});
+	);
 
 	it("filters accounts by type, selects liabilities, and clears an optional account", async () => {
 		render(<ExpenseForm />);
@@ -928,17 +982,18 @@ describe("ExpenseForm", () => {
 					.parentElement
 			).not.toContainElement(notice);
 			expect(screen.queryByRole("combobox", { name: "Category" })).toBeNull();
-			if (editing) {
-				expect(
-					screen.getByRole("button", { name: "Save Changes" })
-				).toBeEnabled();
-			} else {
-				expect(
-					screen.getByRole("button", { name: "Add Expense" })
-				).toBeDisabled();
-				expect(
-					screen.getByRole("link", { name: "Create cycle" })
-				).toHaveAttribute("href", "/cycles/new");
+			expect(
+				screen.getByRole("button", {
+					name: editing ? "Save Changes" : "Add Expense",
+				})
+			).toBeEnabled();
+			if (!editing) {
+				expect(notice).toHaveTextContent(
+					"This expense will appear in your expense history but won’t count toward a cycle budget."
+				);
+				const link = screen.getByRole("link", { name: "Create cycle" });
+				expect(notice).toContainElement(link);
+				expect(link).toHaveAttribute("href", "/cycles/new");
 			}
 			fixture(api.cycles.getCurrent, cycle);
 			view.rerender(<ExpenseForm {...props} />);
@@ -947,49 +1002,88 @@ describe("ExpenseForm", () => {
 		}
 	);
 
-	it("uses theme-aware notice and action colors when creation has no cycle", () => {
-		fixture(api.cycles.getCurrent, null);
-		render(<ExpenseForm />);
-		const notice = screen.getByText("No cycle for this date").parentElement
-			?.parentElement;
-		expect(notice).toHaveTextContent("No cycle for this date");
-		expect(notice).toHaveTextContent(
-			"Choose another date or create a cycle to continue."
-		);
-		expect(notice).toHaveClass("bg-card", "text-card-foreground");
-		expect(screen.getByRole("status")).toBe(notice);
-		const create = screen.getByRole("link", { name: "Create cycle" });
-		expect(notice).toContainElement(create);
-		expect(create).toHaveAttribute("href", "/cycles/new");
-		expect(create).toHaveClass(
-			"bg-primary",
-			"text-primary-foreground",
-			"hover:bg-primary/90"
-		);
-		expect(screen.getByRole("button", { name: "Add Expense" })).toBeDisabled();
-	});
-
-	it("disables saving until a cycle loads, then offers creation when no cycle exists", () => {
+	it("blocks native and button submission until lookup resolves, then creates without a cycle", async () => {
 		fixture(api.cycles.getCurrent, undefined);
-		const view = render(<ExpenseForm />);
-		expect(screen.getByRole("button", { name: "Add Expense" })).toBeDisabled();
+		const values = { amount: 12.5, spentOn: "Lunch", tagIds: [workId] };
+		const view = render(<ExpenseForm defaultValues={values} />);
+		const add = screen.getByRole("button", { name: "Add Expense" });
+		expect(add).toBeDisabled();
+		expect(screen.queryByText("No cycle for this date")).toBeNull();
+		const form = add.closest("form");
+		if (!form) {
+			throw new Error("Missing expense form");
+		}
+		fireEvent.submit(form);
+		await waitFor(() =>
+			expect(mocks.error).toHaveBeenCalledWith(
+				"Wait for cycle and categories to finish loading."
+			)
+		);
+		expect(mocks.create).not.toHaveBeenCalled();
+
+		fixture(api.cycles.getCurrent, null);
+		view.rerender(<ExpenseForm defaultValues={values} />);
 		expect(mocks.query).toHaveBeenCalledWith(
 			getFunctionName(api.categories.list),
 			"skip"
 		);
+		expect(add).toBeEnabled();
+		await userEvent.setup().click(add);
+		expect(mocks.create).toHaveBeenCalledExactlyOnceWith({
+			...values,
+			accountId,
+			categoryId: undefined,
+			date: "2026-07-10",
+		});
+	});
+
+	it("retains a category when the date leaves its cycle until explicitly removed", async () => {
+		const view = render(<ExpenseForm />);
+		const interaction = await enterAmount();
+		expect(combobox(FOOD_LABEL)).toBeVisible();
+		await interaction.click(
+			screen.getByRole("button", { name: JULY_10_LABEL })
+		);
+		await interaction.click(
+			screen.getByRole("button", { name: JULY_15_LABEL })
+		);
+		await interaction.keyboard("{Escape}");
 		fixture(api.cycles.getCurrent, null);
 		view.rerender(<ExpenseForm />);
-		expect(screen.getByText("No cycle for this date")).toBeInTheDocument();
-		expect(screen.getByRole("link", { name: "Create cycle" })).toHaveAttribute(
-			"href",
-			"/cycles/new"
-		);
-		fireEvent.submit(
-			screen
-				.getByRole("button", { name: "Add Expense" })
-				.closest("form") as HTMLFormElement
+		const add = screen.getByRole("button", { name: "Add Expense" });
+		expect(add).toBeDisabled();
+		const form = add.closest("form");
+		if (!form) {
+			throw new Error("Missing expense form");
+		}
+		fireEvent.submit(form);
+		await waitFor(() =>
+			expect(mocks.error).toHaveBeenCalledWith(
+				"Resolve the previous category before saving."
+			)
 		);
 		expect(mocks.create).not.toHaveBeenCalled();
+		await interaction.click(
+			screen.getByRole("button", { name: "Remove previous category" })
+		);
+		expect(add).toBeEnabled();
+		await interaction.click(add);
+		expect(mocks.create).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ categoryId: undefined, date: "2026-07-15" })
+		);
+		expect(screen.getByRole("button", { name: JULY_10_LABEL })).toBeVisible();
+		expect(
+			mocks.query.mock.calls
+				.filter(([name]) => name === getFunctionName(api.cycles.getCurrent))
+				.at(-1)?.[1]
+		).toEqual({ date: "2026-07-10" });
+	});
+
+	it("does not silently discard a prefilled category from another cycle", () => {
+		fixture(api.categories.list, []);
+		render(<ExpenseForm defaultValues={{ categoryId }} />);
+		expect(screen.getByText("Previous category unavailable")).toBeVisible();
+		expect(screen.getByRole("button", { name: "Add Expense" })).toBeDisabled();
 	});
 
 	it("rejects missing/nonpositive amounts and restricts input to two decimal places", async () => {

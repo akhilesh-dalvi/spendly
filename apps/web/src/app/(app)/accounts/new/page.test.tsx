@@ -3,7 +3,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import NewAccountPage from "./page";
 
 const mocks = vi.hoisted(() => ({
@@ -27,7 +27,9 @@ vi.mock("@/lib/report-error", () => ({ reportError: mocks.report }));
 const types = [
 	{ _id: "type-cash", balanceNature: "asset", isArchived: false, name: "Cash" },
 ];
+const TODAY = "2026-09-02";
 beforeEach(() => {
+	vi.setSystemTime(new Date(2026, 8, 2, 23, 55));
 	vi.clearAllMocks();
 	mocks.query.mockImplementation(
 		(reference: Parameters<typeof getFunctionName>[0]) =>
@@ -35,6 +37,8 @@ beforeEach(() => {
 	);
 	mocks.create.mockResolvedValue({ _id: "new-account" });
 });
+
+afterEach(() => vi.useRealTimers());
 
 describe("NewAccountPage", () => {
 	it("waits for user preferences before offering a form and supports navigating back", async () => {
@@ -47,10 +51,13 @@ describe("NewAccountPage", () => {
 		expect(mocks.push).toHaveBeenCalledWith("/accounts");
 	});
 
-	it("creates with the user's currency and navigates to the returned account only after saving", async () => {
+	it("creates with the local date and user's currency, then navigates to the saved account", async () => {
 		const user = userEvent.setup();
 		render(<NewAccountPage />);
 		expect(screen.getByLabelText("Opening balance (INR)")).toBeVisible();
+		expect(
+			screen.getByRole("button", { name: "Opening date: September 2nd, 2026" })
+		).toBeVisible();
 		await user.type(screen.getByLabelText("Account name"), "Travel cash");
 		await user.clear(screen.getByLabelText("Opening balance (INR)"));
 		await user.type(screen.getByLabelText("Opening balance (INR)"), "500");
@@ -60,6 +67,7 @@ describe("NewAccountPage", () => {
 		);
 		expect(mocks.create).toHaveBeenCalledWith({
 			accountTypeId: "type-cash",
+			date: TODAY,
 			name: "Travel cash",
 			startingBalance: 500,
 		});
