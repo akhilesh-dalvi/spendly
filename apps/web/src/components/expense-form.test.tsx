@@ -301,6 +301,27 @@ describe("ExpenseForm", () => {
 		);
 	});
 
+	it("preserves an explicit uncategorized choice made before recent expenses load", async () => {
+		fixture(api.expenses.listRecent, undefined);
+		const defaults = { amount: 24 };
+		const view = render(<ExpenseForm defaultValues={defaults} />);
+		const interaction = userEvent.setup();
+		await interaction.click(combobox(UNCATEGORIZED_LABEL));
+		await interaction.click(
+			screen.getByRole("option", { name: UNCATEGORIZED_LABEL })
+		);
+
+		fixture(api.expenses.listRecent, recent);
+		view.rerender(<ExpenseForm defaultValues={defaults} />);
+		expect(combobox(UNCATEGORIZED_LABEL)).toBeInTheDocument();
+		await interaction.click(
+			screen.getByRole("button", { name: "Add Expense" })
+		);
+		expect(mocks.create).toHaveBeenCalledWith(
+			expect.objectContaining({ categoryId: undefined })
+		);
+	});
+
 	it("waits for categories and requires explicit removal of an incompatible category when editing", async () => {
 		const values = { amount: 24, categoryId };
 		const view = render(

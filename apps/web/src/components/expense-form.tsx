@@ -464,15 +464,15 @@ export function ExpenseForm({
 		cycle,
 		categories
 	);
-	const categoryDefaultApplied = useRef(
+	const categoryDefaultResolved = useRef(
 		isEditing || Boolean(defaultValues?.categoryId)
 	);
 
 	useEffect(() => {
-		if (categoryDefaultApplied.current || !categories || !recentExpenses) {
+		if (categoryDefaultResolved.current || !categories || !recentExpenses) {
 			return;
 		}
-		categoryDefaultApplied.current = true;
+		categoryDefaultResolved.current = true;
 		if (
 			!form.state.values.categoryId &&
 			categories.some((category) => category._id === defaultCategoryId)
@@ -505,6 +505,13 @@ export function ExpenseForm({
 		(accountId: string) => {
 			accountSelectionExplicit.current = true;
 			form.setFieldValue("accountId", accountId);
+		},
+		[form]
+	);
+	const changeCategory = useCallback(
+		(categoryId: string) => {
+			categoryDefaultResolved.current = true;
+			form.setFieldValue("categoryId", categoryId);
 		},
 		[form]
 	);
@@ -620,14 +627,14 @@ export function ExpenseForm({
 									cycle={cycle}
 									formatCurrency={formatCurrency}
 									id={field.name}
-									onChange={field.handleChange}
+									onChange={changeCategory}
 									selectedCategoryId={field.state.value}
 									types={categoryTypes}
 								/>
 							)}
 							<IncompatibleCategoryNotice
 								issue={categorySelection.issue}
-								onChange={field.handleChange}
+								onChange={changeCategory}
 							/>
 						</div>
 					)}

@@ -72,6 +72,10 @@ const addExpenseThroughUI = async (
 		}
 	}
 	await page.getByRole("button", { exact: true, name: "Add Expense" }).click();
+	return waitForCreatedExpense(user, note);
+};
+
+async function waitForCreatedExpense(user: E2EUser, note: string) {
 	await expect
 		.poll(async () => {
 			const expenses = await user.query(api.expenses.list, {});
@@ -86,7 +90,7 @@ const addExpenseThroughUI = async (
 		);
 	}
 	return expense;
-};
+}
 
 test("creates an expense through the UI and persists it and the wallet balance after reload", async ({
 	page,
@@ -131,13 +135,35 @@ test("creates an expense through the UI and persists it and the wallet balance a
 	await expect(page.getByText("$981.25", { exact: true })).toBeVisible();
 });
 
-test("saves outside all cycles in history and the wallet but not the cycle budget", async ({
+test("saves a cycle-free expense from the Add Expense modal on a short viewport", async ({
 	page,
 	user,
 }) => {
 	const { accountId, cycleId, date } = await seedUser(user);
 	await user.mutation(api.cycles.update, { endDate: date, id: cycleId });
-	const expense = await addExpenseThroughUI(page, user, "E2E outside cycle");
+	await page.setViewportSize({ height: 400, width: 800 });
+	await page.goto("/expenses");
+	await page
+		.getByRole("link", { exact: true, name: "Add Expense" })
+		.first()
+		.click();
+	const modal = page.getByRole("dialog", { exact: true, name: "Add Expense" });
+	await expect(modal.getByText("No cycle for this date")).toBeVisible();
+	await modal.getByLabel("Amount", { exact: true }).fill("18.75");
+	await expect(
+		modal.getByRole("combobox", { exact: true, name: "Account (optional)" })
+	).toHaveText("E2E Wallet");
+	const note = "E2E outside cycle";
+	await modal.getByLabel("Note (optional)", { exact: true }).fill(note);
+	const submit = modal.getByRole("button", {
+		exact: true,
+		name: "Add Expense",
+	});
+	await submit.scrollIntoViewIfNeeded();
+	await expect(submit).toBeInViewport();
+	await submit.click();
+	await expect(modal).toBeHidden();
+	const expense = await waitForCreatedExpense(user, note);
 	expect(expense).toMatchObject({ accountId, amount: 18.75, date });
 	expect(expense.cycleId).toBeUndefined();
 	expect(expense.categoryId).toBeUndefined();

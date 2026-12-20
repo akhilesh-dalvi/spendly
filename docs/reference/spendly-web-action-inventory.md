@@ -113,6 +113,7 @@ For a surface-by-surface checklist and subsequent local expense follow-ups, see 
 - **R:** Expense history: date, amount, category, account/type, note, tags, and non-web change information. Cycle context comes from the filter, not a per-row cycle column.
 - **R:** Filter by cycle, a category within that cycle, Uncategorized, or account, including archived accounts.
 - **R:** Filter by tags: an expense must match **all selected tags**.
+- **R:** Filter by From and Through dates, both inclusive. The date range combines with other filters and is restored from `?from=...&to=...`.
 - **R:** Review filtered expense count/total and the table's search-filtered total.
 
 **Actions**
@@ -126,11 +127,11 @@ For a surface-by-surface checklist and subsequent local expense follow-ups, see 
 - Return to dashboard.
 
 **Notes**
-- At most 500 expenses are fetched before further filtering; table pages/search/totals can therefore omit older history.
+- At most 500 expenses that match the server-side filters are fetched. Table pages, local search, and loaded totals can omit older matches.
 - Header count/total does not change with table search; the table footer does.
 - Removing a cycle can leave an invisible Uncategorized restriction. Changing cycle can retain a category from the previous cycle.
 - An invalid account link can apply no account filter. Named category/cycle/tag/search/sort/page URL initialization is not generally supported.
-- No date-range widget or bulk edit/delete/categorize controls.
+- No bulk edit/delete/categorize controls.
 
 ### `/expenses/new`
 
@@ -175,7 +176,7 @@ For a surface-by-surface checklist and subsequent local expense follow-ups, see 
 - Date changes resolve the cycle; category must match it. Amount/account changes create compensating balance entries.
 - An existing archived account can remain assigned; switching to another archived account is rejected.
 - **W:** Selecting Uncategorized clears an existing category. Changing dates requires resolving any incompatible category before saving. Unlike creation, explicit category clearing does not invoke historical inference.
-- Blank note still does not clear an existing note; whitespace-only text is rejected by the backend, not treated as an explicit clear.
+- Clearing the Note field or leaving only whitespace clears the saved note on Save. Unchanged notes are preserved.
 - Created on displays the expense date, not its creation timestamp. Normal page shows non-web change information; modal omits it.
 - Web saves do not require a revision precondition, and missing/unowned records have no page-specific recovery screen.
 
