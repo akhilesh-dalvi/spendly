@@ -118,6 +118,8 @@ const DOMAIN_CODE_MAP: Record<string, CliDomainErrorCode> = {
 	EMPTY_TEXT_REQUIRES_EXPLICIT_CLEAR: "INVALID_INPUT",
 	EXPENSE_NOT_FOUND: "RESOURCE_NOT_FOUND",
 	EXPENSE_REVISION_CONFLICT: "EXPENSE_REVISION_CONFLICT",
+	EXPENSE_SEARCH_CURSOR_MISMATCH: "INVALID_INPUT",
+	EXPENSE_SEARCH_SCAN_LIMIT: "RESOURCE_LIMIT_EXCEEDED",
 	EXPENSE_TOTAL_CURRENCY_MISMATCH: "INVALID_INPUT",
 	EXPENSE_TOTAL_OUT_OF_RANGE: "RESOURCE_LIMIT_EXCEEDED",
 	EXPENSE_TOTAL_SCAN_LIMIT: "RESOURCE_LIMIT_EXCEEDED",
@@ -128,6 +130,7 @@ const DOMAIN_CODE_MAP: Record<string, CliDomainErrorCode> = {
 	INVALID_DATE: "INVALID_INPUT",
 	INVALID_DATE_RANGE: "INVALID_INPUT",
 	INVALID_EXPENSE_AMOUNT: "INVALID_INPUT",
+	INVALID_EXPENSE_SEARCH: "INVALID_INPUT",
 	INVALID_FILTERS: "INVALID_INPUT",
 	INVALID_IDEMPOTENCY_KEY: "INVALID_INPUT",
 	INVALID_IDEMPOTENCY_REQUEST: "INVALID_INPUT",
@@ -152,12 +155,17 @@ const DOMAIN_CODE_MAP: Record<string, CliDomainErrorCode> = {
 };
 
 const DOMAIN_MESSAGE_OVERRIDES: Record<string, string> = {
+	EXPENSE_SEARCH_CURSOR_MISMATCH:
+		"Repeat the same expense search, filters, and page size or start without a cursor",
+	EXPENSE_SEARCH_SCAN_LIMIT:
+		"Could not scan this expense search window; narrow the date range",
 	EXPENSE_TOTAL_CURRENCY_MISMATCH:
 		"Matching expenses do not have a single currency; narrow the filters",
 	EXPENSE_TOTAL_OUT_OF_RANGE:
 		"The expense total exceeds the supported numeric range",
 	EXPENSE_TOTAL_SCAN_LIMIT:
 		"Cannot total all matching expenses within the scan limit; narrow the date range",
+	INVALID_EXPENSE_SEARCH: "Search text must be 1–200 characters after trimming",
 };
 
 const readErrorCode = (error: unknown): string | undefined => {

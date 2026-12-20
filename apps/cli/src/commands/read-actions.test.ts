@@ -93,6 +93,116 @@ const createFixtureQuery =
 		);
 	};
 
+describe("expense history search", () => {
+	it("continues through empty windows and preserves the JSON contract", async () => {
+		const fixture = createFixtureQuery({
+			"cli/v1/expenses:search": expensePageFixture,
+		});
+		const cursors: unknown[] = [];
+		const setup = createTestRuntime(async (name, args) => {
+			expect(name).toBe("cli/v1/expenses:search");
+			expect(args).toMatchObject({
+				from: "2026-01-01",
+				limit: 25,
+				search: "rail pass",
+			});
+			cursors.push(args.cursor);
+			if (!args.cursor) {
+				return await createFixtureQuery({
+					[name]: { hasMore: true, items: [], nextCursor: "older-window" },
+				})(name, args);
+			}
+			return await fixture(name, args);
+		});
+		expect(
+			await runCli(
+				[
+					"expenses",
+					"list",
+					"--search",
+					"  rail pass  ",
+					"--from",
+					"2026-01-01",
+					"--limit",
+					"25",
+					"--json",
+					"--non-interactive",
+				],
+				setup.runtime
+			)
+		).toBe(0);
+		expect(cursors).toEqual([undefined, "older-window"]);
+		expect(setup.getStderr()).toBe("");
+		expect(JSON.parse(setup.getStdout())).toMatchObject({
+			data: [{ id: "expense-lunch" }],
+			meta: { hasMore: true, nextCursor: "cursor-next", pageSize: 25 },
+			schemaVersion: 1,
+		});
+	});
+
+	it("returns an empty continuation after four sparse windows without echoing the term", async () => {
+		let windows = 0;
+		const setup = createTestRuntime(async (name, args) => {
+			windows += 1;
+			return await createFixtureQuery({
+				[name]: { hasMore: true, items: [], nextCursor: `window-${windows}` },
+			})(name, args);
+		});
+		expect(
+			await runCli(
+				["expenses", "list", "--search", "private marker"],
+				setup.runtime
+			)
+		).toBe(0);
+		expect(windows).toBe(4);
+		expect(setup.getStdout()).toContain(
+			"No matches in this scan. Older expenses remain."
+		);
+		expect(setup.getStdout()).toContain("--cursor window-4");
+		expect(setup.getStdout()).not.toContain("private marker");
+	});
+
+	it("reports exhaustion and rejects text search on totals", async () => {
+		const setup = createTestRuntime(
+			createFixtureQuery({
+				"cli/v1/expenses:search": {
+					hasMore: false,
+					items: [],
+					nextCursor: null,
+				},
+			})
+		);
+		expect(
+			await runCli(["expenses", "list", "--search", "rail pass"], setup.runtime)
+		).toBe(0);
+		expect(setup.getStdout()).toContain("No expenses match this search.");
+		expect(
+			await runCli(
+				["expenses", "totals", "--search", "rail pass"],
+				setup.runtime
+			)
+		).not.toBe(0);
+	});
+
+	it("does not expose the backend request in debug output", async () => {
+		const marker = "private-search-marker";
+		const setup = createTestRuntime(() =>
+			Promise.reject(
+				new Error(`ArgumentValidationError: request contained ${marker}`)
+			)
+		);
+		expect(
+			await runCli(
+				["expenses", "list", "--search", marker, "--json", "--debug"],
+				setup.runtime
+			)
+		).not.toBe(0);
+		expect(setup.getStderr()).toContain("Debug:");
+		expect(setup.getStderr()).not.toContain(marker);
+		expect(setup.getStdout()).not.toContain(marker);
+	});
+});
+
 describe("Phase 4 read commands", () => {
 	it("renders a narrow expense list with visible pagination", async () => {
 		const testRuntime = createTestRuntime(createFixtureQuery(), 40);

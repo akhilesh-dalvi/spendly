@@ -35,10 +35,11 @@ Amounts use decimal notation such as `24.50`. Expense and transfer amounts are
 positive; account balances can be zero or negative. Currency comes from Spendly
 data; the CLI has no currency-conversion operation.
 
-Expense lists and account transaction history are paginated. Pass a returned
-opaque `nextCursor` unchanged as `--cursor` to continue; never decode or invent
-one. A non-null cursor means more results exist; `summary` provides cycle totals
-without adding up expense pages.
+Expense lists and account transaction history are paginated. While `meta.hasMore`
+is `true`, pass `meta.nextCursor` unchanged as `--cursor` and keep the other
+inputs the same, even when `data` is empty. A cursor means there is more history
+to scan, not that another match is guaranteed. Use `summary` for cycle totals
+rather than adding up expense pages.
 
 ## Preview and save
 

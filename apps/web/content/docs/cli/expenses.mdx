@@ -106,12 +106,24 @@ Or list expenses directly:
 ```bash
 spendly expenses list --limit 25
 spendly expenses list --from 2026-09-01 --to 2026-09-30
+spendly expenses list --search "rail pass" --from 2026-09-01
 spendly expenses get EXPENSE_ID
 ```
 
 Dates use `YYYY-MM-DD`; both ends of the range are included. Replace the sample
 dates with your own. Each list result includes an expense ID. Use
 `spendly expenses list --help` for all filters.
+
+`--search` matches a case-insensitive substring in the date, description,
+category name, or account name. It combines with all structured filters and
+keeps the existing newest-first order. It does not search amounts, tags, IDs,
+cycle names, or placeholder labels such as “Unassigned.”
+
+Search scans history in bounded windows. Even if a page is empty, repeat the
+same search, filters, and page size with the supplied `--cursor` if more history
+remains. In JSON, use `meta.nextCursor` while `meta.hasMore` is `true`; an empty
+`data` array alone does not mean the search is exhausted. Search text is a shell
+argument and may be saved in shell history or visible in process listings.
 
 </details>
 
@@ -124,9 +136,10 @@ spendly expenses totals --account-id ACCOUNT_ID --from 2026-09-01 --to 2026-09-3
 ```
 
 The result includes one amount, one currency, and the number of matching
-expenses. It uses the same filters as `expenses list`, including archived
-accounts and repeatable tags (all must match), but does not take `--limit` or
-`--cursor`. Run `spendly expenses totals --help` for the filter flags.
+expenses. It uses the same structured filters as `expenses list`, including
+archived accounts and repeatable tags (all must match). It does not accept
+`--search`, `--limit`, or `--cursor` and does not subtotal search results. Run
+`spendly expenses totals --help` for the filter flags.
 
 A successful result covers every match. If more than 500 candidate expenses
 fall in the date window, or the backend read-size limit is reached, narrow the

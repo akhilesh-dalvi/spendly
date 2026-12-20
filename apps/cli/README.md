@@ -30,6 +30,17 @@ or `TERM=dumb`.
 
 Shell completion: `spendly completion zsh` (also supports `bash` and `fish`).
 
+## Find an expense
+
+```bash
+spendly expenses list --search "rail pass" --from 2026-01-01
+```
+
+Search matches date, description, category, or account text. If older expenses
+remain, repeat the same search and filters with the supplied cursor. The guided
+expense picker still searches only its loaded page. `expenses totals` supports
+structured filters, not text search.
+
 ## Scripts and agents
 
 ```bash

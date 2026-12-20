@@ -88,8 +88,16 @@ export const registerReadCommands = (
 			.command("list")
 			.description("List expenses using cursor pagination")
 	)
+		.option(
+			"--search <text>",
+			"find by date, description, category or account text"
+		)
 		.option("--limit <number>", "page size from 1 to 100")
 		.option("--cursor <cursor>", "opaque cursor from a previous response")
+		.addHelpText(
+			"after",
+			"\nAn empty search page can still have older matches. If a cursor is returned,\nrepeat the same search, filters, and page size with --cursor."
+		)
 		.action(async (options, command: Command) => {
 			const { runExpenseList } = await import("./read-actions.js");
 			await runExpenseList(options, command, runtime);
@@ -97,7 +105,9 @@ export const registerReadCommands = (
 	addExpenseFilters(
 		expenses
 			.command("totals")
-			.description("Total all expenses matching the filters")
+			.description(
+				"Total all expenses matching the structured filters (no text search)"
+			)
 	).action(async (options, command: Command) => {
 		const { runExpenseTotals } = await import("./read-actions.js");
 		await runExpenseTotals(options, command, runtime);

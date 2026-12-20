@@ -91,6 +91,26 @@ describe("CLI foundation", () => {
 		}
 	);
 
+	it.each([false, true])(
+		"explains how to continue an empty expense search page (JSON: %s)",
+		async (json) => {
+			const testRuntime = createTestRuntime();
+			const args = [...(json ? ["--json"] : []), "expenses", "list", "--help"];
+
+			expect(await runCli(args, testRuntime.runtime)).toBe(
+				CLI_EXIT_CODE.success
+			);
+			const stdout = testRuntime.getStdout();
+			const help = json ? JSON.parse(stdout).data.help : stdout;
+			expect(help).toContain(
+				"An empty search page can still have older matches."
+			);
+			expect(help).toContain(
+				"repeat the same search, filters, and page size with --cursor."
+			);
+		}
+	);
+
 	it("renders the package version without authentication", async () => {
 		const testRuntime = createTestRuntime();
 		testRuntime.runtime.getConfig = () => {

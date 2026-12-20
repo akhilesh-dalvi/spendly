@@ -1622,6 +1622,250 @@ describe("cli/v1 facade", () => {
 		expect(seenIds.size).toBe(3);
 	});
 
+	it("searches older owned rows through empty windows without duplicating tied entries", async () => {
+		const test = createBackendTest();
+		const owner = await createAuthenticatedUser(test, "search-owner");
+		const other = await createAuthenticatedUser(test, "search-other");
+		const tag = await owner.client.mutation(api.tags.create, {
+			name: "Travel",
+		});
+		const expectedIds = await test.run(async ({ db }) => {
+			const row = {
+				amount: 48,
+				createdAt: 1,
+				date: "2026-02-11",
+				spentOn: "Rail pass",
+				userId: owner.userId,
+			};
+			await forEachSequential(
+				Array.from({ length: 84 }, (_, index) => index),
+				async () => {
+					await db.insert("expenses", {
+						...row,
+						date: "2026-09-01",
+						spentOn: "Fictional groceries",
+						tagIds: [tag],
+					});
+				}
+			);
+			await db.insert("expenses", {
+				...row,
+				tagIds: [tag],
+				userId: other.userId,
+			});
+			await db.insert("expenses", row);
+			return [
+				await db.insert("expenses", { ...row, tagIds: [tag] }),
+				await db.insert("expenses", { ...row, tagIds: [tag] }),
+			];
+		});
+
+		const args = {
+			from: "2026-02-11",
+			limit: 21,
+			search: "  rAiL PaSs ",
+			tagIds: [tag],
+		};
+		const first = await owner.client.query(api.cli.v1.expenses.search, args);
+		expect(first).toMatchObject({ hasMore: true, items: [] });
+		const cursor = first.nextCursor;
+		if (!cursor) {
+			throw new Error("Expected a search cursor");
+		}
+		expect(cursor.toLowerCase()).not.toContain("rail pass");
+		await expectCliError(
+			owner.client.query(api.cli.v1.expenses.search, {
+				...args,
+				cursor,
+				search: "other",
+			}),
+			"INVALID_INPUT"
+		);
+		await expectCliError(
+			owner.client.query(api.cli.v1.expenses.search, {
+				...args,
+				cursor,
+				limit: 20,
+			}),
+			"INVALID_INPUT"
+		);
+		await expectCliError(
+			owner.client.query(api.cli.v1.expenses.list, { cursor }),
+			"INVALID_INPUT"
+		);
+		const unfiltered = await owner.client.query(api.cli.v1.expenses.search, {
+			limit: 1,
+			search: "rail pass",
+		});
+		if (!unfiltered.nextCursor) {
+			throw new Error("Expected a search cursor");
+		}
+		await expectCliError(
+			other.client.query(api.cli.v1.expenses.search, {
+				cursor: unfiltered.nextCursor,
+				limit: 1,
+				search: "rail pass",
+			}),
+			"INVALID_INPUT"
+		);
+
+		const seenIds: string[] = [];
+		let page = first;
+		for (let window = 1; page.nextCursor && window <= 6; window += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: Each request needs the previous page cursor.
+			page = await owner.client.query(api.cli.v1.expenses.search, {
+				...args,
+				cursor: page.nextCursor,
+				search: "rail pass",
+			});
+			if (window < 4) {
+				expect(page.items).toEqual([]);
+			}
+			seenIds.push(...page.items.map((expense) => expense.id));
+		}
+		expect(page.hasMore).toBe(false);
+		expect(seenIds).toHaveLength(expectedIds.length);
+		expect(new Set(seenIds)).toEqual(new Set(expectedIds));
+
+		const tied = await owner.client.query(api.cli.v1.expenses.search, {
+			...args,
+			limit: 1,
+			to: "2026-02-11",
+		});
+		if (!tied.nextCursor) {
+			throw new Error("Expected a continuation for tied dates");
+		}
+		const second = await owner.client.query(api.cli.v1.expenses.search, {
+			...args,
+			cursor: tied.nextCursor,
+			limit: 1,
+			to: "2026-02-11",
+		});
+		expect(
+			new Set([...tied.items, ...second.items].map((expense) => expense.id))
+		).toEqual(new Set(expectedIds));
+	});
+
+	it("retries an oversized search window without skipping its first or last match", async () => {
+		const test = createBackendTest();
+		const owner = await createAuthenticatedUser(test, "search-byte-limit");
+		const expected = await test.run(async ({ db }) => {
+			const row = { amount: 48, createdAt: 1, userId: owner.userId };
+			const newest = await db.insert("expenses", {
+				...row,
+				date: "2026-09-30",
+				spentOn: "Rail pass",
+			});
+			await forEachSequential([1, 2, 3, 4, 5], async (createdAt) => {
+				await db.insert("expenses", {
+					...row,
+					createdAt,
+					date: "2026-09-15",
+					spentOn: "x".repeat(450_000),
+				});
+			});
+			const oldest = await db.insert("expenses", {
+				...row,
+				date: "2026-09-01",
+				spentOn: "Rail pass",
+			});
+			return [newest, oldest];
+		});
+		const read = async (cursor?: string) =>
+			await owner.client.query(api.cli.v1.expenses.search, {
+				cursor,
+				limit: 8,
+				search: "rail pass",
+			});
+		let page = await read();
+		expect(page).toMatchObject({ hasMore: true, items: [] });
+		const seen: string[] = [];
+		await forEachSequential([1, 2, 3, 4], async () => {
+			if (page.nextCursor) {
+				page = await read(page.nextCursor);
+				seen.push(...page.items.map((expense) => expense.id));
+			}
+		});
+		expect(seen).toEqual(expected);
+		expect(page.hasMore).toBe(false);
+	});
+
+	it("matches real displayed dates, category and archived account names but not placeholders or amounts", async () => {
+		const test = createBackendTest();
+		const owner = await createAuthenticatedUser(test, "search-labels");
+		const account = await createAccount(owner.client, owner.accountType._id, {
+			key: "search-label-account",
+			name: "Travel Card",
+			startingBalance: 0,
+		});
+		const cycle = await owner.client.mutation(api.cycles.create, {
+			endDate: "2026-03-01",
+			name: "Fictional Cycle",
+			startDate: "2026-02-01",
+		});
+		if (!cycle) {
+			throw new Error("Expected a cycle");
+		}
+		const category = await owner.client.mutation(api.categories.create, {
+			cycleId: cycle._id,
+			name: "Commuting",
+		});
+		if (!category) {
+			throw new Error("Expected a category");
+		}
+		const expenseId = await test.run(async ({ db }) => {
+			await db.patch(account.id, { isArchived: true });
+			const row = {
+				amount: 48,
+				createdAt: 1,
+				date: "2026-02-11",
+				userId: owner.userId,
+			};
+			await db.insert("expenses", { ...row, date: "2026-02-12" });
+			return await db.insert("expenses", {
+				...row,
+				accountId: account.id,
+				categoryId: category._id,
+				cycleId: cycle._id,
+			});
+		});
+		await forEachSequential(
+			["2026-02-11", "AVEL CARD", "ommut"],
+			async (search) => {
+				const page = await owner.client.query(api.cli.v1.expenses.search, {
+					search,
+				});
+				expect(page.items.map((expense) => expense.id)).toEqual([expenseId]);
+			}
+		);
+		await forEachSequential(
+			[
+				"48",
+				"Unassigned",
+				"Uncategorized",
+				"Fictional Cycle",
+				"card commuting",
+			],
+			async (search) => {
+				expect(
+					await owner.client.query(api.cli.v1.expenses.search, { search })
+				).toEqual({
+					hasMore: false,
+					items: [],
+					nextCursor: null,
+				});
+			}
+		);
+		expect(
+			(
+				await owner.client.query(api.cli.v1.expenses.search, {
+					search: "card",
+					unassigned: true,
+				})
+			).items
+		).toEqual([]);
+	});
+
 	it("totals only owned expenses matching inclusive dates and every tag", async () => {
 		const test = createBackendTest();
 		const owner = await createAuthenticatedUser(test, "total-owner");

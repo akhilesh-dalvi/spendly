@@ -115,8 +115,8 @@ Use the reference that fits the task:
 
 - [Command basics](references/cli-contract.md): JSON, IDs, dates, pagination,
   previews, revisions, and idempotency keys.
-- [Expenses](references/expense-workflows.md): list, total filtered spending, add,
-  edit, or delete.
+- [Expenses](references/expense-workflows.md): find an expense, total filtered
+  spending, add, edit, or delete.
 - [Cycles](references/cycle-workflows.md): create/copy category plans, inspect,
   change dates, or delete a cycle and its categories.
 - [Accounts](references/account-workflows.md): add, edit, archive,

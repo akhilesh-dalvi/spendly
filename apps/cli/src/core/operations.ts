@@ -718,6 +718,14 @@ export const operationDefinitions = {
 		mode: "query",
 		outputSchema: expenseSaveStatusSchema,
 	},
+	"expenses.search": {
+		functionName: "cli/v1/expenses:search",
+		inputSchema: expenseListInputSchema.extend({
+			search: z.string().trim().min(1).max(200),
+		}),
+		mode: "query",
+		outputSchema: expensePageSchema,
+	},
 	"expenses.totals": {
 		functionName: "cli/v1/expenses:totals",
 		inputSchema: expenseListInputSchema.omit({ cursor: true, limit: true }),

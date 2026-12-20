@@ -33,6 +33,13 @@ export const createConvexHttpSession = (
 				Record<string, unknown>,
 				Result
 			>(functionName);
+			if (functionName === "cli/v1/expenses:search") {
+				const privateClient = new ConvexHttpClient(convexUrl, {
+					auth: idToken,
+					logger: false,
+				});
+				return await privateClient.query(reference, { ...args });
+			}
 			return await client.query(reference, { ...args });
 		},
 	};

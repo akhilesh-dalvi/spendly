@@ -122,7 +122,7 @@ const examples: Readonly<Record<string, CommandExamples>> = {
 		guided: "spendly expenses get --interactive",
 	},
 	"expenses list": {
-		flags: "spendly expenses list --from 2026-09-01 --limit 25",
+		flags: 'spendly expenses list --search "rail pass" --from 2026-09-01',
 		guided: "spendly expenses list --interactive",
 	},
 	"expenses save-status": {
