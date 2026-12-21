@@ -476,7 +476,7 @@ export const registerReadCommands = (
 
 	const accountTypes = program
 		.command("account-types")
-		.description("Browse, create, or edit account types");
+		.description("Browse and manage account types");
 	accountTypes
 		.command("add")
 		.description("Create a standalone account type without creating an account")
@@ -517,6 +517,28 @@ export const registerReadCommands = (
 			const { runAccountTypeEdit } = await import("./account-type-actions.js");
 			await runAccountTypeEdit(id, options, command, runtime);
 		});
+	for (const verb of ["archive", "reactivate"] as const) {
+		accountTypes
+			.command(verb)
+			.description(
+				verb === "archive"
+					? "Retire a type from new assignments; existing accounts keep this type"
+					: "Make an archived account type available for new assignments"
+			)
+			.argument("<id>", "stable ID from account-types list --include-archived")
+			.option(
+				"--if-lifecycle-snapshot <snapshot>",
+				"snapshot from a reviewed dry run (required for scripts)"
+			)
+			.option("--idempotency-key <key>", "stable key for this intended commit")
+			.option("--dry-run", "validate and preview without saving")
+			.action(async (id: string, options, command: Command) => {
+				const { runAccountTypeLifecycle } = await import(
+					"./account-type-lifecycle.js"
+				);
+				await runAccountTypeLifecycle(verb, id, options, command, runtime);
+			});
+	}
 	accountTypes
 		.command("list")
 		.description("List account types")

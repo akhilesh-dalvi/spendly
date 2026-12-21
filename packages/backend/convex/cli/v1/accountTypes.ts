@@ -6,6 +6,7 @@ import { mutation, query } from "../../_generated/server";
 import {
 	createAccountType,
 	getAccountTypeAfterWrite,
+	nextAccountTypeUpdatedAt,
 	prepareAccountTypeCreate,
 	prepareAccountTypeUpdate,
 	validateAccountTypeOwnership,
@@ -140,7 +141,111 @@ const editInput = v.object({
 	name: v.optional(v.string()),
 });
 
-const editSnapshotPattern = /^[a-f0-9]{64}$/u;
+const snapshotPattern = /^[a-f0-9]{64}$/u;
+
+const lifecycleInput = {
+	accountTypeId: v.string(),
+	isArchived: v.boolean(),
+};
+
+const lifecycleResult = v.object({
+	changed: v.boolean(),
+	id: v.id("account_types"),
+	isArchived: v.boolean(),
+	name: v.string(),
+});
+
+const prepareLifecycle = async (
+	ctx: QueryCtx,
+	userId: Id<"users">,
+	input: { accountTypeId: string; isArchived: boolean }
+) => {
+	const id = ctx.db.normalizeId("account_types", input.accountTypeId);
+	const current = id === null ? null : await ctx.db.get(id);
+	if (current?.userId !== userId) {
+		throw new ConvexError("ACCOUNT_TYPE_NOT_FOUND");
+	}
+	const before = { isArchived: current.isArchived ?? false };
+	const after = { isArchived: input.isArchived };
+	const lifecycleSnapshot = await fingerprintRequest({
+		before: presentEditView(current),
+		input,
+		operation: "accountTypes.setLifecycle",
+		updatedAt: current.updatedAt ?? current.createdAt,
+	});
+	return {
+		current,
+		preview: {
+			after,
+			before,
+			changed: before.isArchived !== after.isArchived,
+			id: current._id,
+			lifecycleSnapshot,
+			name: current.name,
+		},
+	};
+};
+
+export const previewLifecycle = query({
+	args: lifecycleInput,
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			return (await prepareLifecycle(ctx, user._id, args)).preview;
+		}),
+	returns: lifecycleResult.omit("isArchived").extend({
+		after: v.object({ isArchived: v.boolean() }),
+		before: v.object({ isArchived: v.boolean() }),
+		lifecycleSnapshot: v.string(),
+	}),
+});
+
+export const setLifecycle = mutation({
+	args: {
+		...lifecycleInput,
+		agent: v.optional(v.boolean()),
+		expectedLifecycleSnapshot: v.string(),
+		idempotencyKey: v.string(),
+	},
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const { agent, expectedLifecycleSnapshot, idempotencyKey, ...input } =
+				args;
+			if (!snapshotPattern.test(expectedLifecycleSnapshot)) {
+				throw new ConvexError("INVALID_INPUT");
+			}
+			return await executeIdempotentMutation(ctx, {
+				execute: async () => {
+					const { current, preview } = await prepareLifecycle(
+						ctx,
+						user._id,
+						input
+					);
+					if (preview.lifecycleSnapshot !== expectedLifecycleSnapshot) {
+						throw new ConvexError("ACCOUNT_TYPE_LIFECYCLE_CONFLICT");
+					}
+					if (preview.changed) {
+						await ctx.db.patch(current._id, {
+							isArchived: input.isArchived,
+							updatedAt: nextAccountTypeUpdatedAt(current),
+						});
+					}
+					return {
+						changed: preview.changed,
+						id: current._id,
+						isArchived: input.isArchived,
+						name: current.name,
+					};
+				},
+				key: idempotencyKey,
+				operation: "accountTypes.setLifecycle",
+				request: { ...input, agent, expectedLifecycleSnapshot },
+				userId: user._id,
+			});
+		}),
+	returns: lifecycleResult,
+});
 
 const prepareEdit = async (
 	ctx: QueryCtx,
@@ -231,7 +336,7 @@ export const edit = mutation({
 		await withCliErrors(async () => {
 			const user = await getCurrentUser(ctx);
 			const { agent, expectedEditSnapshot, idempotencyKey, ...input } = args;
-			if (!editSnapshotPattern.test(expectedEditSnapshot)) {
+			if (!snapshotPattern.test(expectedEditSnapshot)) {
 				throw new ConvexError("INVALID_INPUT");
 			}
 			return await executeIdempotentMutation(ctx, {
@@ -246,7 +351,7 @@ export const edit = mutation({
 					}
 					await ctx.db.patch(accountTypeId, {
 						...patch,
-						updatedAt: Date.now(),
+						updatedAt: nextAccountTypeUpdatedAt(current),
 					});
 					return presentAccountType(
 						await getAccountTypeAfterWrite(ctx, accountTypeId)

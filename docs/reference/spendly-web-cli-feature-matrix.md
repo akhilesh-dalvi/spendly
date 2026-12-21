@@ -9,7 +9,7 @@ Based on [Spendly web features and actions](spendly-web-action-inventory.md), wi
 
 **Scope:** This matrix includes features supported by Web, CLI, or both. Features unsupported on both are omitted. Counts are based on the support markers in the table, not a weighted parity score.
 
-**Overall:** 80 supported on both · 53 Web-only · 20 CLI-only · 153 total. Web supports 133/153; CLI supports 100/153.
+**Overall:** 81 supported on both · 52 Web-only · 20 CLI-only · 153 total. Web supports 133/153; CLI supports 101/153.
 
 **Implementation priorities:** **P1** = first (core entry/editing, assignment correctness, and essential CLI creation); **P2** = next (reporting, lifecycle management, workflow improvements, and broader feature coverage); **P3** = last (polish, advanced/destructive operations, integrations, and monetization). Within each priority, implement Web gaps before CLI gaps: **P1 Web → P1 CLI → P2 Web → P2 CLI → P3 Web → P3 CLI**. Existing features use **—**; **N/A** means an intentionally surface-specific control, not a proposed implementation gap. Availability counts reflect the source-level ✅/❌ markers, including N/A rows, not deployment state.
 
@@ -22,9 +22,9 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Priority | Web | CLI | Total |
 | --- | ---: | ---: | ---: |
 | P1 | 0 | 0 | 0 |
-| P2 | 0 | 4 | 4 |
+| P2 | 0 | 3 | 3 |
 | P3 | 0 | 0 | 0 |
-| **Total** | **0** | **4** | **4** |
+| **Total** | **0** | **3** | **3** |
 
 ## Dashboard and comparison
 
@@ -148,7 +148,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 
 ## Account types
 
-| Feature | Web (9/9) | CLI (4/9) | Web priority | CLI priority |
+| Feature | Web (9/9) | CLI (5/9) | Web priority | CLI priority |
 | --- | :---: | :---: | :---: | :---: |
 | List active and archived account types | ✅ | ✅ | — | — |
 | Read account-type name, icon, color, and asset/liability nature | ✅ | ✅ | — | — |
@@ -156,7 +156,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Create an account type | ✅ | ✅ (standalone; no custom styling) | — | — |
 | Edit account-type name, icon, color, or eligible asset/liability nature | ✅ | ✅ (standalone, by type ID) | — | — |
 | Clear custom account-type icon or color | ✅ | ❌ | — | ⏸️ Deferred |
-| Archive or reactivate an account type | ✅ | ❌ | — | P2 |
+| Archive or reactivate an account type | ✅ | ✅ (by type ID) | — | — |
 | Delete an unused account type | ✅ | ❌ | — | P2 |
 | Restore missing default account types | ✅ | ❌ | — | ⏸️ Deferred |
 

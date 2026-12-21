@@ -64,6 +64,29 @@ Archiving preserves history and clears the default if applicable. Reactivation
 allows new activity again; `set-default` selects an active account as default.
 Permanent account deletion and direct ledger editing are unavailable in the CLI.
 
+## Archive or reactivate an account type
+
+Check the installed `account-types archive --help` or
+`account-types reactivate --help` for the intended command. If it is
+unavailable, direct the user to Spendly Web → Data → Account Types.
+
+1. Find the type's ID with `account-types list --include-archived`.
+2. Run the intended command with the type ID and `--dry-run`:
+
+   ```bash
+   spendly --agent --json --non-interactive account-types archive "$ACCOUNT_TYPE_ID" --dry-run
+   ```
+
+   Use `reactivate` instead to make an archived type assignable again. Explain
+   that this changes assignment eligibility, not the existing accounts,
+   default account, balances, or ledger.
+3. After approval, rerun the same verb and ID without `--dry-run`. Pass
+   `data.lifecycleSnapshot` to `--if-lifecycle-snapshot` and use
+   `--idempotency-key "$KEY"`. On conflict, get a fresh preview and approval.
+   If the outcome is unknown, check `account-types list --include-archived`;
+   replay within 30 days only with the same verb, ID, snapshot, key, and
+   `--agent`. The replay returns the original result, not today's state.
+
 ## Set a balance
 
 ```bash

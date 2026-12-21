@@ -19,6 +19,143 @@ const setup = async () => {
 
 const proposal = { balanceNature: "liability", name: "Mortgage" } as const;
 
+describe("CLI account type lifecycle", () => {
+	it("retires an in-use type and reactivates it without modifying accounts or their ledger", async () => {
+		const { owner, test } = await setup();
+		const type = await owner.mutation(api.accountTypes.create, {
+			balanceNature: "asset",
+			name: "Travel wallet",
+		});
+		const accountInput = {
+			accountTypeId: type._id,
+			name: "Japan trip",
+			startingBalance: 120,
+		};
+		const account = await owner.mutation(api.accounts.create, accountInput);
+		const financialState = async () =>
+			await Promise.all([
+				test.run(async (ctx) => await ctx.db.get(account._id)),
+				owner.query(api.cli.v1.accounts.listTransactions, {
+					accountId: account._id,
+				}),
+				owner.query(api.users.get, {}),
+			]);
+		const before = await financialState();
+		const { previewLifecycle, setLifecycle, list } = api.cli.v1.accountTypes;
+		const archive = { accountTypeId: type._id, isArchived: true };
+		const preview = await owner.query(previewLifecycle, archive);
+		expect(preview).toMatchObject({
+			after: { isArchived: true },
+			before: { isArchived: false },
+			changed: true,
+		});
+		expect(
+			await owner.query(api.accountTypes.get, { accountTypeId: type._id })
+		).toEqual(type);
+		const request = {
+			...archive,
+			expectedLifecycleSnapshot: preview.lifecycleSnapshot,
+			idempotencyKey: "archive-travel",
+		};
+		const receipt = await owner.mutation(setLifecycle, request);
+		expect(receipt).toMatchObject({ changed: true, isArchived: true });
+		const archived = await owner.query(api.accountTypes.get, {
+			accountTypeId: type._id,
+		});
+		expect(await owner.query(list, {})).not.toContainEqual(
+			expect.objectContaining({ id: type._id })
+		);
+		expect(await owner.query(list, { includeArchived: true })).toContainEqual(
+			expect.objectContaining({ id: type._id, isArchived: true })
+		);
+		await expect(
+			owner.mutation(api.accounts.create, {
+				...accountInput,
+				name: "Next trip",
+			})
+		).rejects.toThrow("ACCOUNT_TYPE_ARCHIVED");
+		const noop = await owner.query(previewLifecycle, archive);
+		expect(
+			await owner.mutation(setLifecycle, {
+				...archive,
+				expectedLifecycleSnapshot: noop.lifecycleSnapshot,
+				idempotencyKey: "archive-noop",
+			})
+		).toMatchObject({ changed: false, isArchived: true });
+		expect(
+			await owner.query(api.accountTypes.get, { accountTypeId: type._id })
+		).toEqual(archived);
+		const reactivate = { ...archive, isArchived: false };
+		const reversed = await owner.query(previewLifecycle, reactivate);
+		expect(
+			await owner.mutation(setLifecycle, {
+				...reactivate,
+				expectedLifecycleSnapshot: reversed.lifecycleSnapshot,
+				idempotencyKey: "reactivate-travel",
+			})
+		).toMatchObject({ changed: true, isArchived: false });
+		expect(await owner.mutation(setLifecycle, request)).toEqual(receipt);
+		await expect(
+			owner.mutation(setLifecycle, { ...request, isArchived: false })
+		).rejects.toMatchObject({ data: { code: "IDEMPOTENCY_CONFLICT" } });
+		expect(await financialState()).toEqual(before);
+		expect(await owner.query(list, {})).toContainEqual(
+			expect.objectContaining({ id: type._id, isArchived: false })
+		);
+		expect(
+			await owner.mutation(api.accounts.create, {
+				...accountInput,
+				name: "Next trip",
+			})
+		).toMatchObject({ accountTypeId: type._id });
+	});
+
+	it("rejects foreign targets, wrong direction and stale snapshots after a Web round trip", async () => {
+		const { owner, test } = await setup();
+		const type = await owner.mutation(api.accountTypes.create, proposal);
+		const foreign = test.withIdentity({ subject: "foreign-lifecycle-owner" });
+		await foreign.mutation(api.users.create, { email: "foreign@example.com" });
+		const { previewLifecycle, setLifecycle } = api.cli.v1.accountTypes;
+		const input = { accountTypeId: type._id, isArchived: true };
+		const preview = await owner.query(previewLifecycle, input);
+		const request = {
+			...input,
+			expectedLifecycleSnapshot: preview.lifecycleSnapshot,
+			idempotencyKey: "archive-request",
+		};
+		const notFound = { data: { code: "RESOURCE_NOT_FOUND" } };
+		await expect(foreign.query(previewLifecycle, input)).rejects.toMatchObject(
+			notFound
+		);
+		await expect(foreign.mutation(setLifecycle, request)).rejects.toMatchObject(
+			notFound
+		);
+		await expect(
+			owner.query(previewLifecycle, { ...input, accountTypeId: "bad-id" })
+		).rejects.toMatchObject(notFound);
+		const conflict = {
+			data: { code: "ACCOUNT_TYPE_LIFECYCLE_CONFLICT", retryable: false },
+		};
+		await expect(
+			owner.mutation(setLifecycle, { ...request, isArchived: false })
+		).rejects.toMatchObject(conflict);
+		vi.useFakeTimers();
+		try {
+			vi.setSystemTime(type.createdAt);
+			await owner.mutation(api.accountTypes.archive, input);
+			await owner.mutation(api.accountTypes.archive, {
+				...input,
+				isArchived: false,
+			});
+			await expect(owner.mutation(setLifecycle, request)).rejects.toMatchObject(
+				conflict
+			);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+});
+
 describe("standalone CLI account type creation", () => {
 	it("previews without writes and creates only a type usable by accounts add", async () => {
 		const { owner, test } = await setup();

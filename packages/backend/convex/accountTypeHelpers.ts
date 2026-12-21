@@ -306,6 +306,10 @@ export const seedDefaultAccountTypes = async (
 	};
 };
 
+// Keep reviewed snapshots stale even when writes share a millisecond.
+export const nextAccountTypeUpdatedAt = (type: Doc<"account_types">): number =>
+	Math.max(Date.now(), (type.updatedAt ?? type.createdAt) + 1);
+
 export async function validateAccountTypeOwnership(
 	ctx: QueryCtx | MutationCtx,
 	accountTypeId: Id<"account_types">,

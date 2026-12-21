@@ -155,7 +155,8 @@ Use the reference that fits the task:
 - [Cycles](references/cycle-workflows.md): create/copy category plans, inspect,
   change dates, or delete a cycle and its categories.
 - [Accounts](references/account-workflows.md): reconcile, inspect account and
-  ledger origins, add, edit, archive, and transfer.
+  ledger origins, add, edit, archive, and transfer; archive or reactivate
+  account types.
 - [Troubleshooting](references/troubleshooting.md): login, conflicts,
   confirmation tokens, expense save references, and uncertain writes.
 

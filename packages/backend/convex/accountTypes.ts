@@ -7,6 +7,7 @@ import {
 	createAccountType,
 	getAccountTypeAfterWrite,
 	MAX_ACCOUNT_TYPES_PER_USER,
+	nextAccountTypeUpdatedAt,
 	prepareAccountTypeUpdate,
 	seedDefaultAccountTypes,
 	validateAccountTypeOwnership,
@@ -121,7 +122,7 @@ export const update = mutation({
 		const updates = await prepareAccountTypeUpdate(ctx, accountType, args);
 		await ctx.db.patch(args.accountTypeId, {
 			...updates,
-			updatedAt: Date.now(),
+			updatedAt: nextAccountTypeUpdatedAt(accountType),
 		});
 		return await getAccountTypeAfterWrite(ctx, args.accountTypeId);
 	},
@@ -135,10 +136,14 @@ export const archive = mutation({
 	},
 	handler: async (ctx, args) => {
 		const user = await getCurrentUser(ctx);
-		await validateAccountTypeOwnership(ctx, args.accountTypeId, user._id);
+		const type = await validateAccountTypeOwnership(
+			ctx,
+			args.accountTypeId,
+			user._id
+		);
 		await ctx.db.patch(args.accountTypeId, {
 			isArchived: args.isArchived,
-			updatedAt: Date.now(),
+			updatedAt: nextAccountTypeUpdatedAt(type),
 		});
 		return await getAccountTypeAfterWrite(ctx, args.accountTypeId);
 	},

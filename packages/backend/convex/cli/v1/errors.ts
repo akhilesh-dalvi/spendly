@@ -7,6 +7,7 @@ export type CliDomainErrorCode =
 	| "ACCOUNT_TYPE_BALANCE_NATURE_CONFLICT"
 	| "ACCOUNT_TYPE_BALANCE_NATURE_IN_USE"
 	| "ACCOUNT_TYPE_EDIT_CONFLICT"
+	| "ACCOUNT_TYPE_LIFECYCLE_CONFLICT"
 	| "ACCOUNT_TYPE_LIMIT_REACHED"
 	| "ACCOUNT_TYPE_NAME_CONFLICT"
 	| "AUTHENTICATION_REQUIRED"
@@ -47,6 +48,8 @@ const ERROR_MESSAGES: Record<CliDomainErrorCode, string> = {
 		"Balance nature cannot change while any account, including an archived account, uses this type",
 	ACCOUNT_TYPE_EDIT_CONFLICT:
 		"The account type edit no longer matches the reviewed preview; review a fresh preview",
+	ACCOUNT_TYPE_LIFECYCLE_CONFLICT:
+		"The account type lifecycle change no longer matches the reviewed preview; review a fresh preview",
 	ACCOUNT_TYPE_LIMIT_REACHED:
 		"The account type limit has been reached; it includes archived types",
 	ACCOUNT_TYPE_NAME_CONFLICT:
@@ -102,6 +105,7 @@ const DOMAIN_CODE_MAP: Record<string, CliDomainErrorCode> = {
 	ACCOUNT_TYPE_BALANCE_NATURE_CONFLICT: "ACCOUNT_TYPE_BALANCE_NATURE_CONFLICT",
 	ACCOUNT_TYPE_BALANCE_NATURE_IN_USE: "ACCOUNT_TYPE_BALANCE_NATURE_IN_USE",
 	ACCOUNT_TYPE_EDIT_CONFLICT: "ACCOUNT_TYPE_EDIT_CONFLICT",
+	ACCOUNT_TYPE_LIFECYCLE_CONFLICT: "ACCOUNT_TYPE_LIFECYCLE_CONFLICT",
 	ACCOUNT_TYPE_LIMIT_REACHED: "ACCOUNT_TYPE_LIMIT_REACHED",
 	ACCOUNT_TYPE_NAME_REQUIRED: "INVALID_INPUT",
 	ACCOUNT_TYPE_NAME_TAKEN: "ACCOUNT_TYPE_NAME_CONFLICT",

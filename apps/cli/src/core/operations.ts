@@ -556,6 +556,40 @@ export const operationDefinitions = {
 			editSnapshot: editSnapshotSchema,
 		}),
 	},
+	"accountTypes.previewLifecycle": {
+		functionName: "cli/v1/accountTypes:previewLifecycle",
+		inputSchema: z
+			.object({ accountTypeId: idSchema, isArchived: z.boolean() })
+			.strict(),
+		mode: "query",
+		outputSchema: z.object({
+			after: z.object({ isArchived: z.boolean() }),
+			before: z.object({ isArchived: z.boolean() }),
+			changed: z.boolean(),
+			id: idSchema,
+			lifecycleSnapshot: editSnapshotSchema,
+			name: z.string(),
+		}),
+	},
+	"accountTypes.setLifecycle": {
+		commit: true,
+		functionName: "cli/v1/accountTypes:setLifecycle",
+		inputSchema: z
+			.object({
+				accountTypeId: idSchema,
+				expectedLifecycleSnapshot: editSnapshotSchema,
+				isArchived: z.boolean(),
+				...commitFields,
+			})
+			.strict(),
+		mode: "mutation",
+		outputSchema: z.object({
+			changed: z.boolean(),
+			id: idSchema,
+			isArchived: z.boolean(),
+			name: z.string(),
+		}),
+	},
 	"categories.create": {
 		commit: true,
 		functionName: "cli/v1/resources:createCategory",
@@ -1105,6 +1139,9 @@ const uncertainMutationAdvice = (name: OperationName, key?: string): string => {
 	}
 	if (name === "accountTypes.edit") {
 		return "check the account type before replaying the exact edit with the original snapshot and idempotency key";
+	}
+	if (name === "accountTypes.setLifecycle") {
+		return "check the account type before replaying the exact transition with the original snapshot and idempotency key";
 	}
 	if (name === "categories.edit") {
 		return "check the category before replaying the exact edit with the original snapshot and idempotency key";

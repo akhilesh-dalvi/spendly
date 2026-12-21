@@ -96,6 +96,28 @@ rerun with the same fields, `--non-interactive --json --if-edit-snapshot` and
 save outcome is unknown, check current state first. Replay within 30 days only
 with the original inputs, snapshot, idempotency key, and `--agent` if used.
 
+## Archive or reactivate an account type
+
+Find the type ID with `spendly account-types list --include-archived`.
+
+```bash
+spendly account-types archive TYPE_ID --dry-run
+spendly account-types archive TYPE_ID
+spendly account-types reactivate TYPE_ID
+```
+
+Archiving stops new assignments to the type, even if accounts already use it.
+Those accounts retain their type and history. Reactivating makes the same type
+available for assignment again. Neither command changes account archival, the
+default account, balances, or ledger entries.
+
+For scripts, use a JSON dry run for the intended direction, then rerun that
+command with `--json --non-interactive`, `--if-lifecycle-snapshot` using
+`data.lifecycleSnapshot`, and `--idempotency-key`. If the snapshot conflicts,
+review a fresh dry run. If the outcome is unknown, check the list first. Within
+30 days, replay only with the original command, type ID, snapshot, key, and
+`--agent` if used. A replay returns the original result, not the current state.
+
 ## Try adding an account
 
 `--interactive` opens a guided form. `--dry-run` checks your choices and shows a
