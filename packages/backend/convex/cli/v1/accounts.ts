@@ -33,7 +33,6 @@ import { presentAccount, presentTransaction } from "./presenters";
 import {
 	accountCreateProposalValidator,
 	accountCreateResultValidator,
-	accountCurrencyModeValidator,
 	accountSummaryValidator,
 	accountTransactionValidator,
 	balanceAdjustmentPreviewValidator,
@@ -201,11 +200,6 @@ export const listTransactions = query({
 	}),
 });
 
-const accountCurrencyMode = (
-	currency: string | undefined
-): typeof accountCurrencyModeValidator.type =>
-	currency === undefined ? "inherited" : "fixed";
-
 export const previewCreate = mutation({
 	args: {
 		accountTypeId: v.id("account_types"),
@@ -226,8 +220,7 @@ export const previewCreate = mutation({
 					id: type._id,
 					name: type.name,
 				},
-				currency: prepared.currency ?? "USD",
-				currencyMode: accountCurrencyMode(prepared.currency),
+				currency: getEffectivePreferredCurrency(user.currency),
 				currentBalance: prepared.startingBalance,
 				date: prepared.date,
 				name: prepared.name,
@@ -245,7 +238,6 @@ export const create = mutation({
 		agent: v.optional(v.boolean()),
 		date: v.string(),
 		expectedBalanceNature: v.optional(accountTypeBalanceNatureValidator),
-		expectedCurrencyMode: v.optional(accountCurrencyModeValidator),
 		expectedPreferredCurrency: v.optional(v.string()),
 		idempotencyKey: v.string(),
 		name: v.string(),
@@ -257,7 +249,6 @@ export const create = mutation({
 			const {
 				agent,
 				expectedBalanceNature,
-				expectedCurrencyMode,
 				expectedPreferredCurrency,
 				idempotencyKey,
 				...input
@@ -270,12 +261,6 @@ export const create = mutation({
 						expectedPreferredCurrency
 					);
 					const prepared = await prepareAccountCreate(ctx, { ...input, user });
-					if (
-						expectedCurrencyMode !== undefined &&
-						expectedCurrencyMode !== accountCurrencyMode(prepared.currency)
-					) {
-						throw new ConvexError("PREFERRED_CURRENCY_CONFLICT");
-					}
 					if (
 						expectedBalanceNature !== undefined &&
 						expectedBalanceNature !== prepared.accountType.balanceNature
@@ -301,7 +286,6 @@ export const create = mutation({
 				request: {
 					...input,
 					expectedBalanceNature,
-					expectedCurrencyMode,
 					expectedPreferredCurrency,
 					source,
 				},

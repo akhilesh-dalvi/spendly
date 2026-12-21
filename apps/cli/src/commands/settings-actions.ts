@@ -18,7 +18,7 @@ interface SetCurrencyOptions {
 
 const editSnapshotPattern = /^[a-f0-9]{64}$/u;
 const currencyChangeWarning =
-	"Amounts will not be converted. Historical expense and plan labels and inheriting account and ledger displays may change. This can change which accounts allow transfers.";
+	"Amounts will not be converted. Existing expenses, plans, account balances, and ledger entries will display in the new preferred currency.";
 
 const renderPreview = (
 	preview: OperationOutput<"settings.previewCurrency">

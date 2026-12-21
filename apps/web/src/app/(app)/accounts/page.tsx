@@ -25,18 +25,6 @@ import { formatAccountMoney, type ResolvedAccount } from "@/lib/accounts";
 
 type Account = ResolvedAccount;
 
-const getTotalsByCurrency = (
-	accounts: Account[],
-	defaultCurrency: string
-): Map<string, number> => {
-	const totals = new Map<string, number>();
-	for (const account of accounts) {
-		const currency = account.currency ?? defaultCurrency;
-		totals.set(currency, (totals.get(currency) ?? 0) + account.currentBalance);
-	}
-	return totals;
-};
-
 function AccountsLoading() {
 	return (
 		<div className="flex flex-col gap-8 py-3">
@@ -68,8 +56,6 @@ function AccountCard({
 	defaultCurrency: string;
 	isDefault: boolean;
 }) {
-	const currency = account.currency ?? defaultCurrency;
-
 	return (
 		<Card className="overflow-hidden transition-colors hover:border-foreground/20">
 			<CardHeader>
@@ -115,12 +101,13 @@ function AccountCard({
 					Current balance
 				</p>
 				<p className="font-semibold text-2xl tabular-nums tracking-tight">
-					{formatAccountMoney(account.currentBalance, currency)}
+					{formatAccountMoney(account.currentBalance, defaultCurrency)}
 				</p>
 			</CardContent>
 			<CardFooter className="justify-between gap-3 border-t text-muted-foreground text-xs">
 				<span>
-					Opened at {formatAccountMoney(account.startingBalance, currency)}
+					Opened at{" "}
+					{formatAccountMoney(account.startingBalance, defaultCurrency)}
 				</span>
 				<div className="flex shrink-0 items-center gap-1">
 					<AccountActionDialogs
@@ -152,7 +139,10 @@ export default function AccountsPage() {
 	const activeAccounts = accounts.filter((account) => !account.isArchived);
 	const archivedAccounts = accounts.filter((account) => account.isArchived);
 	const defaultCurrency = user.currency ?? "USD";
-	const totals = getTotalsByCurrency(activeAccounts, defaultCurrency);
+	const total = activeAccounts.reduce(
+		(sum, account) => sum + account.currentBalance,
+		0
+	);
 	const defaultAccountName = activeAccounts.find(
 		(account) => account._id === user.defaultAccountId
 	)?.name;
@@ -188,12 +178,13 @@ export default function AccountsPage() {
 				<CardContent className="px-0">
 					<AccountBalanceOverview
 						activeAccountCount={activeAccounts.length}
+						balance={
+							activeAccounts.length
+								? { currency: defaultCurrency, total }
+								: undefined
+						}
 						defaultAccountName={defaultAccountName}
 						defaultAccountTypeName={defaultAccountTypeName}
-						totals={Array.from(totals, ([currency, total]) => ({
-							currency,
-							total,
-						}))}
 					/>
 				</CardContent>
 				<CardFooter className="border-t py-4 text-muted-foreground text-xs">

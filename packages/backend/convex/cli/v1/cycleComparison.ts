@@ -2,12 +2,10 @@
 import { ConvexError, type Infer, v } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
-import { normalizeCurrencyCode } from "../../domain/accountOperations";
 import {
 	validateAccountOwnership,
 	validateCycleOwnership,
 } from "../../helpers";
-import { supportedCurrencyValidator } from "../../onboardingValidators";
 
 const MAX_EXPENSES = 5000;
 const MAX_CATEGORIES = 1000;
@@ -25,6 +23,7 @@ const row = v.object({
 	name: v.string(),
 });
 export const cycleComparisonValidator = v.object({
+	currency: v.string(),
 	cycles: v.array(
 		v.object({
 			...amounts,
@@ -98,11 +97,10 @@ const readCycleData = async (
 	return data;
 };
 
-const checkAccountCurrencies = async (
+const checkAccountOwnership = async (
 	ctx: QueryCtx,
 	userId: Id<"users">,
-	data: CycleData[],
-	assumedCurrency: string
+	data: CycleData[]
 ) => {
 	const accountIds = new Set<Id<"accounts">>();
 	for (const { expenses } of data) {
@@ -116,14 +114,9 @@ const checkAccountCurrencies = async (
 	for (let offset = 0; offset < ids.length; offset += ACCOUNT_LOOKUP_BATCH) {
 		// biome-ignore lint/performance/noAwaitInLoops: Leave at most one bounded batch of lookups in flight.
 		await Promise.all(
-			ids.slice(offset, offset + ACCOUNT_LOOKUP_BATCH).map(async (id) => {
-				const account = await validateAccountOwnership(ctx, id, userId);
-				// Inherited currency is a display preference, not historical evidence.
-				const knownCurrency = normalizeCurrencyCode(account.currency);
-				if (knownCurrency && knownCurrency !== assumedCurrency) {
-					throw new ConvexError("CYCLE_COMPARE_CURRENCY_MISMATCH");
-				}
-			})
+			ids
+				.slice(offset, offset + ACCOUNT_LOOKUP_BATCH)
+				.map((id) => validateAccountOwnership(ctx, id, userId))
 		);
 	}
 };
@@ -198,13 +191,6 @@ export const compareCycles = async (
 	) {
 		throw new ConvexError("CYCLE_COMPARE_SELECTION");
 	}
-	if (
-		!supportedCurrencyValidator.members.some(
-			(candidate) => candidate.value === currency
-		)
-	) {
-		throw new ConvexError("CYCLE_COMPARE_CURRENCY_REQUIRED");
-	}
 	const cycles = await Promise.all(
 		cycleIds.map(async (value) => {
 			const id = ctx.db.normalizeId("expense_cycles", value);
@@ -218,7 +204,7 @@ export const compareCycles = async (
 		throw new ConvexError("CYCLE_COMPARE_SELECTION");
 	}
 	const data = await readCycleData(ctx, cycles);
-	await checkAccountCurrencies(ctx, userId, data, currency);
+	await checkAccountOwnership(ctx, userId, data);
 	const summaries = data.map(summarizeCycle);
 	const names = new Set(summaries.flatMap(({ cells }) => [...cells.keys()]));
 	const rows: Infer<typeof row>[] = [...names].sort().map((name) => ({
@@ -238,6 +224,7 @@ export const compareCycles = async (
 		});
 	}
 	return {
+		currency,
 		cycles: cycles.map((cycle, index) => ({
 			endDateExclusive: cycle.endDate,
 			id: cycle._id,

@@ -41,18 +41,16 @@ const credit: ResolvedAccount = {
 	accountTypeBalanceNature: "liability",
 	accountTypeColor: null,
 	accountTypeIcon: null,
-	currency: "USD",
 	currentBalance: -20,
 	lastModifiedSource: "web",
 	name: "Credit card",
 	revision: 2,
 };
-const euro: ResolvedAccount = {
+const wallet: ResolvedAccount = {
 	...checking,
-	_id: "euro" as Id<"accounts">,
-	currency: "EUR",
+	_id: "wallet" as Id<"accounts">,
 	currentBalance: 30,
-	name: "Euro wallet",
+	name: "Wallet",
 };
 const archived: ResolvedAccount = {
 	...checking,
@@ -67,7 +65,7 @@ beforeEach(() => {
 	mocks.query.mockImplementation(
 		(reference: Parameters<typeof getFunctionName>[0]) =>
 			getFunctionName(reference) === "accounts:list"
-				? [checking, credit, euro, archived]
+				? [checking, credit, wallet, archived]
 				: { defaultAccountId: checking._id }
 	);
 });
@@ -87,11 +85,10 @@ describe("AccountsPage", () => {
 		).not.toBeInTheDocument();
 	});
 
-	it("separates currencies and excludes archived balances from totals while retaining history links", async () => {
+	it("sums active balances in the preferred currency and excludes archived balances while retaining history links", async () => {
 		const user = userEvent.setup();
 		render(<AccountsPage />);
-		expect(screen.getByRole("heading", { name: "$80.00" })).toBeVisible();
-		expect(screen.getByRole("heading", { name: "€30.00" })).toBeVisible();
+		expect(screen.getByRole("heading", { name: "$110.00" })).toBeVisible();
 		expect(screen.getByText("Across 3 accounts")).toBeVisible();
 		expect(screen.getByText("Default")).toBeVisible();
 		expect(screen.getByText("Money owed", { exact: false })).toBeVisible();

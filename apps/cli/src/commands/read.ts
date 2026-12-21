@@ -137,23 +137,14 @@ export const registerReadCommands = (
 			collectOption,
 			[]
 		)
-		.option(
-			"--assume-currency <code>",
-			"required currency code for all selected amounts"
-		)
 		.addHelpText(
 			"after",
-			"\nUse --assume-currency only if you know the saved amounts share that currency.\nSpendly does not convert amounts or verify their historical currency."
+			"\nAmounts are displayed in the preferred currency without conversion."
 		)
-		.action(
-			async (
-				options: { assumeCurrency?: string; cycleId: string[] },
-				command: Command
-			) => {
-				const { runCycleCompare } = await import("./read-actions.js");
-				await runCycleCompare(options, command, runtime);
-			}
-		);
+		.action(async (options: { cycleId: string[] }, command: Command) => {
+			const { runCycleCompare } = await import("./read-actions.js");
+			await runCycleCompare(options, command, runtime);
+		});
 	cycles
 		.command("current")
 		.description("Show the cycle containing a local date")

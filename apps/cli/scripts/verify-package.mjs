@@ -430,11 +430,7 @@ try {
 		},
 		{ argument: "<key>", options: [], path: ["expenses", "save-status"] },
 		{
-			options: [
-				"--if-preferred-currency",
-				"--if-account-currency-mode",
-				"--if-balance-nature",
-			],
+			options: ["--if-preferred-currency", "--if-balance-nature"],
 			path: ["accounts", "add"],
 		},
 		{

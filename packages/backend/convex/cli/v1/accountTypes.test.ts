@@ -536,7 +536,6 @@ describe("guarded CLI account creation", () => {
 		const request = {
 			...input,
 			expectedBalanceNature: preview.accountType.balanceNature,
-			expectedCurrencyMode: preview.currencyMode,
 			expectedPreferredCurrency: preview.preferredCurrency,
 			idempotencyKey: "create-reviewed-reserve",
 		};

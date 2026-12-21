@@ -55,8 +55,8 @@ Use stable IDs and omit filters the user did not request. Repeat `--tag-id` to
 require every selected tag. Report `data.amount` with `data.currency` and
 `data.matchedCount`. A zero count with null currency means no matches. If the
 scan limit is reached, ask whether the user wants a narrower date range; report
-no total for the original range. If the command reports different currencies,
-explain the conflict rather than combining amounts.
+no total for the original range. The total uses the user's preferred currency;
+no amounts are converted.
 
 ## Add an expense
 

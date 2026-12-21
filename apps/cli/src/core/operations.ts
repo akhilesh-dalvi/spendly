@@ -2,7 +2,6 @@ import { z } from "zod";
 import {
 	accountCreateProposalSchema,
 	accountCreateResultSchema,
-	accountCurrencyModeSchema,
 	accountUpdatePreviewArraySchema,
 	accountUpdatePreviewSchema,
 	balanceAdjustmentPreviewSchema,
@@ -370,7 +369,6 @@ export const operationDefinitions = {
 				...accountCreateInputSchema.shape,
 				...financialCommitFields,
 				expectedBalanceNature: accountTypeSchema.shape.balanceNature.optional(),
-				expectedCurrencyMode: accountCurrencyModeSchema.optional(),
 			})
 			.strict(),
 		mode: "mutation",
@@ -843,7 +841,6 @@ export const operationDefinitions = {
 		functionName: "cli/v1/cycles:compare",
 		inputSchema: z
 			.object({
-				currency: preferredCurrencySchema,
 				cycleIds: z
 					.array(idSchema)
 					.min(2)
@@ -1246,18 +1243,14 @@ const toUncertainMutationError = (
 		currencyCodePattern.test(expectedPreferredCurrency)
 			? expectedPreferredCurrency
 			: undefined;
-	const mode = accountCurrencyModeSchema.safeParse(
-		input.expectedCurrencyMode
-	).data;
 	const balanceNature = accountTypeSchema.shape.balanceNature.safeParse(
 		input.expectedBalanceNature
 	).data;
 	const replayFlags = [
 		...(safeCurrency ? [`--if-preferred-currency ${safeCurrency}`] : []),
-		...(mode ? [`--if-account-currency-mode ${mode}`] : []),
 		...(balanceNature ? [`--if-balance-nature ${balanceNature}`] : []),
 	];
-	const guarded = expectedPreferredCurrency !== undefined || mode !== undefined;
+	const guarded = expectedPreferredCurrency !== undefined;
 	const advice =
 		guarded &&
 		name !== "accounts.create" &&
@@ -1278,7 +1271,6 @@ const toUncertainMutationError = (
 				...(idempotencyKey ? { idempotencyKey } : {}),
 				...(balanceNature ? { expectedBalanceNature: balanceNature } : {}),
 				...(safeCurrency ? { expectedPreferredCurrency: safeCurrency } : {}),
-				...(mode ? { expectedCurrencyMode: mode } : {}),
 				outcome: "unknown",
 			},
 			retryable: true,

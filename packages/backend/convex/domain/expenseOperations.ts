@@ -256,7 +256,7 @@ const resolveAccount = async (
 		accountId,
 		accountSource:
 			options.accountId === undefined ? "user_default" : "explicit",
-		currency: normalizeCurrency(account.currency ?? options.user.currency),
+		currency: normalizeCurrency(options.user.currency),
 	};
 };
 

@@ -1444,7 +1444,7 @@ describe("cli/v1 facade", () => {
 		).toMatchObject({ lastModifiedSource: "cli_agent", revision: 2 });
 	});
 
-	it("rejects archived account types and cross-currency transfers", async () => {
+	it("rejects archived account types and previews transfers in the preferred currency", async () => {
 		const test = createBackendTest();
 		const owner = await createAuthenticatedUser(test, "account-validation");
 		const source = await createAccount(owner.client, owner.accountType._id, {
@@ -1486,20 +1486,16 @@ describe("cli/v1 facade", () => {
 			}),
 			"INVALID_INPUT"
 		);
-		await test.run(async (ctx) => {
-			await ctx.db.patch(destination.id, { currency: "EUR" });
-		});
-		await expectCliError(
-			owner.client.mutation(api.cli.v1.accounts.previewTransfer, {
+		expect(
+			await owner.client.mutation(api.cli.v1.accounts.previewTransfer, {
 				amount: 5,
 				date: "2026-09-03",
 				expectedFromRevision: source.revision,
 				expectedToRevision: destination.revision,
 				fromAccountId: source.id,
 				toAccountId: destination.id,
-			}),
-			"TRANSFER_CURRENCY_MISMATCH"
-		);
+			})
+		).toMatchObject({ amount: 5, currency: "USD" });
 	});
 
 	it("allows only one competing update at the same expense revision", async () => {
@@ -2123,7 +2119,7 @@ describe("cli/v1 facade", () => {
 		);
 	});
 
-	it("uses an archived account currency and refuses to combine different effective currencies", async () => {
+	it("totals archived and unassigned expenses using the preferred currency", async () => {
 		const test = createBackendTest();
 		const owner = await createAuthenticatedUser(test, "total-currency");
 		const account = await createAccount(owner.client, owner.accountType._id, {
@@ -2133,7 +2129,7 @@ describe("cli/v1 facade", () => {
 		});
 		await test.run(async ({ db }) => {
 			await db.patch(owner.userId, { currency: "USD" });
-			await db.patch(account.id, { currency: "INR", isArchived: true });
+			await db.patch(account.id, { isArchived: true });
 			const common = { createdAt: 1, date: "2026-09-01", userId: owner.userId };
 			await db.insert("expenses", {
 				...common,
@@ -2149,13 +2145,14 @@ describe("cli/v1 facade", () => {
 			})
 		).toEqual({
 			amount: 25,
-			currency: "INR",
+			currency: "USD",
 			matchedCount: 1,
 		});
-		await expectCliError(
-			owner.client.query(api.cli.v1.expenses.totals, {}),
-			"INVALID_INPUT"
-		);
+		expect(await owner.client.query(api.cli.v1.expenses.totals, {})).toEqual({
+			amount: 27,
+			currency: "USD",
+			matchedCount: 2,
+		});
 	});
 
 	it("succeeds at the candidate cap and rejects over-cap scans even with no matches", async () => {

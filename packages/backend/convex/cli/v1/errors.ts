@@ -36,7 +36,6 @@ export type CliDomainErrorCode =
 	| "TAG_NAME_CONFLICT"
 	| "TAG_RENAME_CONFLICT"
 	| "TAG_RENAME_NO_CHANGE"
-	| "TRANSFER_CURRENCY_MISMATCH"
 	| "TRANSFER_SAME_ACCOUNT";
 
 const ERROR_MESSAGES: Record<CliDomainErrorCode, string> = {
@@ -93,8 +92,6 @@ const ERROR_MESSAGES: Record<CliDomainErrorCode, string> = {
 	TAG_RENAME_CONFLICT:
 		"The tag no longer matches the reviewed preview; review a fresh preview",
 	TAG_RENAME_NO_CHANGE: "The tag already has that exact name",
-	TRANSFER_CURRENCY_MISMATCH:
-		"Transfers require accounts with the same currency",
 	TRANSFER_SAME_ACCOUNT: "Transfer accounts must be different",
 };
 
@@ -127,8 +124,6 @@ const DOMAIN_CODE_MAP: Record<string, CliDomainErrorCode> = {
 	CATEGORY_TYPE_NAME_CONFLICT: "CATEGORY_TYPE_NAME_CONFLICT",
 	CATEGORY_TYPE_USAGE_LIMIT: "RESOURCE_LIMIT_EXCEEDED",
 	CYCLE_COMPARE_CATEGORY_MISMATCH: "INVALID_INPUT",
-	CYCLE_COMPARE_CURRENCY_MISMATCH: "INVALID_INPUT",
-	CYCLE_COMPARE_CURRENCY_REQUIRED: "INVALID_INPUT",
 	CYCLE_COMPARE_LIMIT: "RESOURCE_LIMIT_EXCEEDED",
 	CYCLE_COMPARE_OUT_OF_RANGE: "RESOURCE_LIMIT_EXCEEDED",
 	CYCLE_COMPARE_SELECTION: "INVALID_INPUT",
@@ -143,7 +138,6 @@ const DOMAIN_CODE_MAP: Record<string, CliDomainErrorCode> = {
 	EXPENSE_REVISION_CONFLICT: "EXPENSE_REVISION_CONFLICT",
 	EXPENSE_SEARCH_CURSOR_MISMATCH: "INVALID_INPUT",
 	EXPENSE_SEARCH_SCAN_LIMIT: "RESOURCE_LIMIT_EXCEEDED",
-	EXPENSE_TOTAL_CURRENCY_MISMATCH: "INVALID_INPUT",
 	EXPENSE_TOTAL_OUT_OF_RANGE: "RESOURCE_LIMIT_EXCEEDED",
 	EXPENSE_TOTAL_SCAN_LIMIT: "RESOURCE_LIMIT_EXCEEDED",
 	IDEMPOTENCY_CONFLICT: "IDEMPOTENCY_CONFLICT",
@@ -172,7 +166,6 @@ const DOMAIN_CODE_MAP: Record<string, CliDomainErrorCode> = {
 	TAG_NOT_FOUND: "RESOURCE_NOT_FOUND",
 	TAG_RENAME_CONFLICT: "TAG_RENAME_CONFLICT",
 	TAG_RENAME_NO_CHANGE: "TAG_RENAME_NO_CHANGE",
-	TRANSFER_CURRENCY_MISMATCH: "TRANSFER_CURRENCY_MISMATCH",
 	TRANSFER_SAME_ACCOUNT: "TRANSFER_SAME_ACCOUNT",
 	UNAUTHENTICATED: "AUTHENTICATION_REQUIRED",
 	UNAUTHORIZED: "RESOURCE_NOT_FOUND",
@@ -192,9 +185,6 @@ const DOMAIN_MESSAGE_OVERRIDES: Record<string, string> = {
 		"Cannot compute exact category-type usage within the supported scan limits",
 	CYCLE_COMPARE_CATEGORY_MISMATCH:
 		"An expense refers to a category outside its cycle; correct the assignment before comparing",
-	CYCLE_COMPARE_CURRENCY_MISMATCH:
-		"An expense account has a recorded currency different from the assumed currency; choose compatible cycles",
-	CYCLE_COMPARE_CURRENCY_REQUIRED: "Provide a supported assumed currency",
 	CYCLE_COMPARE_LIMIT:
 		"Cannot compare all records within the scan limit (5,000 expenses and 1,000 categories across the selection); select fewer or smaller cycles",
 	CYCLE_COMPARE_OUT_OF_RANGE:
@@ -204,8 +194,6 @@ const DOMAIN_MESSAGE_OVERRIDES: Record<string, string> = {
 		"Repeat the same expense search, filters, and page size or start without a cursor",
 	EXPENSE_SEARCH_SCAN_LIMIT:
 		"Could not scan this expense search window; narrow the date range",
-	EXPENSE_TOTAL_CURRENCY_MISMATCH:
-		"Matching expenses do not have a single currency; narrow the filters",
 	EXPENSE_TOTAL_OUT_OF_RANGE:
 		"The expense total exceeds the supported numeric range",
 	EXPENSE_TOTAL_SCAN_LIMIT:

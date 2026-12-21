@@ -193,7 +193,6 @@ const createTestRuntime = (
 		},
 		"cli/v1/accounts:previewCreate": {
 			...(accountMutationsFixture.accountCreateProposal as object),
-			currencyMode: "fixed",
 			preferredCurrency: "INR",
 		},
 		"cli/v1/accounts:previewReactivateBatch": reactivateBatchPreview,
@@ -1245,7 +1244,6 @@ describe("Phase 8.8 guided interactive inputs", () => {
 		expect(testRuntime.calls.at(-1)).toMatchObject({
 			args: {
 				expectedBalanceNature: "asset",
-				expectedCurrencyMode: "fixed",
 				expectedPreferredCurrency: "INR",
 			},
 			name: "cli/v1/accounts:create",

@@ -14,7 +14,7 @@ Use the JSON `error.code` and details to find the relevant next step.
 | Idempotency conflict            | The key was used with different input. Check the original operation; a distinct write takes a new key.                             |
 | Expired or stale deletion token | Run a fresh deletion preview and get renewed approval. Category deletion uses the new token and a fresh key, not a revision.                                                                   |
 | Archived account                | Archived accounts remain readable; `accounts reactivate` makes them available for new activity.                                    |
-| Transfer currency conflict      | Transfers need accounts with matching currencies.                                                                                  |
+| Preferred currency conflict     | The preference changed since the preview. Rerun the dry run and obtain fresh approval.                                               |
 
 ## Connection lost while saving
 

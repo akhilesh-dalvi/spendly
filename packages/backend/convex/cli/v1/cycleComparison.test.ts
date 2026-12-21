@@ -32,8 +32,8 @@ const setup = async () => {
 				}),
 			])
 	);
-	const compare = (cycleIds: string[] = [first, second], currency = "USD") =>
-		owner.query(api.cli.v1.cycles.compare, { currency, cycleIds });
+	const compare = (cycleIds: string[] = [first, second]) =>
+		owner.query(api.cli.v1.cycles.compare, { cycleIds });
 	const insertCategory = (
 		cycleId: Id<"expense_cycles">,
 		name: string,
@@ -102,6 +102,7 @@ describe("CLI cycle comparison", () => {
 			planned: number | null = null
 		) => ({ categories: [{ hidden: false, id }], planned, spent });
 		expect(comparison).toEqual({
+			currency: "USD",
 			cycles: [
 				{
 					endDateExclusive: "2026-03-01",
@@ -200,18 +201,14 @@ describe("CLI cycle comparison", () => {
 				data: { code: "RESOURCE_NOT_FOUND" },
 			});
 		});
-		await expect(compare([first, second], "XYZ")).rejects.toMatchObject({
-			data: { code: "INVALID_INPUT" },
-		});
 		await expect(
 			test.query(api.cli.v1.cycles.compare, {
-				currency: "USD",
 				cycleIds: [first, second],
 			})
 		).rejects.toMatchObject({ data: { code: "AUTHENTICATION_REQUIRED" } });
 	});
 
-	it("does not treat a relabeled preference as historical currency or override a recorded mismatch", async () => {
+	it("relabels the same totals after a preference change without conversion", async () => {
 		const {
 			compare,
 			first,
@@ -222,7 +219,6 @@ describe("CLI cycle comparison", () => {
 			test,
 		} = await setup();
 		const accountId = await test.run(async (ctx) => {
-			await ctx.db.patch(userId, { currency: "INR" });
 			const accountTypeId = await ctx.db.insert("account_types", {
 				balanceNature: "asset",
 				color: "#000000",
@@ -252,18 +248,12 @@ describe("CLI cycle comparison", () => {
 			{ planned: null, spent: 5 },
 		]);
 		await test.run(
-			async (ctx) => await ctx.db.patch(accountId, { currency: " eur " })
+			async (ctx) => await ctx.db.patch(userId, { currency: "INR" })
 		);
-		await expect(compare()).rejects.toMatchObject({
-			data: {
-				code: "INVALID_INPUT",
-				message: expect.stringContaining("recorded currency"),
-			},
+		expect(await compare()).toMatchObject({
+			currency: "INR",
+			cycles: [{ spent: 2 }, { spent: 5 }],
 		});
-		expect((await compare([first, second], "EUR")).cycles).toMatchObject([
-			{ spent: 2 },
-			{ spent: 5 },
-		]);
 	});
 
 	it("rejects an expense with a category outside its cycle instead of losing it from the breakdown", async () => {

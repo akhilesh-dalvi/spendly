@@ -47,8 +47,8 @@ spendly --agent --json --non-interactive accounts add \
 Saving creates an opening ledger entry. For account creation, balance
 adjustment, and transfer, remove `--dry-run`, keep the original inputs, and add
 `--idempotency-key "$KEY"` and `--if-preferred-currency` from the approved
-preview's `data.preferredCurrency`. For creation, also pass `data.currencyMode`
-as `--if-account-currency-mode` and `data.accountType.balanceNature` as
+preview's `data.preferredCurrency`. For creation, also pass
+`data.accountType.balanceNature` as
 `--if-balance-nature`.
 
 `accounts edit "$ACCOUNT_ID"` changes the name with `--name` or type with
@@ -128,7 +128,7 @@ revision and preferred-currency guards when saving.
 ## Transfer funds
 
 Get both accounts for their IDs and current revisions. Transfers work between
-two different active accounts with the same currency:
+two different active accounts in the user's preferred currency:
 
 ```bash
 spendly --agent --json --non-interactive accounts transfer \

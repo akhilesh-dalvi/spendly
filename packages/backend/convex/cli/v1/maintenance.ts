@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { internalMutation } from "../../_generated/server";
+import { withoutStoredAccountCurrency } from "../../domain/accountOperations";
 import { normalizeSpentOnForSearch } from "../../domain/expenseOperations";
 import { forEachSequential } from "../../lib/async";
 
@@ -47,6 +48,31 @@ export const initializeExpenseSearchFields = internalMutation({
 			const normalizedSpentOn = normalizeSpentOnForSearch(expense.spentOn);
 			if (expense.normalizedSpentOn !== normalizedSpentOn) {
 				await ctx.db.patch(expense._id, { normalizedSpentOn });
+				updated += 1;
+			}
+		});
+		return {
+			continueCursor: page.isDone ? null : page.continueCursor,
+			isDone: page.isDone,
+			updated,
+		};
+	},
+	returns: migrationResultValidator,
+});
+
+export const removeAccountCurrencies = internalMutation({
+	args: { cursor: v.optional(v.string()) },
+	handler: async (ctx, args) => {
+		const page = await ctx.db.query("accounts").paginate({
+			cursor: args.cursor ?? null,
+			numItems: MIGRATION_PAGE_SIZE,
+		});
+		let updated = 0;
+		await forEachSequential(page.page, async (account) => {
+			if ("currency" in account) {
+				const { _creationTime, _id, ...fields } =
+					withoutStoredAccountCurrency(account);
+				await ctx.db.replace(_id, fields);
 				updated += 1;
 			}
 		});

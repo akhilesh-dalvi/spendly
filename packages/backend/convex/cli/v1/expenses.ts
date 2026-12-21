@@ -461,25 +461,17 @@ export const search = query({
 	}),
 });
 
-const createExpenseCurrencyResolver = (ctx: QueryCtx, user: Doc<"users">) => {
-	const accounts = new Map<Id<"accounts">, string>();
-	return async (accountId: Id<"accounts"> | undefined): Promise<string> => {
-		if (!accountId) {
-			return getEffectivePreferredCurrency(user.currency);
-		}
-		const cached = accounts.get(accountId);
-		if (cached !== undefined) {
-			return cached;
+const createExpenseAccountCheck = (ctx: QueryCtx, user: Doc<"users">) => {
+	const checked = new Set<Id<"accounts">>();
+	return async (accountId: Id<"accounts"> | undefined): Promise<void> => {
+		if (!accountId || checked.has(accountId)) {
+			return;
 		}
 		const account = await ctx.db.get(accountId);
 		if (account && account.userId !== user._id) {
 			throw new ConvexError("EXPENSE_ACCOUNT_OWNERSHIP_INVALID");
 		}
-		const currency = getEffectivePreferredCurrency(
-			account?.currency ?? user.currency
-		);
-		accounts.set(accountId, currency);
-		return currency;
+		checked.add(accountId);
 	};
 };
 
@@ -502,8 +494,7 @@ export const totals = query({
 			) {
 				throw new ConvexError("EXPENSE_TOTAL_SCAN_LIMIT");
 			}
-			const resolveCurrency = createExpenseCurrencyResolver(ctx, user);
-			let currency: string | null = null;
+			const checkAccount = createExpenseAccountCheck(ctx, user);
 			let matchedCount = 0;
 			let amount = 0;
 			let roundingError = 0;
@@ -511,11 +502,7 @@ export const totals = query({
 				if (!matchesListFilters(expense, args)) {
 					return;
 				}
-				const effectiveCurrency = await resolveCurrency(expense.accountId);
-				if (currency !== null && currency !== effectiveCurrency) {
-					throw new ConvexError("EXPENSE_TOTAL_CURRENCY_MISMATCH");
-				}
-				currency = effectiveCurrency;
+				await checkAccount(expense.accountId);
 				matchedCount += 1;
 				// Compensate for floating-point accumulation without rounding individual expenses.
 				const adjusted = expense.amount - roundingError;
@@ -526,7 +513,13 @@ export const totals = query({
 			if (!Number.isFinite(amount)) {
 				throw new ConvexError("EXPENSE_TOTAL_OUT_OF_RANGE");
 			}
-			return { amount, currency, matchedCount };
+			return {
+				amount,
+				currency: matchedCount
+					? getEffectivePreferredCurrency(user.currency)
+					: null,
+				matchedCount,
+			};
 		}),
 	returns: v.object({
 		amount: v.number(),

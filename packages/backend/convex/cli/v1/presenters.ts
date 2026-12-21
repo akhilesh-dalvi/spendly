@@ -38,7 +38,7 @@ export const presentAccount = async (
 			name: type.accountTypeName,
 		},
 		createdAt: timestamp(account.createdAt),
-		currency: normalizeCurrencyCode(account.currency ?? user.currency) ?? "USD",
+		currency: normalizeCurrencyCode(user.currency) ?? "USD",
 		currentBalance: account.currentBalance,
 		id: account._id,
 		isArchived: account.isArchived ?? false,
@@ -67,8 +67,7 @@ export const presentExpense = async (
 	const accountType = account
 		? await resolveAccountTypeMetadata(ctx, account.accountTypeId, user._id)
 		: null;
-	const currency =
-		normalizeCurrencyCode(account?.currency ?? user.currency) ?? "USD";
+	const currency = normalizeCurrencyCode(user.currency) ?? "USD";
 	return {
 		account:
 			account && accountType

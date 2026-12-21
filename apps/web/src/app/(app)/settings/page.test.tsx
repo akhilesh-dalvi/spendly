@@ -47,7 +47,7 @@ describe("preferred currency confirmation", () => {
 			name: "Change preferred currency to EUR?",
 		});
 		expect(dialog).toHaveAccessibleDescription(
-			"Spending, budgets, and some balances will show EUR. New accounts default to EUR. No amounts are converted. Display example: 100 GBP may appear as 100 EUR."
+			"Spending, budgets, and all account balances will show EUR. No amounts are converted. Display example: 100 GBP may appear as 100 EUR."
 		);
 		expect(mocks.update).not.toHaveBeenCalled();
 		await user.click(within(dialog).getByRole("button", { name: "Cancel" }));

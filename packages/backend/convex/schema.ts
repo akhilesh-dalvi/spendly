@@ -63,8 +63,6 @@ export default defineSchema({
 		accountTypeId: v.id("account_types"),
 		createdAt: v.number(),
 		createdSource: v.optional(actionSourceValidator),
-		// Legacy field retained for deployed rows; new accounts use the user's currency.
-		currency: v.optional(v.string()),
 		currentBalance: v.number(),
 		isArchived: v.optional(v.boolean()),
 		lastModifiedSource: v.optional(actionSourceValidator),

@@ -23,23 +23,20 @@ const setup = async () => {
 };
 
 describe("web account queries and ledger", () => {
-	it("sorts active accounts before archived ones and summarizes balances separately by currency", async () => {
+	it("sorts active accounts before archived ones and totals balances in the preferred currency", async () => {
 		const { owner, accountType } = await setup();
 		const zulu = await owner.mutation(api.accounts.create, {
 			accountTypeId: accountType._id,
-			currency: "usd",
 			name: "Zulu",
 			startingBalance: 100,
 		});
 		const alpha = await owner.mutation(api.accounts.create, {
 			accountTypeId: accountType._id,
-			currency: "USD",
 			name: "Alpha",
 			startingBalance: 50,
 		});
 		await owner.mutation(api.accounts.create, {
 			accountTypeId: accountType._id,
-			currency: "eur",
 			name: "Euro",
 			startingBalance: 30,
 		});
@@ -70,14 +67,11 @@ describe("web account queries and ledger", () => {
 				expect.objectContaining({ _id: zulu._id, isDefault: true }),
 			],
 			hasMoreAccounts: false,
-			totals: [
-				{ currency: "EUR", total: 30 },
-				{ currency: "USD", total: 150 },
-			],
+			totals: [{ currency: "USD", total: 180 }],
 		});
 	});
 
-	it("uses legacy account currencies and archive defaults without merging currencies", async () => {
+	it("uses the user's preferred currency and ignores unset legacy values", async () => {
 		const { test, owner, userId, accountType } = await setup();
 		await owner.mutation(api.users.updateCurrency, { currency: "EUR" });
 		const legacyId = await test.run(
@@ -273,18 +267,16 @@ describe("web account queries and ledger", () => {
 		).toEqual(transactions.map((transaction) => transaction._id));
 	});
 
-	it("rejects invalid limits, foreign ledger reads, and cross-currency transfers without changing balances", async () => {
+	it("rejects invalid limits and foreign ledger reads, and transfers in the preferred currency", async () => {
 		const { owner, stranger, accountType } = await setup();
 		const usd = await owner.mutation(api.accounts.create, {
 			accountTypeId: accountType._id,
-			currency: "USD",
-			name: "USD",
+			name: "Source",
 			startingBalance: 10,
 		});
 		const eur = await owner.mutation(api.accounts.create, {
 			accountTypeId: accountType._id,
-			currency: "EUR",
-			name: "EUR",
+			name: "Destination",
 			startingBalance: 20,
 		});
 		await forEachSequential([0, -1, 0.5], async (limit) => {
@@ -301,21 +293,19 @@ describe("web account queries and ledger", () => {
 				paginationOpts: { cursor: null, numItems: 1 },
 			})
 		).rejects.toThrow("UNAUTHORIZED");
-		await expect(
-			owner.mutation(api.accounts.transfer, {
-				amount: 5,
-				fromAccountId: usd._id,
-				toAccountId: eur._id,
-			})
-		).rejects.toThrow("TRANSFER_CURRENCY_MISMATCH");
+		await owner.mutation(api.accounts.transfer, {
+			amount: 5,
+			fromAccountId: usd._id,
+			toAccountId: eur._id,
+		});
 		expect(
 			await owner.query(api.accounts.get, { accountId: usd._id })
-		).toMatchObject({ currentBalance: 10 });
+		).toMatchObject({ currentBalance: 5 });
 		expect(
 			await owner.query(api.accounts.get, { accountId: eur._id })
-		).toMatchObject({ currentBalance: 20 });
+		).toMatchObject({ currentBalance: 25 });
 		expect(await owner.query(api.accounts.listTransactions, {})).toHaveLength(
-			2
+			4
 		);
 		await expect(
 			owner.mutation(api.accounts.createOnboardingAccount, {

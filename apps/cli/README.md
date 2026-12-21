@@ -46,12 +46,10 @@ structured filters, not text search.
 Find IDs with `spendly cycles list`, then compare 2–5 distinct cycles:
 
 ```bash
-spendly cycles compare --cycle-id OCT_ID --cycle-id SEP_ID --assume-currency USD
+spendly cycles compare --cycle-id OCT_ID --cycle-id SEP_ID
 ```
 
-Only supply a currency if you know the saved amounts use that common unit.
-The comparison does not convert values or verify historical denominations,
-and rejects any conflicting recorded account currency. Use
+The comparison displays amounts in your preferred currency without conversion. Use
 `--json --non-interactive` for the same comparison in requested order.
 
 ## Scripts and agents

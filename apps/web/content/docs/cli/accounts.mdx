@@ -187,8 +187,8 @@ preview. For a reviewed non-interactive save, preview with
 `--account-type-id`. After reviewing, rerun with the same inputs but without
 `--dry-run`. Pass the reviewed `data.accountType.balanceNature` (`asset` or
 `liability`) as `--if-balance-nature`,
-`data.currencyMode` as `--if-account-currency-mode`, and `data.preferredCurrency`
-as `--if-preferred-currency`, plus a stable `--idempotency-key`. If a guard
+and `data.preferredCurrency` as `--if-preferred-currency`, plus a stable
+`--idempotency-key`. If a guard
 conflicts, review a fresh preview before saving. Without the balance nature
 guard, a direct save uses the type's current classification.
 
@@ -363,8 +363,9 @@ Review every selected account before confirming.
 
 - Opening balances and adjustments can be positive, zero, or negative.
 - New expenses use the default account when no account is specified.
-- Transfers require an amount of at least `0.01` and two active accounts in the
-  same currency. They change both balances together.
+- Transfers require an amount of at least `0.01` and two different active
+  accounts. They change both balances together, using your preferred currency
+  without conversion.
 - A preview is not a saved change. Rerunning a guided command asks for your
   choices again; check the new preview before confirming.
 

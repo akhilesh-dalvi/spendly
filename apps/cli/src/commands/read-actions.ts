@@ -5,7 +5,6 @@ import {
 	type BackendCommandContext,
 	createBackendCommandContext,
 } from "../client/convex-client.js";
-import { preferredCurrencySchema } from "../core/operations.js";
 import { parseDate, resolveCommandDate } from "../domain/dates.js";
 import {
 	accountSchema,
@@ -1035,7 +1034,7 @@ export const runCycleList = async (
 };
 
 export const runCycleCompare = async (
-	options: { assumeCurrency?: string; cycleId: string[] },
+	options: { cycleId: string[] },
 	command: Command,
 	runtime: CliRuntime
 ): Promise<void> => {
@@ -1057,18 +1056,8 @@ export const runCycleCompare = async (
 			"Provide 2 to 5 distinct --cycle-id values from spendly cycles list"
 		);
 	}
-	const currency = preferredCurrencySchema.safeParse(
-		options.assumeCurrency?.trim().toUpperCase()
-	);
-	if (!currency.success) {
-		throw new CliError(
-			"INVALID_INPUT",
-			`Provide --assume-currency with a supported code: ${preferredCurrencySchema.options.join(", ")}`
-		);
-	}
 	await withBackend(command, runtime, async (context) => {
 		const data = await context.operations.invoke("cycles.compare", {
-			currency: currency.data,
 			cycleIds,
 		});
 		writeReadSuccess({
@@ -1078,10 +1067,10 @@ export const runCycleCompare = async (
 				? ""
 				: renderCycleComparison(
 						data,
-						currency.data,
+						data.currency,
 						resolveHumanRenderOptions(runtime.stdout)
 					),
-			meta: { currency: currency.data, currencyBasis: "user_assumed" },
+			meta: { currency: data.currency, currencyBasis: "preferred" },
 			runtime,
 		});
 	});

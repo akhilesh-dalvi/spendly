@@ -310,7 +310,7 @@ export const renderCycleComparison = (
 	return [
 		renderHumanLines(
 			[
-				`Amounts in assumed ${currency}. No conversion; historical currency is not verified.`,
+				`Amounts shown in preferred currency (${currency}). No conversion.`,
 				...cycles.map(
 					(cycle, index) =>
 						`${headings[index]}: ${escapeTerminalText(cycle.name)} (${formatInclusiveDateRange(cycle.startDate, cycle.endDateExclusive)})`

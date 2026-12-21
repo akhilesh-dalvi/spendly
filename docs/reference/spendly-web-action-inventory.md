@@ -54,7 +54,7 @@ For a surface-by-surface checklist and subsequent local expense follow-ups, see 
 - **R:** Current or selected cycle: name, dates, status, days remaining, spent, planned, remaining/over-budget amounts, and progress.
 - **R:** Spending by category type, including percentage share and planned amounts.
 - **R:** Categories with their spending, plans, remaining amounts, icons, and type grouping.
-- **R:** Current active-account balances grouped by currency, account/currency counts, and default account.
+- **R:** Current active-account total in the preferred currency, account count, and default account.
 - **R:** Up to five recent expenses across all cycles, grouped by expense date, with relative dates, amounts, notes, categories, account/type information, and non-web provenance.
 - **R:** Incomplete setup and optional account-setup reminders.
 
@@ -321,7 +321,7 @@ There is no standalone `/categories` list page. Category lists and management ap
 
 **View and actions**
 - **R:** View separate active/archived card sections with name/type/nature/icon/color, opening/current balances, default/archive flags, and non-web change information.
-- **R:** Review active totals grouped by currency, account/currency counts, and default account.
+- **R:** Review the active-account total in the preferred currency, account count, and default account.
 - Open account detail, add account, or return to dashboard.
 - **W:** From active-account menu, adjust actual balance or record a transfer using the shared forms below. Archived cards offer View only.
 
@@ -360,7 +360,7 @@ There is no standalone `/categories` list page. Category lists and management ap
 | Action | Fields | Behavior |
 | --- | --- | --- |
 | Adjust balance | Actual balance, date, optional note | Shows signed difference; accepts zero/negative finite balance; records manual ledger adjustment; unchanged balance is a no-op |
-| Record transfer | Destination, positive amount, date, optional note | Source is fixed by chosen account; destination must be another active same-currency account; updates both balances and paired ledger entries together |
+| Record transfer | Destination, positive amount, date, optional note | Source is fixed by chosen account; destination must be another active account; updates both balances and paired ledger entries together |
 
 - Defaults date to browser-local today; note is trimmed; valid calendar date required.
 - Negative resulting balance warns but does not block. No extra confirmation after form submit.
@@ -422,7 +422,7 @@ There is no standalone `/categories` list page. Category lists and management ap
 - Return to dashboard.
 
 **Notes**
-- The confirmation uses the current and selected currency codes to show how an amount can be relabeled without conversion, for example, 100 USD may appear as 100 EUR. The new preference applies to spending and budget displays and defaults for new accounts. Accounts with a saved currency keep it; balances on accounts without one follow the preference. Existing account records and ledger entries are not rewritten.
+- The confirmation uses the current and selected currency codes to show how an amount can be relabeled without conversion, for example, 100 USD may appear as 100 EUR. The new preference applies to spending, budgets, and all account balances and ledger displays. There is no account-specific currency. Changing the preference does not rewrite account records or ledger entries.
 - Clerk profile/security options depend on provider configuration and were not browser-tested.
 - No timezone, language, notification, data export/reset, or default-account setting here.
 

@@ -190,7 +190,6 @@ describe("account types", () => {
 		});
 		await client.mutation(api.accounts.create, {
 			accountTypeId: accountType._id,
-			currency: "USD",
 			name: "Investments",
 			startingBalance: 100,
 		});
@@ -332,7 +331,6 @@ describe("account types", () => {
 		});
 		const account = await client.mutation(api.accounts.create, {
 			accountTypeId: accountType._id,
-			currency: "USD",
 			name: "Family loan",
 			startingBalance: -500,
 		});
@@ -366,13 +364,11 @@ describe("account types", () => {
 		});
 		const source = await client.mutation(api.accounts.create, {
 			accountTypeId: accountType._id,
-			currency: "USD",
 			name: "Source",
 			startingBalance: 100,
 		});
 		const destination = await client.mutation(api.accounts.create, {
 			accountTypeId: accountType._id,
-			currency: "USD",
 			name: "Destination",
 			startingBalance: 40,
 		});
@@ -476,7 +472,6 @@ describe("account types", () => {
 		});
 		const account = await client.mutation(api.accounts.create, {
 			accountTypeId: customType._id,
-			currency: "USD",
 			name: "Temporary account",
 			startingBalance: 100,
 		});
@@ -541,13 +536,11 @@ describe("account types", () => {
 		});
 		const source = await client.mutation(api.accounts.create, {
 			accountTypeId: sparseAsset._id,
-			currency: "USD",
 			name: "Negative USD account",
 			startingBalance: -20,
 		});
 		const destination = await client.mutation(api.accounts.create, {
 			accountTypeId: sparseLiability._id,
-			currency: "EUR",
 			name: "Euro liability",
 			startingBalance: 500,
 		});
@@ -600,13 +593,11 @@ describe("account types", () => {
 		const editedSource = await client.mutation(api.accounts.update, {
 			accountId: source._id,
 			accountTypeId: sparseLiability._id,
-			currency: "GBP",
 			name: "Renamed international negative-balance account",
 		});
 		expect(editedSource).toMatchObject({
 			accountTypeBalanceNature: "liability",
 			accountTypeName: "Unsecured liability",
-			currency: "GBP",
 			currentBalance: -20,
 		});
 

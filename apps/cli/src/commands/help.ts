@@ -109,8 +109,7 @@ const examples: Readonly<Record<string, CommandExamples>> = {
 		guided: "spendly cycles add --interactive --dry-run",
 	},
 	"cycles compare": {
-		flags:
-			"spendly cycles compare --cycle-id cycle_oct --cycle-id cycle_sep --assume-currency USD",
+		flags: "spendly cycles compare --cycle-id cycle_oct --cycle-id cycle_sep",
 	},
 	"cycles current": {
 		flags: "spendly cycles current --date 2026-09-14",

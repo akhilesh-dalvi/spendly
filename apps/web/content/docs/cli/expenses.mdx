@@ -159,9 +159,8 @@ archived accounts and repeatable tags (all must match). It does not accept
 
 A successful result covers every match. If more than 500 candidate expenses
 fall in the date window, or the backend read-size limit is reached, narrow the
-dates and try again. The command does not return a partial total. If matching
-expenses resolve to different currencies, narrow the filters; there is no
-currency conversion.
+dates and try again. The command does not return a partial total. It displays
+the sum in your preferred currency without converting any amounts.
 
 With `--json`, read `data.amount`, `data.currency`, and `data.matchedCount`.
 No matches is a success with amount and count both zero and currency `null`.

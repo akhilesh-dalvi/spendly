@@ -93,15 +93,9 @@ export const accountTransactionValidator = v.object({
 	),
 });
 
-export const accountCurrencyModeValidator = v.union(
-	v.literal("fixed"),
-	v.literal("inherited")
-);
-
 export const accountCreateProposalValidator = v.object({
 	accountType: accountTypeMetadataValidator,
 	currency: v.string(),
-	currencyMode: accountCurrencyModeValidator,
 	currentBalance: v.number(),
 	date: v.string(),
 	name: v.string(),

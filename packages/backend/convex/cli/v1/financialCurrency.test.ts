@@ -78,7 +78,7 @@ describe("CLI financial preview currency guard", () => {
 		expect(
 			await client.mutation(accounts.previewTransfer, transfer)
 		).toMatchObject({
-			currency: "USD",
+			currency: "EUR",
 			preferredCurrency: "EUR",
 		});
 		await expect(
@@ -103,7 +103,9 @@ describe("CLI financial preview currency guard", () => {
 			})
 		).rejects.toMatchObject(currencyConflict);
 
-		expect(await client.query(accounts.list, {})).toEqual(before);
+		expect(await client.query(accounts.list, {})).toEqual(
+			before.map((account) => ({ ...account, currency: "EUR" }))
+		);
 		expect(
 			(await client.query(accounts.listTransactions, { accountId: source.id }))
 				.items
@@ -176,7 +178,11 @@ describe("CLI financial preview currency guard", () => {
 		).rejects.toMatchObject(currencyConflict);
 
 		expect((await client.query(expenses.list, {})).items).toEqual([
-			deletion.expense,
+			{
+				...deletion.expense,
+				account: { ...deletion.expense.account, currency: "EUR" },
+				currency: "EUR",
+			},
 		]);
 		expect(await client.query(api.tags.list, {})).toEqual([]);
 		expect(await client.query(accounts.get, ledgerArgs)).toMatchObject({
@@ -191,26 +197,28 @@ describe("CLI financial preview currency guard", () => {
 		});
 	});
 
-	it("rejects a reviewed inherited account after explicit USD is set", async () => {
+	it("accepts the same effective USD preference and does not store account currency", async () => {
 		const { client, newAccount, test, userId } = await setup();
 		await test.run(async ({ db }) => db.patch(userId, { currency: undefined }));
 		const inherited = await client.mutation(accounts.previewCreate, newAccount);
 		expect(inherited).toMatchObject({
 			currency: "USD",
-			currencyMode: "inherited",
 		});
 		await client.mutation(api.users.updateCurrency, { currency: "USD" });
-		const fixed = await client.mutation(accounts.previewCreate, newAccount);
-		expect(fixed).toMatchObject({ currency: "USD", currencyMode: "fixed" });
-		await expect(
-			client.mutation(accounts.create, {
-				...newAccount,
-				expectedCurrencyMode: inherited.currencyMode,
-				expectedPreferredCurrency: inherited.preferredCurrency,
-				idempotencyKey: "stale-currency-mode",
-			})
-		).rejects.toMatchObject(currencyConflict);
-		expect(await client.query(accounts.list, {})).toEqual([]);
+		const explicit = await client.mutation(accounts.previewCreate, newAccount);
+		expect(explicit).toMatchObject({
+			currency: "USD",
+		});
+		const saved = await client.mutation(accounts.create, {
+			...newAccount,
+			expectedPreferredCurrency: inherited.preferredCurrency,
+			idempotencyKey: "same-currency-mode",
+		});
+		expect(
+			await test.run(
+				async ({ db }) => "currency" in ((await db.get(saved.id)) ?? {})
+			)
+		).toBe(false);
 	});
 
 	it("accepts the same effective preference and replays guarded and unguarded commits", async () => {

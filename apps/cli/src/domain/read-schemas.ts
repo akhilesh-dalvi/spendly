@@ -212,6 +212,7 @@ const comparisonAmounts = {
 };
 export const cycleComparisonSchema = z
 	.object({
+		currency: z.string(),
 		cycles: z
 			.array(cycleSchema.omit({ createdAt: true }).extend(comparisonAmounts))
 			.min(2)

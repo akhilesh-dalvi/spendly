@@ -8,12 +8,9 @@ import {
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u);
 const warningSchema = z.enum(["NEGATIVE_BALANCE", "NEGATIVE_SOURCE_BALANCE"]);
 
-export const accountCurrencyModeSchema = z.enum(["fixed", "inherited"]);
-
 export const accountCreateProposalSchema = z.object({
 	accountType: accountTypeMetadataSchema,
 	currency: z.string().min(1),
-	currencyMode: accountCurrencyModeSchema.optional(),
 	currentBalance: z.number().finite(),
 	date: dateSchema,
 	name: z.string(),

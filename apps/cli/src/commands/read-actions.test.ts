@@ -290,10 +290,9 @@ describe("cycle comparison", () => {
 		"cycle-oct",
 		"--cycle-id",
 		"cycle-sep",
-		"--assume-currency",
-		"usd",
 	];
 	const response = {
+		currency: "USD",
 		cycles: [
 			{
 				endDateExclusive: "2026-11-01",
@@ -343,13 +342,13 @@ describe("cycle comparison", () => {
 		).toBe(CLI_EXIT_CODE.success);
 		expect(calls).toEqual([
 			{
-				args: { currency: "USD", cycleIds: ["cycle-oct", "cycle-sep"] },
+				args: { cycleIds: ["cycle-oct", "cycle-sep"] },
 				name: "cli/v1/cycles:compare",
 			},
 		]);
 		expect(JSON.parse(setup.getStdout())).toEqual({
 			data: response,
-			meta: { currency: "USD", currencyBasis: "user_assumed" },
+			meta: { currency: "USD", currencyBasis: "preferred" },
 			schemaVersion: 1,
 		});
 		expect(setup.getStderr()).toBe("");
@@ -360,7 +359,7 @@ describe("cycle comparison", () => {
 		expect(await runCli(flags, setup.runtime)).toBe(CLI_EXIT_CODE.success);
 		const stdout = setup.getStdout();
 		expect(stdout).toContain(
-			"Amounts in assumed USD. No conversion; historical currency is not verified."
+			"Amounts shown in preferred currency (USD). No conversion."
 		);
 		expect(stdout).toContain("Cycle 1: October (Oct 1-31, 2026)");
 		expect(stdout).toContain("Cycle 2: September (Sep 1-30, 2026)");
@@ -388,14 +387,7 @@ describe("cycle comparison", () => {
 			});
 			expect(
 				await runCli(
-					[
-						"cycles",
-						"compare",
-						...cycleFlags,
-						"--assume-currency",
-						"USD",
-						"--json",
-					],
+					["cycles", "compare", ...cycleFlags, "--json"],
 					setup.runtime
 				)
 			).not.toBe(CLI_EXIT_CODE.success);
@@ -415,23 +407,17 @@ describe("cycle comparison", () => {
 			CLI_EXIT_CODE.success
 		);
 		expect(setup.getStdout()).toContain(
-			"Use --assume-currency only if you know the saved amounts share that currency."
-		);
-		expect(setup.getStdout()).toContain(
-			"Spendly does not convert amounts or verify their historical currency."
+			"Amounts are displayed in the preferred currency without conversion."
 		);
 	});
 
-	it("requires explicit currency and does not offer a guided comparison", async () => {
-		const setup = createTestRuntime(createFixtureQuery());
-		expect(
-			await runCli([...flags.slice(0, -2), "--json"], setup.runtime)
-		).not.toBe(CLI_EXIT_CODE.success);
+	it("uses the preferred currency without a flag and does not offer a guided comparison", async () => {
+		const setup = createTestRuntime(createFixtureQuery(fixtures));
+		expect(await runCli([...flags, "--json"], setup.runtime)).toBe(
+			CLI_EXIT_CODE.success
+		);
 		expect(JSON.parse(setup.getStdout())).toMatchObject({
-			error: {
-				code: "INVALID_INPUT",
-				message: expect.stringContaining("--assume-currency"),
-			},
+			meta: { currency: "USD", currencyBasis: "preferred" },
 		});
 		const interactive = createTestRuntime(createFixtureQuery());
 		expect(

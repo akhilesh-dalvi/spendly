@@ -36,7 +36,6 @@ const completionWords = [
 	"status",
 	"logout",
 	"--accessible",
-	"--assume-currency",
 	"--balance-nature",
 	"--help",
 	"--if-preferred-currency",

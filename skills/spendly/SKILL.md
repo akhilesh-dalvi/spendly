@@ -148,8 +148,7 @@ For a currency change, check `settings set-currency --help` and follow
 [Preferred currency](https://spendly.akhileshdalvi.com/docs/cli/settings).
 For separately reviewed financial saves with `--if-preferred-currency`, use
 `data.preferredCurrency` from the preview, not the transaction currency.
-For account creation, also pass preview `data.currencyMode` as
-`--if-account-currency-mode` and `data.accountType.balanceNature` as
+For account creation, also pass preview `data.accountType.balanceNature` as
 `--if-balance-nature`. If a needed guard or preview value is missing, stop and
 suggest an update or completing the operation in Spendly Web. On conflict,
 get approval for a fresh preview.
