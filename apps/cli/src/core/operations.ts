@@ -1088,11 +1088,35 @@ export const operationDefinitions = {
 		mode: "mutation",
 		outputSchema: tagWriteSchema,
 	},
+	"tags.delete": {
+		commit: true,
+		functionName: "cli/v1/resources:deleteTag",
+		inputSchema: z
+			.object({ ...commitFields, confirmationToken: idSchema, tagId: idSchema })
+			.strict(),
+		mode: "mutation",
+		outputSchema: z.object({
+			deleted: z.literal(true),
+			detachedExpenseCount: z.number().int().nonnegative(),
+			tagId: idSchema,
+		}),
+	},
 	"tags.previewCreate": {
 		functionName: "cli/v1/resources:previewTagCreate",
 		inputSchema: z.object({ name: z.string() }).strict(),
 		mode: "query",
 		outputSchema: z.object({ name: z.string() }),
+	},
+	"tags.previewDelete": {
+		functionName: "cli/v1/resources:previewTagDelete",
+		inputSchema: z.object({ tagId: idSchema }).strict(),
+		mode: "mutation",
+		outputSchema: z.object({
+			affectedExpenseCount: z.number().int().nonnegative(),
+			confirmationToken: idSchema,
+			expiresAt: z.iso.datetime(),
+			tag: tagWriteSchema,
+		}),
 	},
 	"tags.previewRename": {
 		functionName: "cli/v1/resources:previewTagRename",
@@ -1197,6 +1221,9 @@ const uncertainMutationAdvice = (name: OperationName, key?: string): string => {
 	}
 	if (name === "settings.setCurrency") {
 		return "check spendly auth status before replaying with the original snapshot and idempotency key";
+	}
+	if (name === "tags.delete") {
+		return "check spendly tags list before replaying the exact deletion with the original confirmation token and idempotency key";
 	}
 	if (name === "tags.rename") {
 		return "check spendly tags list before replaying the exact rename with the original snapshot and idempotency key";

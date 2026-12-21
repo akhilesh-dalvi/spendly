@@ -163,6 +163,10 @@ const examples: Readonly<Record<string, CommandExamples>> = {
 		flags: 'spendly tags add --name "Work" --dry-run',
 		guided: 'spendly tags add --name "Work" --interactive',
 	},
+	"tags delete": {
+		flags: "spendly tags delete TAG_ID --dry-run",
+		guided: "spendly tags delete TAG_ID --interactive",
+	},
 	"tags list": {
 		default: "spendly tags list",
 		flags: "spendly tags list --json --with-usage",

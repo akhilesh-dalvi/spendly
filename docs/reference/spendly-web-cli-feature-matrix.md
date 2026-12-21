@@ -9,7 +9,7 @@ Based on [Spendly web features and actions](spendly-web-action-inventory.md), wi
 
 **Scope:** This matrix includes features supported by Web, CLI, or both. Features unsupported on both are omitted. Counts are based on the support markers in the table, not a weighted parity score.
 
-**Overall:** 83 supported on both · 50 Web-only · 20 CLI-only · 153 total. Web supports 133/153; CLI supports 103/153.
+**Overall:** 84 supported on both · 49 Web-only · 20 CLI-only · 153 total. Web supports 133/153; CLI supports 104/153.
 
 **Implementation priorities:** **P1** = first (core entry/editing, assignment correctness, and essential CLI creation); **P2** = next (reporting, lifecycle management, workflow improvements, and broader feature coverage); **P3** = last (polish, advanced/destructive operations, integrations, and monetization). Within each priority, implement Web gaps before CLI gaps: **P1 Web → P1 CLI → P2 Web → P2 CLI → P3 Web → P3 CLI**. Existing features use **—**; **N/A** means an intentionally surface-specific control, not a proposed implementation gap. Availability counts reflect the source-level ✅/❌ markers, including N/A rows, not deployment state.
 
@@ -22,9 +22,9 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Priority | Web | CLI | Total |
 | --- | ---: | ---: | ---: |
 | P1 | 0 | 0 | 0 |
-| P2 | 0 | 1 | 1 |
+| P2 | 0 | 0 | 0 |
 | P3 | 0 | 0 | 0 |
-| **Total** | **0** | **1** | **1** |
+| **Total** | **0** | **0** | **0** |
 
 ## Dashboard and comparison
 
@@ -162,7 +162,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 
 ## Tags
 
-| Feature | Web (8/8) | CLI (5/8) | Web priority | CLI priority |
+| Feature | Web (8/8) | CLI (6/8) | Web priority | CLI priority |
 | --- | :---: | :---: | :---: | :---: |
 | List tags with names and creation dates | ✅ | ✅ | — | — |
 | View tag usage counts and In use/Unused status | ✅ | ✅ (bounded expense scan) | — | — |
@@ -170,7 +170,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Paginate tags on desktop | ✅ | ❌ | — | N/A |
 | Create a tag | ✅ | ✅ | — | — |
 | Rename a tag | ✅ | ✅ | — | — |
-| Delete a tag and detach it from expenses | ✅ | ❌ | — | P2 |
+| Delete a tag and detach it from expenses | ✅ | ✅ (reviewed impact; bounded detach) | — | — |
 | Assign or remove existing tags through expense editing | ✅ | ✅ | — | — |
 
 ## Settings
@@ -262,7 +262,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 - CLI `expenses list --search` matches date, description, category name, or account name and combines with structured filters. It uses bounded backend scan windows in existing order, so an empty search page with `hasMore` is not an exhausted search. Repeat the same search and filters with the opaque cursor to reach older matches.
 - Web shows a loaded expense total within its fetch cap. CLI `expenses totals` uses the shared structured filters (not `--search`) but returns a single-currency total and count only when the entire filtered result can be scanned within its limits. It never returns a page subtotal or converts currencies.
 - `categories add` creates one category in an existing cycle; Web supports multiple draft rows. CLI `--if-copy-snapshot` guards the effective copied category configuration, including copy-none, between preview and save. Web reads copied metadata at save time without this guard.
-- CLI expense tag options select existing tags; they do not create tags. `tags add` creates an unassigned tag and rejects case-insensitive name conflicts; Web still reuses exact names. `tags rename` updates an existing tag by ID with a reviewed preview and keeps its expense links; deletion remains Web-only. `account-types add` creates a type by name and asset/liability nature without creating an account; `account-types edit` updates an existing type with a reviewed preview. The CLI can archive or reactivate a type, and can permanently delete it only when unused. Clearing style remains Web-only.
+- CLI expense tag options select existing tags; they do not create tags. `tags add` creates an unassigned tag and rejects case-insensitive name conflicts; Web still reuses exact names. `tags rename` updates an existing tag by ID with a reviewed preview and keeps its expense links. `tags delete` removes one tag and detaches its expense links after a reviewed preview; expenses and balances are unchanged. `account-types add` creates a type by name and asset/liability nature without creating an account; `account-types edit` updates an existing type with a reviewed preview. The CLI can archive or reactivate a type, and can permanently delete it only when unused. Clearing style remains Web-only.
 - `expenses get --with-source` shows the recorded action origin for one expense, using the last-modified source or a labeled creation fallback. Expense creation previews/results separately expose `accountSource` (explicit/default/none), `categorySource` (explicit/history/none), and projected/applied account effects; those explain assignment choices, not action origin.
 - `accounts get --with-source` uses the account's last-modified source with labeled creation fallback. `accounts transactions --with-source` uses each ledger row's own recorded source and keeps the flag in the next-page command. All three opt-in CLI reads distinguish Web from unrecorded metadata, unlike Web badges, and do not verify actor identity or provide an audit trail. Unflagged reads and expense/account lists do not expose origin.
 - CLI guided selectors really do support local, case-insensitive substring search, not just exact-name flags. Expense account/category selectors enable it above 10 choices (including special choices); tags and shared account/cycle/expense selectors above 8 resources. Search matches labels, not hints: for example, the expense chooser searches date/description, not the account/amount hint. It searches one loaded 50-expense page at a time and offers Load more or Enter an expense ID. Static accessible prompts use numbers, not search. Web comparison search also matches cycle dates; CLI cycle-selector search matches the name only.

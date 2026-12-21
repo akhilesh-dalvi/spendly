@@ -1371,6 +1371,163 @@ export const renameTag = mutation({
 	returns: tagWriteValidator,
 });
 
+const MAX_TAG_DELETE_SCAN_ROWS = 10_000;
+const MAX_TAG_DELETE_SCAN_BYTES = 4_000_000;
+const MAX_TAG_DELETE_EXPENSES = 100;
+const MAX_TAG_DELETE_WRITE_BYTES = 1024 * 1024;
+
+const prepareTagDelete = async (
+	ctx: QueryCtx,
+	userId: Id<"users">,
+	rawId: string
+) => {
+	const id = ctx.db.normalizeId("tags", rawId);
+	const tag = id ? await ctx.db.get(id) : null;
+	if (tag?.userId !== userId) {
+		throw new ConvexError("TAG_NOT_FOUND");
+	}
+
+	// Exhaust the owned range, even when there are zero matches. A partial
+	// scan cannot authorize a delete, and the range read participates in OCC.
+	const expenses: Doc<"expenses">[] = [];
+	let rows = 0;
+	let readBytes = 0;
+	let writeBytes = 0;
+	for await (const expense of ctx.db
+		.query("expenses")
+		.withIndex("by_userId_date", (q) => q.eq("userId", userId))) {
+		const size = getDocumentSize(expense);
+		rows += 1;
+		readBytes += size;
+		if (
+			rows > MAX_TAG_DELETE_SCAN_ROWS ||
+			readBytes > MAX_TAG_DELETE_SCAN_BYTES
+		) {
+			throw new ConvexError("TAG_DELETE_LIMIT");
+		}
+		if (expense.tagIds?.includes(tag._id)) {
+			writeBytes += size;
+			if (
+				expenses.length >= MAX_TAG_DELETE_EXPENSES ||
+				writeBytes > MAX_TAG_DELETE_WRITE_BYTES
+			) {
+				throw new ConvexError("TAG_DELETE_LIMIT");
+			}
+			expenses.push(expense);
+		}
+	}
+	const snapshot = await fingerprintRequest({
+		expenses: expenses.map((expense) => [
+			expense._id,
+			expense.revision ?? null,
+		]),
+		name: tag.name,
+		tagId: tag._id,
+	});
+	return { expenses, snapshot, tag };
+};
+
+export const previewTagDelete = mutation({
+	args: { tagId: v.string() },
+	handler: async (ctx, { tagId }) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const { expenses, snapshot, tag } = await prepareTagDelete(
+				ctx,
+				user._id,
+				tagId
+			);
+			const expiresAt = Date.now() + DELETION_CONFIRMATION_LIFETIME_MS;
+			const confirmationToken = await ctx.db.insert(
+				"cli_tag_deletion_confirmations",
+				{
+					expiresAt,
+					snapshot,
+					tagId: tag._id,
+					userId: user._id,
+				}
+			);
+			return {
+				affectedExpenseCount: expenses.length,
+				confirmationToken,
+				expiresAt: toIsoTimestamp(expiresAt),
+				tag: { id: tag._id, name: tag.name },
+			};
+		}),
+	returns: v.object({
+		affectedExpenseCount: v.number(),
+		confirmationToken: v.id("cli_tag_deletion_confirmations"),
+		expiresAt: v.string(),
+		tag: tagWriteValidator,
+	}),
+});
+
+export const deleteTag = mutation({
+	args: {
+		agent: v.optional(v.boolean()),
+		confirmationToken: v.string(),
+		idempotencyKey: v.string(),
+		tagId: v.string(),
+	},
+	handler: async (ctx, { agent, idempotencyKey, ...request }) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const source = resolveCliActionSource(agent);
+			return await executeIdempotentMutation(ctx, {
+				execute: async () => {
+					const tokenId = ctx.db.normalizeId(
+						"cli_tag_deletion_confirmations",
+						request.confirmationToken
+					);
+					const token = tokenId ? await ctx.db.get(tokenId) : null;
+					if (
+						!token ||
+						token.userId !== user._id ||
+						token.tagId !== request.tagId ||
+						token.usedAt !== undefined
+					) {
+						throw new ConvexError("DELETION_CONFIRMATION_INVALID");
+					}
+					const now = Date.now();
+					if (token.expiresAt <= now) {
+						throw new ConvexError("DELETION_CONFIRMATION_EXPIRED");
+					}
+					const { expenses, snapshot, tag } = await prepareTagDelete(
+						ctx,
+						user._id,
+						request.tagId
+					);
+					if (snapshot !== token.snapshot) {
+						throw new ConvexError("TAG_DELETE_IMPACT_CHANGED");
+					}
+					await forEachSequential(expenses, async (expense) => {
+						await ctx.db.patch(expense._id, {
+							lastModifiedSource: source,
+							revision: nextRevision(expense.revision),
+							tagIds: expense.tagIds?.filter((id) => id !== tag._id),
+						});
+					});
+					await ctx.db.delete(tag._id);
+					await ctx.db.patch(token._id, { usedAt: now });
+					return {
+						deleted: true as const,
+						detachedExpenseCount: expenses.length,
+						tagId: tag._id,
+					};
+				},
+				key: idempotencyKey,
+				operation: "tags.delete",
+				request: { ...request, source },
+				userId: user._id,
+			});
+		}),
+	returns: v.object({
+		deleted: v.literal(true),
+		detachedExpenseCount: v.number(),
+		tagId: v.id("tags"),
+	}),
+});
+
 const categoryStatValidator = v.object({
 	categoryId: v.union(v.id("categories"), v.null()),
 	difference: v.union(v.number(), v.null()),

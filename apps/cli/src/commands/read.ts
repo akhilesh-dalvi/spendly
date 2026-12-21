@@ -375,7 +375,7 @@ export const registerReadCommands = (
 
 	const tags = program
 		.command("tags")
-		.description("List, create, and rename expense tags");
+		.description("List and manage expense tags");
 	tags
 		.command("list")
 		.description("List tags and their expense usage")
@@ -407,6 +407,29 @@ export const registerReadCommands = (
 		.action(async (tagId: string, options, command: Command) => {
 			const { runTagRename } = await import("./tag-actions.js");
 			await runTagRename(tagId, options, command, runtime);
+		});
+	tags
+		.command("delete")
+		.description(
+			"Permanently delete a tag and detach it without deleting expenses"
+		)
+		.argument("<tag-id>", "stable ID from tags list")
+		.option(
+			"--dry-run",
+			"preview the impact and create a confirmation valid for five minutes"
+		)
+		.option(
+			"--confirmation-token <token>",
+			"confirmation from a reviewed dry run"
+		)
+		.option("--idempotency-key <key>", "stable key for this intended commit")
+		.addHelpText(
+			"after",
+			"\nScripts and agents: review --dry-run, then commit with --confirmation-token and --idempotency-key."
+		)
+		.action(async (tagId: string, options, command: Command) => {
+			const { runTagDelete } = await import("./tag-delete.js");
+			await runTagDelete(tagId, options, command, runtime);
 		});
 
 	program

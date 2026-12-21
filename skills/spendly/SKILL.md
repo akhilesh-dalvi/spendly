@@ -49,6 +49,7 @@ example, `REVISION_CONFLICT` requires a fresh read rather than a blind retry.
 | Rename or recolor a category type      | `spendly category-types edit --help`                            |
 | Delete a category type                 | `spendly category-types delete --help`                          |
 | Find tags or inspect expense usage     | `spendly tags list --help`                                      |
+| Delete a tag and detach it             | `spendly tags delete --help`                                    |
 | Find account types                     | `spendly --agent --json --non-interactive account-types --help` |
 
 Examples of help for a specific action:
@@ -134,6 +135,13 @@ cycles, and get explicit approval. Only the type is removed; categories, plans,
 and expense assignments stay intact. Pass `data.confirmationToken` as
 `--confirmation-token` with a fresh `--idempotency-key`. If the token is stale
 or expired, get a fresh preview and renewed approval.
+
+To delete a tag, find its ID with `tags list`, then run
+`tags delete TAG_ID --dry-run` in agent mode. Show the tag and
+`data.affectedExpenseCount`: only that tag and its links are removed, not the
+expenses or their other tags. Get explicit approval, then commit with
+`data.confirmationToken` as `--confirmation-token` and a fresh `--idempotency-key`.
+If the confirmation is stale or expired, get a fresh preview and renewed approval.
 
 For cycle-copy snapshot guards and replay, follow [Cycles](references/cycle-workflows.md).
 For a currency change, check `settings set-currency --help` and follow

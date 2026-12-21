@@ -181,6 +181,88 @@ const commitFlags = [
 	"rename-tag-key",
 ];
 
+describe("tags delete", () => {
+	const input = ["tags", "delete", tag.id];
+	const preview = {
+		affectedExpenseCount: 2,
+		confirmationToken: "reviewed-tag-token",
+		expiresAt: "2026-12-20T12:05:00.000Z",
+		tag,
+	};
+	const result = { deleted: true, detachedExpenseCount: 2, tagId: tag.id };
+	const commit = [
+		"--confirmation-token",
+		preview.confirmationToken,
+		"--idempotency-key",
+		"delete-tag-key",
+	];
+
+	it("requires both guards and commits scripted approval without refreshing it", async () => {
+		const { mutation, runtime, stdout } = createRuntime();
+		const flags = [...input, "--agent", "--json", "--non-interactive"];
+		expect(await runCli([...flags, ...commit.slice(0, 2)], runtime)).toBe(2);
+		expect(await runCli([...flags, ...commit.slice(2)], runtime)).toBe(2);
+		expect(await runCli([...flags, "--dry-run", ...commit], runtime)).toBe(2);
+		expect(mutation).not.toHaveBeenCalled();
+
+		mutation.mockResolvedValueOnce(preview).mockResolvedValueOnce(result);
+		expect(await runCli([...flags, "--dry-run"], runtime)).toBe(0);
+		expect(stdout()).toContain(JSON.stringify(preview));
+		expect(await runCli([...flags, ...commit], runtime)).toBe(0);
+		expect(mutation.mock.calls).toEqual([
+			["cli/v1/resources:previewTagDelete", { tagId: tag.id }],
+			[
+				"cli/v1/resources:deleteTag",
+				{
+					agent: true,
+					confirmationToken: preview.confirmationToken,
+					idempotencyKey: "delete-tag-key",
+					tagId: tag.id,
+				},
+			],
+		]);
+		expect(stdout()).toContain(JSON.stringify(result));
+	});
+
+	it("previews the exact impact, safely displays legacy names and defaults to cancel", async () => {
+		const prompter = prompt(false);
+		const { mutation, runtime, stderr } = createRuntime(prompter);
+		mutation.mockResolvedValue({
+			...preview,
+			tag: { ...tag, name: "Work\nCancel" },
+		});
+		expect(await runCli([...input, "--interactive"], runtime)).toBe(0);
+		expect(prompter.confirm).toHaveBeenCalledWith({
+			initialValue: false,
+			message: "Permanently delete this tag?",
+		});
+		expect(stderr).toHaveBeenCalledWith(
+			expect.stringContaining('"Work\\nCancel"')
+		);
+		expect(stderr).toHaveBeenCalledWith(
+			expect.stringContaining("detaches it from 2 expenses")
+		);
+		expect(mutation).toHaveBeenCalledTimes(1);
+	});
+
+	it("returns the original approval and key after an uncertain terminal commit", async () => {
+		const { mutation, runtime, stderr } = createRuntime(prompt(true));
+		mutation
+			.mockResolvedValueOnce(preview)
+			.mockRejectedValueOnce(
+				new CliError("NETWORK_ERROR", "Connection closed")
+			);
+		expect(await runCli([...input, "--interactive"], runtime)).not.toBe(0);
+		expect(stderr).toHaveBeenLastCalledWith(
+			expect.stringContaining(preview.confirmationToken)
+		);
+		expect(stderr).toHaveBeenLastCalledWith(
+			expect.stringContaining("generated-tag-key")
+		);
+		expect(mutation).toHaveBeenCalledTimes(2);
+	});
+});
+
 describe("tags rename", () => {
 	it("shows a read-only JSON preview with exact legacy data and a reviewed snapshot", async () => {
 		const { mutation, query, runtime, stdout } = createRuntime();

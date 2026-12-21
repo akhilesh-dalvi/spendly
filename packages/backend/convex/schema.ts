@@ -168,6 +168,16 @@ export default defineSchema({
 		.index("by_userId_key", ["userId", "key"])
 		.index("by_expiresAt", ["expiresAt"]),
 
+	cli_tag_deletion_confirmations: defineTable({
+		expiresAt: v.number(),
+		snapshot: v.string(),
+		tagId: v.id("tags"),
+		usedAt: v.optional(v.number()),
+		userId: v.id("users"),
+	})
+		.index("by_userId", ["userId"])
+		.index("by_expiresAt", ["expiresAt"]),
+
 	expense_cycles: defineTable({
 		createdAt: v.number(),
 		createdSource: v.optional(actionSourceValidator),

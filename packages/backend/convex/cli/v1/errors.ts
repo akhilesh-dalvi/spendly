@@ -166,6 +166,8 @@ const DOMAIN_CODE_MAP: Record<string, CliDomainErrorCode> = {
 	NOT_FOUND: "RESOURCE_NOT_FOUND",
 	PREFERRED_CURRENCY_CONFLICT: "PREFERRED_CURRENCY_CONFLICT",
 	RESOURCE_LIMIT_EXCEEDED: "RESOURCE_LIMIT_EXCEEDED",
+	TAG_DELETE_IMPACT_CHANGED: "DELETION_CONFIRMATION_INVALID",
+	TAG_DELETE_LIMIT: "RESOURCE_LIMIT_EXCEEDED",
 	TAG_NAME_CONFLICT: "TAG_NAME_CONFLICT",
 	TAG_NOT_FOUND: "RESOURCE_NOT_FOUND",
 	TAG_RENAME_CONFLICT: "TAG_RENAME_CONFLICT",
@@ -209,6 +211,10 @@ const DOMAIN_MESSAGE_OVERRIDES: Record<string, string> = {
 	EXPENSE_TOTAL_SCAN_LIMIT:
 		"Cannot total all matching expenses within the scan limit; narrow the date range",
 	INVALID_EXPENSE_SEARCH: "Search text must be 1–200 characters after trimming",
+	TAG_DELETE_IMPACT_CHANGED:
+		"The tag or its linked expenses changed; review a fresh deletion preview",
+	TAG_DELETE_LIMIT:
+		"Cannot verify or detach all linked expenses within the CLI deletion limits; nothing was deleted",
 };
 
 const readErrorCode = (error: unknown): string | undefined => {
