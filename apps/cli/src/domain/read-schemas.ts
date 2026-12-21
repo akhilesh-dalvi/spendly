@@ -163,6 +163,19 @@ export const tagSchema = z.object({
 	name: z.string(),
 });
 
+export const tagUsageListSchema = z.discriminatedUnion("complete", [
+	z.object({
+		complete: z.literal(true),
+		tags: tagSchema
+			.extend({ usageCount: z.number().int().nonnegative() })
+			.array(),
+	}),
+	z.object({
+		complete: z.literal(false),
+		tags: tagSchema.extend({ usageCount: z.null() }).array(),
+	}),
+]);
+
 const categoryStatSchema = z.object({
 	categoryId: idSchema.nullable(),
 	difference: z.number().finite().nullable(),
@@ -260,5 +273,5 @@ export type Context = z.infer<typeof contextSchema>;
 export type Cycle = z.infer<typeof cycleSchema>;
 export type Expense = z.infer<typeof expenseSchema>;
 export type Summary = z.infer<typeof summarySchema>;
-export type Tag = z.infer<typeof tagSchema>;
+export type TagUsageList = z.infer<typeof tagUsageListSchema>;
 export type Transaction = z.infer<typeof transactionSchema>;

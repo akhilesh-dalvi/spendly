@@ -39,6 +39,8 @@ const MAXIMUM_CATEGORY_TYPES = 1000;
 const MAXIMUM_CATEGORY_TYPE_USAGE_ROWS = 10_000;
 const MAXIMUM_CATEGORY_TYPE_USAGE_BYTES = 4_000_000;
 const MAXIMUM_SUMMARY_EXPENSES = 10_000;
+const MAXIMUM_TAG_USAGE_ROWS = 10_000;
+const MAXIMUM_TAG_USAGE_BYTES = 4_000_000;
 
 const toIsoTimestamp = (timestamp: number): string =>
 	new Date(timestamp).toISOString();
@@ -1199,21 +1201,85 @@ export const setCategoryVisibility = mutation({
 	returns: categoryVisibilityResult,
 });
 
+const listTagSummaries = async (ctx: QueryCtx, userId: Id<"users">) =>
+	(await listCliTags(ctx, userId))
+		.sort((left, right) => left.name.localeCompare(right.name))
+		.map((tag) => ({
+			createdAt: toIsoTimestamp(tag.createdAt),
+			id: tag._id,
+			name: tag.name,
+		}));
+
 export const listTags = query({
 	args: {},
 	handler: async (ctx) =>
 		await withCliErrors(async () => {
 			const user = await getCurrentUser(ctx);
-			const tags = await listCliTags(ctx, user._id);
-			return tags
-				.sort((left, right) => left.name.localeCompare(right.name))
-				.map((tag) => ({
-					createdAt: toIsoTimestamp(tag.createdAt),
-					id: tag._id,
-					name: tag.name,
-				}));
+			return await listTagSummaries(ctx, user._id);
 		}),
 	returns: v.array(tagSummaryValidator),
+});
+
+export const listTagsWithUsage = query({
+	args: {},
+	handler: async (ctx) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const tags = await listTagSummaries(ctx, user._id);
+			if (tags.length === 0) {
+				return { complete: true as const, tags: [] };
+			}
+
+			const scan = await ctx.db
+				.query("expenses")
+				.withIndex("by_userId_date", (q) => q.eq("userId", user._id))
+				.paginate({
+					cursor: null,
+					maximumBytesRead: MAXIMUM_TAG_USAGE_BYTES,
+					numItems: MAXIMUM_TAG_USAGE_ROWS + 1,
+				});
+			if (
+				!scan.isDone ||
+				scan.pageStatus === "SplitRequired" ||
+				scan.page.length > MAXIMUM_TAG_USAGE_ROWS
+			) {
+				return {
+					complete: false,
+					tags: tags.map((tag) => ({ ...tag, usageCount: null })),
+				} as const;
+			}
+
+			const counts = new Map(tags.map((tag) => [tag.id, 0]));
+			for (const { tagIds } of scan.page) {
+				for (const tagId of new Set(tagIds)) {
+					const count = counts.get(tagId);
+					if (count !== undefined) {
+						counts.set(tagId, count + 1);
+					}
+				}
+			}
+			return {
+				complete: true,
+				tags: tags.map((tag) => ({
+					...tag,
+					usageCount: counts.get(tag.id) ?? 0,
+				})),
+			} as const;
+		}),
+	returns: v.union(
+		v.object({
+			complete: v.literal(true),
+			tags: v.array(
+				v.object({ ...tagSummaryValidator.fields, usageCount: v.number() })
+			),
+		}),
+		v.object({
+			complete: v.literal(false),
+			tags: v.array(
+				v.object({ ...tagSummaryValidator.fields, usageCount: v.null() })
+			),
+		})
+	),
 });
 
 const tagCreateFields = { name: v.string() };

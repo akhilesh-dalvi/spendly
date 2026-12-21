@@ -378,10 +378,14 @@ export const registerReadCommands = (
 		.description("List, create, and rename expense tags");
 	tags
 		.command("list")
-		.description("List tags")
-		.action(async (_options, command: Command) => {
+		.description("List tags and their expense usage")
+		.option(
+			"--with-usage",
+			"include exact all-history counts in JSON, or fail if unavailable"
+		)
+		.action(async (options, command: Command) => {
 			const { runTagList } = await import("./read-actions.js");
-			await runTagList(command, runtime);
+			await runTagList(options, command, runtime);
 		});
 	tags
 		.command("add")

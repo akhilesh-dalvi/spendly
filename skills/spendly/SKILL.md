@@ -48,7 +48,7 @@ example, `REVISION_CONFLICT` requires a fresh read rather than a blind retry.
 | Find category types and usage          | `spendly category-types list --help`                            |
 | Rename or recolor a category type      | `spendly category-types edit --help`                            |
 | Delete a category type                 | `spendly category-types delete --help`                          |
-| Find tags                              | `spendly --agent --json --non-interactive tags --help`          |
+| Find tags or inspect expense usage     | `spendly tags list --help`                                      |
 | Find account types                     | `spendly --agent --json --non-interactive account-types --help` |
 
 Examples of help for a specific action:
@@ -87,6 +87,12 @@ one. `usageCount` counts category records across all cycles, including hidden
 categories, not expenses. `summary` only reports the selected cycle; if the
 list is unavailable or hits a scan limit, use Web’s Category Types page instead
 of inferring a global count from `summary`.
+
+For tag IDs, use plain JSON. When the user asks how many expenses use a tag,
+check `tags list --help` and add `--with-usage` to the JSON command if supported.
+`data[].usageCount` counts expenses referencing the tag across all dates. On
+`RESOURCE_LIMIT_EXCEEDED`, report usage as unknown, not zero. Even a verified
+zero is a point-in-time observation, not deletion approval.
 
 If the user needs a new type, check `category-types add --help`: type creation
 is a separate save that persists even if the category save is canceled. Cycle

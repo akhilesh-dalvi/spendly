@@ -42,6 +42,7 @@ import {
 	expenseWithSourceSchema,
 	summarySchema,
 	tagSchema,
+	tagUsageListSchema,
 	transactionPageSchema,
 } from "../domain/read-schemas.js";
 import { CliError } from "../errors.js";
@@ -1050,6 +1051,12 @@ export const operationDefinitions = {
 		inputSchema: noArgumentsSchema,
 		mode: "query",
 		outputSchema: tagSchema.array(),
+	},
+	"resources.listTagsWithUsage": {
+		functionName: "cli/v1/resources:listTagsWithUsage",
+		inputSchema: z.object({}).strict(),
+		mode: "query",
+		outputSchema: tagUsageListSchema,
 	},
 	"settings.previewCurrency": {
 		functionName: "cli/v1/settings:previewCurrency",

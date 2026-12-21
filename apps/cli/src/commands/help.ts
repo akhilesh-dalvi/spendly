@@ -1,6 +1,7 @@
 import type { Command } from "commander";
 
 interface CommandExamples {
+	default?: string;
 	flags: string;
 	guided?: string;
 }
@@ -162,7 +163,10 @@ const examples: Readonly<Record<string, CommandExamples>> = {
 		flags: 'spendly tags add --name "Work" --dry-run',
 		guided: 'spendly tags add --name "Work" --interactive',
 	},
-	"tags list": { flags: "spendly tags list" },
+	"tags list": {
+		default: "spendly tags list",
+		flags: "spendly tags list --json --with-usage",
+	},
 };
 
 const rootHelpGroups: Readonly<Record<string, string>> = {
@@ -208,6 +212,9 @@ export const addCommandExamples = (program: Command): void => {
 			continue;
 		}
 		const lines = ["", "Examples:"];
+		if (commandExamples.default) {
+			lines.push(`  Default: ${commandExamples.default}`);
+		}
 		if (commandExamples.guided) {
 			lines.push(`  Guided: ${commandExamples.guided}`);
 		}

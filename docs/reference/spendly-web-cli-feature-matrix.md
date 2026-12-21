@@ -9,7 +9,7 @@ Based on [Spendly web features and actions](spendly-web-action-inventory.md), wi
 
 **Scope:** This matrix includes features supported by Web, CLI, or both. Features unsupported on both are omitted. Counts are based on the support markers in the table, not a weighted parity score.
 
-**Overall:** 82 supported on both · 51 Web-only · 20 CLI-only · 153 total. Web supports 133/153; CLI supports 102/153.
+**Overall:** 83 supported on both · 50 Web-only · 20 CLI-only · 153 total. Web supports 133/153; CLI supports 103/153.
 
 **Implementation priorities:** **P1** = first (core entry/editing, assignment correctness, and essential CLI creation); **P2** = next (reporting, lifecycle management, workflow improvements, and broader feature coverage); **P3** = last (polish, advanced/destructive operations, integrations, and monetization). Within each priority, implement Web gaps before CLI gaps: **P1 Web → P1 CLI → P2 Web → P2 CLI → P3 Web → P3 CLI**. Existing features use **—**; **N/A** means an intentionally surface-specific control, not a proposed implementation gap. Availability counts reflect the source-level ✅/❌ markers, including N/A rows, not deployment state.
 
@@ -22,9 +22,9 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Priority | Web | CLI | Total |
 | --- | ---: | ---: | ---: |
 | P1 | 0 | 0 | 0 |
-| P2 | 0 | 2 | 2 |
+| P2 | 0 | 1 | 1 |
 | P3 | 0 | 0 | 0 |
-| **Total** | **0** | **2** | **2** |
+| **Total** | **0** | **1** | **1** |
 
 ## Dashboard and comparison
 
@@ -162,10 +162,10 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 
 ## Tags
 
-| Feature | Web (8/8) | CLI (4/8) | Web priority | CLI priority |
+| Feature | Web (8/8) | CLI (5/8) | Web priority | CLI priority |
 | --- | :---: | :---: | :---: | :---: |
 | List tags with names and creation dates | ✅ | ✅ | — | — |
-| View tag usage counts and In use/Unused status | ✅ | ❌ | — | P2 |
+| View tag usage counts and In use/Unused status | ✅ | ✅ (bounded expense scan) | — | — |
 | Search/filter/sort the tag-management list (not an expense tag selector) | ✅ | ❌ | — | ⏸️ Deferred |
 | Paginate tags on desktop | ✅ | ❌ | — | N/A |
 | Create a tag | ✅ | ✅ | — | — |

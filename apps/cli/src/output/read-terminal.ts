@@ -10,7 +10,7 @@ import type {
 	Expense,
 	ExpenseActionSource,
 	Summary,
-	Tag,
+	TagUsageList,
 	Transaction,
 	TransactionRead,
 } from "../domain/read-schemas.js";
@@ -197,17 +197,40 @@ export const renderCategoryTypes = (
 };
 
 export const renderTags = (
-	tags: Tag[],
+	usage: TagUsageList,
 	options: HumanRenderOptions = {}
-): string =>
-	renderHumanTable(
-		["NAME", "ID"],
-		tags.map((tag) => [escapeTerminalText(tag.name), tag.id]),
+): string => {
+	const table = renderHumanTable(
+		["NAME", "EXPENSES", "STATUS", "ID"],
+		usage.tags.map(({ id, name, usageCount }) => {
+			const label = escapeTerminalText(name);
+			if (usageCount === null) {
+				return [label, "—", "Unknown", id];
+			}
+			return [
+				label,
+				String(usageCount),
+				usageCount > 0 ? "In use" : "Unused",
+				id,
+			];
+		}),
 		{
 			...options,
 			emptyMessage: "No tags yet. Expenses can continue without tags.",
+			rightAlign: [1],
 		}
 	);
+	if (usage.complete) {
+		return table;
+	}
+	return [
+		table,
+		renderHumanLines(
+			["Expense scan limit reached. Tag usage counts are unavailable."],
+			options
+		),
+	].join("\n");
+};
 
 export const renderSummary = (
 	summary: Summary,

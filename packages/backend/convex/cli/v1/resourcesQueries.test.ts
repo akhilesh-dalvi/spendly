@@ -20,6 +20,103 @@ const setup = async () => {
 	return { cycle, owner, test, userId };
 };
 
+describe("CLI tag usage", () => {
+	const list = api.cli.v1.resources.listTagsWithUsage;
+
+	it("counts distinct owned expenses by tag ID across all dates and returns only tag fields and counts", async () => {
+		const { owner, test, userId } = await setup();
+		const other = test.withIdentity({ subject: "other-tag-owner" });
+		const otherUserId = await other.mutation(api.users.create, {
+			email: "other@example.com",
+		});
+		const travel = await owner.mutation(api.tags.create, { name: "Travel" });
+		const errands = await owner.mutation(api.tags.create, { name: "Errands" });
+		const otherTag = await other.mutation(api.tags.create, { name: "Travel" });
+
+		await test.run(async ({ db }) => {
+			const insert = async (
+				date: string,
+				tags: (typeof travel)[],
+				ownerId = userId
+			) =>
+				await db.insert("expenses", {
+					amount: 99,
+					createdAt: 0,
+					date,
+					spentOn: "Synthetic expense",
+					tagIds: tags,
+					userId: ownerId,
+				});
+			await insert("2025-01-01", [travel, travel, otherTag]);
+			await insert("2026-01-08", [travel]);
+			await insert("2026-01-09", []);
+			await insert("2026-01-10", [errands, otherTag], otherUserId);
+		});
+
+		const summaries = await owner.query(api.cli.v1.resources.listTags, {});
+		expect(summaries.map((tag) => tag.id)).toEqual([errands, travel]);
+		expect(await owner.query(list, {})).toEqual({
+			complete: true,
+			tags: summaries.map((tag) => ({
+				...tag,
+				usageCount: tag.id === travel ? 2 : 0,
+			})),
+		});
+		await expect(test.query(list, {})).rejects.toMatchObject({
+			data: { code: "AUTHENTICATION_REQUIRED" },
+		});
+	});
+
+	it("allows 10,000 expenses but returns no counts above the row limit", async () => {
+		const { owner, test, userId } = await setup();
+		const tagId = await owner.mutation(api.tags.create, { name: "Travel" });
+		const insert = async (count: number) =>
+			await test.run(async ({ db }) => {
+				await forEachSequential(Array.from({ length: count }), async () => {
+					await db.insert("expenses", {
+						amount: 1,
+						createdAt: 0,
+						date: "2026-01-03",
+						tagIds: [tagId],
+						userId,
+					});
+				});
+			});
+		await insert(10_000);
+		expect(await owner.query(list, {})).toMatchObject({
+			complete: true,
+			tags: [{ id: tagId, usageCount: 10_000 }],
+		});
+		await insert(1);
+		expect(await owner.query(list, {})).toMatchObject({
+			complete: false,
+			tags: [{ id: tagId, usageCount: null }],
+		});
+	});
+
+	it("returns no counts when the expense byte limit interrupts the scan and skips it without tags", async () => {
+		const { owner, test, userId } = await setup();
+		const spentOn = "a".repeat(900_000);
+		await test.run(async ({ db }) => {
+			await forEachSequential(Array.from({ length: 5 }), async () => {
+				await db.insert("expenses", {
+					amount: 1,
+					createdAt: 0,
+					date: "2026-01-03",
+					spentOn,
+					userId,
+				});
+			});
+		});
+		expect(await owner.query(list, {})).toEqual({ complete: true, tags: [] });
+		const tagId = await owner.mutation(api.tags.create, { name: "Errands" });
+		expect(await owner.query(list, {})).toMatchObject({
+			complete: false,
+			tags: [{ id: tagId, usageCount: null }],
+		});
+	});
+});
+
 describe("CLI category type edit", () => {
 	const preview = api.cli.v1.resources.previewCategoryTypeEdit;
 	const edit = api.cli.v1.resources.editCategoryType;

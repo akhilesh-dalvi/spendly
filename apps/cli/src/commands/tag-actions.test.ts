@@ -215,13 +215,17 @@ describe("tags rename", () => {
 		expect(preview).not.toContain(renamePreview.beforeName);
 		expect(mutation).not.toHaveBeenCalled();
 
-		query.mockResolvedValueOnce([
-			{
-				createdAt: "2026-01-01T00:00:00.000Z",
-				id: renamed.id,
-				name: renamePreview.beforeName,
-			},
-		]);
+		query.mockResolvedValueOnce({
+			complete: true,
+			tags: [
+				{
+					createdAt: "2026-01-01T00:00:00.000Z",
+					id: renamed.id,
+					name: renamePreview.beforeName,
+					usageCount: 1,
+				},
+			],
+		});
 		expect(await runCli(["tags", "list"], runtime)).toBe(0);
 		expect(stdout()).toContain("Work\\u{1b}[31m\\u{a}\\u{202e}");
 		expect(stdout()).toContain(renamed.id);

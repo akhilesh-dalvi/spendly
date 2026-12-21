@@ -5,6 +5,7 @@ import type { RuntimeConfig } from "../config.js";
 import {
 	accountSchema,
 	expensePageSchema,
+	tagSchema,
 	transactionPageSchema,
 } from "../domain/read-schemas.js";
 import { CLI_EXIT_CODE } from "../errors.js";
@@ -92,6 +93,13 @@ const createFixtureQuery =
 			"cli/v1/resources:listCategories": resourcesFixture.categories,
 			"cli/v1/resources:listCycles": resourcesFixture.cycles,
 			"cli/v1/resources:listTags": resourcesFixture.tags,
+			"cli/v1/resources:listTagsWithUsage": {
+				complete: true,
+				tags: tagSchema
+					.array()
+					.parse(resourcesFixture.tags)
+					.map((tag) => ({ ...tag, usageCount: 1 })),
+			},
 			...overrides,
 		};
 		if (!(functionName in responses)) {
@@ -107,6 +115,127 @@ const comparisonMerged = /Transit +3\.00 \/ 10\.00 \[2 merged, 1 hidden\] +—/u
 
 const travelRow = /Travel +2 +#14b8a6 +type-travel/u;
 const unusedRow = /Unused +0 +— +type-unused/u;
+
+const errandsTagRow = /Errands +0 +Unused +tag-errands/u;
+const travelTagRow = /Travel +3 +In use +tag-travel/u;
+const unknownTagRow = /Errands +— +Unknown +tag-errands/u;
+
+describe("tags list", () => {
+	const args = ["tags", "list"];
+	const route = "cli/v1/resources:listTagsWithUsage";
+	const tags = [
+		{
+			createdAt: "2026-01-12T10:00:00.000Z",
+			id: "tag-errands",
+			name: "Errands",
+		},
+		{ createdAt: "2026-01-13T10:00:00.000Z", id: "tag-travel", name: "Travel" },
+	];
+	const withCounts = tags.map((tag, index) => ({
+		...tag,
+		usageCount: index * 3,
+	}));
+	const complete = { complete: true, tags: withCounts };
+	const incomplete = {
+		complete: false,
+		tags: tags.map((tag) => ({ ...tag, usageCount: null })),
+	};
+
+	it("shows both the default table and opt-in JSON examples in help", async () => {
+		const test = createTestRuntime(createFixtureQuery());
+		expect(await runCli([...args, "--help"], test.runtime)).toBe(
+			CLI_EXIT_CODE.success
+		);
+		expect(test.getStdout()).toContain("Default: spendly tags list\n");
+		expect(test.getStdout()).toContain(
+			"spendly tags list --json --with-usage\n"
+		);
+		expect(test.getStderr()).toBe("");
+	});
+
+	it("shows exact expense counts, statuses, and IDs by default", async () => {
+		const test = createTestRuntime(createFixtureQuery({ [route]: complete }));
+		expect(await runCli(args, test.runtime)).toBe(CLI_EXIT_CODE.success);
+		expect(test.getStdout()).toMatch(errandsTagRow);
+		expect(test.getStdout()).toMatch(travelTagRow);
+		expect(test.getStderr()).toBe("");
+	});
+
+	it.each([
+		{
+			expectedRoute: "cli/v1/resources:listTags",
+			expectedTags: tags,
+			extraFlags: [],
+		},
+		{
+			expectedRoute: route,
+			expectedTags: withCounts,
+			extraFlags: ["--with-usage"],
+		},
+	])(
+		"returns the requested JSON contract with $extraFlags",
+		async ({ extraFlags, expectedRoute, expectedTags }) => {
+			const calls: Array<{
+				args: Readonly<Record<string, unknown>>;
+				name: string;
+			}> = [];
+			const test = createTestRuntime(
+				createFixtureQuery(
+					{ [route]: complete, "cli/v1/resources:listTags": tags },
+					calls
+				)
+			);
+			expect(
+				await runCli(
+					[...args, "--json", "--non-interactive", ...extraFlags],
+					test.runtime
+				)
+			).toBe(CLI_EXIT_CODE.success);
+			expect(calls).toEqual([{ args: {}, name: expectedRoute }]);
+			expect(JSON.parse(test.getStdout())).toEqual({
+				data: expectedTags,
+				meta: {},
+				schemaVersion: 1,
+			});
+			expect(test.getStderr()).toBe("");
+		}
+	);
+
+	it("keeps tags visible without claiming they are unused after an incomplete scan", async () => {
+		const test = createTestRuntime(createFixtureQuery({ [route]: incomplete }));
+		expect(await runCli(args, test.runtime)).toBe(CLI_EXIT_CODE.success);
+		expect(test.getStdout()).toMatch(unknownTagRow);
+		expect(test.getStdout()).toContain("Expense scan limit reached.");
+		expect(test.getStdout()).not.toContain("Unused");
+	});
+
+	it("fails instead of returning partial data when JSON requests exact usage", async () => {
+		const test = createTestRuntime(createFixtureQuery({ [route]: incomplete }));
+		expect(
+			await runCli([...args, "--json", "--with-usage"], test.runtime)
+		).toBe(CLI_EXIT_CODE.internal);
+		expect(JSON.parse(test.getStdout())).toEqual({
+			error: {
+				code: "RESOURCE_LIMIT_EXCEEDED",
+				details: {},
+				message: expect.stringContaining("Omit --with-usage"),
+				retryable: false,
+			},
+			schemaVersion: 1,
+		});
+		expect(test.getStderr()).toBe("");
+	});
+
+	it("explains an empty tag list without showing a limit warning", async () => {
+		const test = createTestRuntime(
+			createFixtureQuery({ [route]: { complete: true, tags: [] } })
+		);
+		expect(await runCli(args, test.runtime)).toBe(CLI_EXIT_CODE.success);
+		expect(test.getStdout()).toBe(
+			"No tags yet. Expenses can continue without tags.\n"
+		);
+	});
+});
 
 describe("category-types list", () => {
 	const args = ["category-types", "list"];

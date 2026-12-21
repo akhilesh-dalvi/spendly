@@ -1197,20 +1197,34 @@ export const runCategoryTypeList = async (
 };
 
 export const runTagList = async (
+	options: { withUsage?: boolean },
 	command: Command,
 	runtime: CliRuntime
 ): Promise<void> => {
 	await withBackend(command, runtime, async (context) => {
-		const tags = await queryParsed(
-			context,
-			"resources.listTags",
-			{},
-			tagSchema.array()
+		const { json } = context.globalOptions;
+		if (json && !options.withUsage) {
+			const tags = await context.operations.invoke("resources.listTags", {});
+			writeReadSuccess({ context, data: tags, human: "", runtime });
+			return;
+		}
+
+		const usage = await context.operations.invoke(
+			"resources.listTagsWithUsage",
+			{}
 		);
+		if (json && !usage.complete) {
+			throw new CliError(
+				"RESOURCE_LIMIT_EXCEEDED",
+				"Tag usage exceeds the expense scan limit. No counts were returned. Omit --with-usage to list tags without counts."
+			);
+		}
 		writeReadSuccess({
 			context,
-			data: tags,
-			human: renderTags(tags, resolveHumanRenderOptions(runtime.stdout)),
+			data: usage.tags,
+			human: json
+				? ""
+				: renderTags(usage, resolveHumanRenderOptions(runtime.stdout)),
 			runtime,
 		});
 	});
