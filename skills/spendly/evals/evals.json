@@ -86,7 +86,7 @@
       "files": [],
       "expectations": [
         "Gets both account IDs and current revisions",
-        "Explains that transfers use different active accounts with matching currencies",
+        "Explains that transfers use two distinct active accounts and the user's preferred currency without conversion",
         "Uses accounts transfer --help to find the options",
         "Explains the negative source balance in the preview",
         "Describes saving with a key and reporting both resulting balances",
