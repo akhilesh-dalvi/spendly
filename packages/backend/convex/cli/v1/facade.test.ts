@@ -2119,6 +2119,33 @@ describe("cli/v1 facade", () => {
 		);
 	});
 
+	it.each(["from", "to"] as const)(
+		"rejects an explicitly empty %s date bound for list, search and totals",
+		async (bound) => {
+			const test = createBackendTest();
+			const { client } = await createAuthenticatedUser(
+				test,
+				"empty-expense-date"
+			);
+			const filters = { [bound]: "" };
+			await expectCliError(
+				client.query(api.cli.v1.expenses.list, filters),
+				"INVALID_INPUT"
+			);
+			await expectCliError(
+				client.query(api.cli.v1.expenses.search, {
+					...filters,
+					search: "rail",
+				}),
+				"INVALID_INPUT"
+			);
+			await expectCliError(
+				client.query(api.cli.v1.expenses.totals, filters),
+				"INVALID_INPUT"
+			);
+		}
+	);
+
 	it("totals archived and unassigned expenses using the preferred currency", async () => {
 		const test = createBackendTest();
 		const owner = await createAuthenticatedUser(test, "total-currency");

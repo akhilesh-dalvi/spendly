@@ -371,8 +371,8 @@ const validateExpenseListOptions = (
 			"An exact category name requires --cycle-id or --cycle"
 		);
 	}
-	const from = options.from ? parseDate(options.from) : undefined;
-	const to = options.to ? parseDate(options.to) : undefined;
+	const from = options.from === undefined ? undefined : parseDate(options.from);
+	const to = options.to === undefined ? undefined : parseDate(options.to);
 	if (from && to && from > to) {
 		throw new CliError("INVALID_INPUT", "--from cannot be after --to");
 	}

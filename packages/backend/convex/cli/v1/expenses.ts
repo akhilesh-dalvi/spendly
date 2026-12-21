@@ -171,10 +171,10 @@ const validateListOptions = (args: {
 	) {
 		throw new ConvexError("INVALID_FILTERS");
 	}
-	if (args.from) {
+	if (args.from !== undefined) {
 		validateLocalDate(args.from);
 	}
-	if (args.to) {
+	if (args.to !== undefined) {
 		validateLocalDate(args.to);
 	}
 	if (args.from && args.to && args.from > args.to) {

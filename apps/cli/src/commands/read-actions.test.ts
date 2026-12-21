@@ -673,6 +673,44 @@ describe("expense action origin", () => {
 	});
 });
 
+describe("expense date filters", () => {
+	it.each([
+		["list", [], "--from"],
+		["list", [], "--to"],
+		["list", ["--search", "rail"], "--from"],
+		["list", ["--search", "rail"], "--to"],
+		["totals", [], "--from"],
+		["totals", [], "--to"],
+	] as const)(
+		"rejects empty date bounds for %s %j %s before querying",
+		async (command, filters, bound) => {
+			const calls: Array<{
+				args: Readonly<Record<string, unknown>>;
+				name: string;
+			}> = [];
+			const setup = createTestRuntime(createFixtureQuery({}, calls));
+			expect(
+				await runCli(
+					[
+						"expenses",
+						command,
+						...filters,
+						bound,
+						"",
+						"--json",
+						"--non-interactive",
+					],
+					setup.runtime
+				)
+			).toBe(CLI_EXIT_CODE.invalidInput);
+			expect(JSON.parse(setup.getStdout())).toMatchObject({
+				error: { code: "INVALID_INPUT" },
+			});
+			expect(calls).toEqual([]);
+		}
+	);
+});
+
 describe("expense history search", () => {
 	it("continues through empty windows and preserves the JSON contract", async () => {
 		const fixture = createFixtureQuery({
