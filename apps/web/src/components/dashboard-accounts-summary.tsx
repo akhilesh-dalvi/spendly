@@ -25,9 +25,9 @@ export function DashboardAccountsSummary({
 		<div className="overflow-hidden rounded-2xl border bg-card/50 shadow-sm">
 			<AccountBalanceOverview
 				activeAccountCount={summary.accounts.length}
+				balance={summary.totals[0]}
 				defaultAccountName={defaultAccount?.name}
 				defaultAccountTypeName={defaultAccount?.accountTypeName}
-				totals={summary.totals}
 			/>
 			{showAccountOnboarding ? <AccountOnboardingNudge /> : null}
 		</div>

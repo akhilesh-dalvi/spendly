@@ -6,12 +6,16 @@ import { mutation, query } from "../../_generated/server";
 import {
 	createAccountType,
 	getAccountTypeAfterWrite,
+	isAccountTypeInUse,
+	nextAccountTypeUpdatedAt,
 	prepareAccountTypeCreate,
 	prepareAccountTypeUpdate,
 	validateAccountTypeOwnership,
 } from "../../accountTypeHelpers";
 import { accountTypeBalanceNatureValidator } from "../../accountTypeValidators";
+import { resolveCliActionSource } from "../../domain/actionSource";
 import {
+	DELETION_CONFIRMATION_LIFETIME_MS,
 	executeIdempotentMutation,
 	fingerprintRequest,
 } from "../../domain/idempotency";
@@ -132,6 +136,142 @@ export const create = mutation({
 	returns: v.object({ ...createInput, id: v.id("account_types") }),
 });
 
+const deleteView = v.object({
+	id: v.id("account_types"),
+	isArchived: v.boolean(),
+	name: v.string(),
+});
+
+const presentDeleteView = (type: Doc<"account_types">) => ({
+	id: type._id,
+	isArchived: type.isArchived ?? false,
+	name: type.name,
+});
+
+const loadDeleteType = async (
+	ctx: QueryCtx,
+	userId: Id<"users">,
+	id: string
+) => {
+	const accountTypeId = ctx.db.normalizeId("account_types", id);
+	if (!accountTypeId) {
+		throw new ConvexError("ACCOUNT_TYPE_NOT_FOUND");
+	}
+	return await validateAccountTypeOwnership(ctx, accountTypeId, userId);
+};
+
+const snapshotDeleteType = async (type: Doc<"account_types">) =>
+	await fingerprintRequest({
+		accountType: presentEditView(type),
+		updatedAt: type.updatedAt ?? type.createdAt,
+	});
+
+export const previewDelete = mutation({
+	args: { accountTypeId: v.string() },
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const type = await loadDeleteType(ctx, user._id, args.accountTypeId);
+			const accountType = presentDeleteView(type);
+			if (await isAccountTypeInUse(ctx, type._id)) {
+				return {
+					accountType,
+					blockedReason: "ACCOUNT_TYPE_IN_USE" as const,
+					canDelete: false as const,
+				};
+			}
+			const expiresAt = Date.now() + DELETION_CONFIRMATION_LIFETIME_MS;
+			const confirmationToken = await ctx.db.insert(
+				"cli_account_type_deletion_confirmations",
+				{
+					accountTypeId: type._id,
+					expiresAt,
+					snapshot: await snapshotDeleteType(type),
+					userId: user._id,
+				}
+			);
+			return {
+				accountType,
+				canDelete: true as const,
+				confirmationToken,
+				expiresAt: new Date(expiresAt).toISOString(),
+			};
+		}),
+	returns: v.union(
+		v.object({
+			accountType: deleteView,
+			blockedReason: v.literal("ACCOUNT_TYPE_IN_USE"),
+			canDelete: v.literal(false),
+		}),
+		v.object({
+			accountType: deleteView,
+			canDelete: v.literal(true),
+			confirmationToken: v.id("cli_account_type_deletion_confirmations"),
+			expiresAt: v.string(),
+		})
+	),
+});
+
+export const deleteType = mutation({
+	args: {
+		accountTypeId: v.string(),
+		agent: v.optional(v.boolean()),
+		confirmationToken: v.string(),
+		idempotencyKey: v.string(),
+	},
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const { agent, idempotencyKey, ...request } = args;
+			return await executeIdempotentMutation(ctx, {
+				execute: async () => {
+					const tokenId = ctx.db.normalizeId(
+						"cli_account_type_deletion_confirmations",
+						request.confirmationToken
+					);
+					const token = tokenId ? await ctx.db.get(tokenId) : null;
+					if (
+						!token ||
+						token.userId !== user._id ||
+						token.accountTypeId !== request.accountTypeId ||
+						token.usedAt !== undefined
+					) {
+						throw new ConvexError("DELETION_CONFIRMATION_INVALID");
+					}
+					const now = Date.now();
+					if (token.expiresAt <= now) {
+						throw new ConvexError("DELETION_CONFIRMATION_EXPIRED");
+					}
+					const type = await loadDeleteType(
+						ctx,
+						user._id,
+						request.accountTypeId
+					);
+					if (await isAccountTypeInUse(ctx, type._id)) {
+						throw new ConvexError("ACCOUNT_TYPE_IN_USE");
+					}
+					if ((await snapshotDeleteType(type)) !== token.snapshot) {
+						throw new ConvexError("DELETION_CONFIRMATION_INVALID");
+					}
+					await ctx.db.delete(type._id);
+					await ctx.db.patch(token._id, { usedAt: now });
+					return {
+						accountType: presentDeleteView(type),
+						deleted: true as const,
+					};
+				},
+				key: idempotencyKey,
+				operation: "accountTypes.delete",
+				request: { ...request, source: resolveCliActionSource(agent) },
+				userId: user._id,
+			});
+		}),
+	returns: v.object({
+		accountType: deleteView,
+		deleted: v.literal(true),
+	}),
+});
+
 const editInput = v.object({
 	accountTypeId: v.string(),
 	balanceNature: v.optional(accountTypeBalanceNatureValidator),
@@ -140,7 +280,111 @@ const editInput = v.object({
 	name: v.optional(v.string()),
 });
 
-const editSnapshotPattern = /^[a-f0-9]{64}$/u;
+const snapshotPattern = /^[a-f0-9]{64}$/u;
+
+const lifecycleInput = {
+	accountTypeId: v.string(),
+	isArchived: v.boolean(),
+};
+
+const lifecycleResult = v.object({
+	changed: v.boolean(),
+	id: v.id("account_types"),
+	isArchived: v.boolean(),
+	name: v.string(),
+});
+
+const prepareLifecycle = async (
+	ctx: QueryCtx,
+	userId: Id<"users">,
+	input: { accountTypeId: string; isArchived: boolean }
+) => {
+	const id = ctx.db.normalizeId("account_types", input.accountTypeId);
+	const current = id === null ? null : await ctx.db.get(id);
+	if (current?.userId !== userId) {
+		throw new ConvexError("ACCOUNT_TYPE_NOT_FOUND");
+	}
+	const before = { isArchived: current.isArchived ?? false };
+	const after = { isArchived: input.isArchived };
+	const lifecycleSnapshot = await fingerprintRequest({
+		before: presentEditView(current),
+		input,
+		operation: "accountTypes.setLifecycle",
+		updatedAt: current.updatedAt ?? current.createdAt,
+	});
+	return {
+		current,
+		preview: {
+			after,
+			before,
+			changed: before.isArchived !== after.isArchived,
+			id: current._id,
+			lifecycleSnapshot,
+			name: current.name,
+		},
+	};
+};
+
+export const previewLifecycle = query({
+	args: lifecycleInput,
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			return (await prepareLifecycle(ctx, user._id, args)).preview;
+		}),
+	returns: lifecycleResult.omit("isArchived").extend({
+		after: v.object({ isArchived: v.boolean() }),
+		before: v.object({ isArchived: v.boolean() }),
+		lifecycleSnapshot: v.string(),
+	}),
+});
+
+export const setLifecycle = mutation({
+	args: {
+		...lifecycleInput,
+		agent: v.optional(v.boolean()),
+		expectedLifecycleSnapshot: v.string(),
+		idempotencyKey: v.string(),
+	},
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const { agent, expectedLifecycleSnapshot, idempotencyKey, ...input } =
+				args;
+			if (!snapshotPattern.test(expectedLifecycleSnapshot)) {
+				throw new ConvexError("INVALID_INPUT");
+			}
+			return await executeIdempotentMutation(ctx, {
+				execute: async () => {
+					const { current, preview } = await prepareLifecycle(
+						ctx,
+						user._id,
+						input
+					);
+					if (preview.lifecycleSnapshot !== expectedLifecycleSnapshot) {
+						throw new ConvexError("ACCOUNT_TYPE_LIFECYCLE_CONFLICT");
+					}
+					if (preview.changed) {
+						await ctx.db.patch(current._id, {
+							isArchived: input.isArchived,
+							updatedAt: nextAccountTypeUpdatedAt(current),
+						});
+					}
+					return {
+						changed: preview.changed,
+						id: current._id,
+						isArchived: input.isArchived,
+						name: current.name,
+					};
+				},
+				key: idempotencyKey,
+				operation: "accountTypes.setLifecycle",
+				request: { ...input, agent, expectedLifecycleSnapshot },
+				userId: user._id,
+			});
+		}),
+	returns: lifecycleResult,
+});
 
 const prepareEdit = async (
 	ctx: QueryCtx,
@@ -231,7 +475,7 @@ export const edit = mutation({
 		await withCliErrors(async () => {
 			const user = await getCurrentUser(ctx);
 			const { agent, expectedEditSnapshot, idempotencyKey, ...input } = args;
-			if (!editSnapshotPattern.test(expectedEditSnapshot)) {
+			if (!snapshotPattern.test(expectedEditSnapshot)) {
 				throw new ConvexError("INVALID_INPUT");
 			}
 			return await executeIdempotentMutation(ctx, {
@@ -246,7 +490,7 @@ export const edit = mutation({
 					}
 					await ctx.db.patch(accountTypeId, {
 						...patch,
-						updatedAt: Date.now(),
+						updatedAt: nextAccountTypeUpdatedAt(current),
 					});
 					return presentAccountType(
 						await getAccountTypeAfterWrite(ctx, accountTypeId)

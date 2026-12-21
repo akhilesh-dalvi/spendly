@@ -34,7 +34,7 @@ const activeSummary = {
 };
 
 describe("dashboard budget and tracked funds", () => {
-	it("shows the remaining active budget, utilization and separately denominated balances", () => {
+	it("shows the remaining active budget, utilization and the preferred-currency balance", () => {
 		service.currency = "INR";
 		render(
 			<DashboardSummary
@@ -43,10 +43,7 @@ describe("dashboard budget and tracked funds", () => {
 						{ accountTypeName: "Checking", isDefault: true, name: "Bank" },
 						{ accountTypeName: "Liability", isDefault: false, name: "Credit" },
 					],
-					totals: [
-						{ currency: "USD", total: 1250 },
-						{ currency: "INR", total: -500 },
-					],
+					totals: [{ currency: "INR", total: 750 }],
 				}}
 				summary={activeSummary}
 			/>
@@ -65,11 +62,9 @@ describe("dashboard budget and tracked funds", () => {
 				.firstElementChild
 		).toHaveStyle({ transform: "translateX(-75%)" });
 		const funds = screen.getByRole("region", { name: "Tracked funds" });
-		expect(funds).toHaveTextContent("$1,250.00");
-		expect(funds).toHaveTextContent("-₹500.00");
+		expect(funds).toHaveTextContent("₹750.00");
 		expect(funds).toHaveTextContent("Across 2 accounts");
 		expect(funds).toHaveTextContent("Bank · Checking");
-		expect(funds).toHaveTextContent("Balances stay separate2 currencies");
 	});
 
 	it.each([
@@ -207,7 +202,7 @@ describe("dashboard budget and tracked funds", () => {
 });
 
 describe("account-only dashboard", () => {
-	it("shows the default account and multiple currencies without a cycle", () => {
+	it("shows the default account and tracked balance without a cycle", () => {
 		render(
 			<DashboardAccountsSummary
 				summary={{
@@ -215,17 +210,13 @@ describe("account-only dashboard", () => {
 						{ accountTypeName: "Wallet", isDefault: false, name: "Travel" },
 						{ accountTypeName: "Bank", isDefault: true, name: "Daily" },
 					],
-					totals: [
-						{ currency: "USD", total: 200 },
-						{ currency: "EUR", total: -40 },
-					],
+					totals: [{ currency: "USD", total: 160 }],
 				}}
 			/>
 		);
 		expect(screen.getByRole("heading", { name: "Daily" })).toBeVisible();
 		expect(screen.getByText("Bank")).toBeVisible();
-		expect(screen.getByRole("heading", { name: "$200.00" })).toBeVisible();
-		expect(screen.getByRole("heading", { name: "-€40.00" })).toBeVisible();
+		expect(screen.getByRole("heading", { name: "$160.00" })).toBeVisible();
 		expect(screen.getByText("Across 2 accounts")).toBeVisible();
 		expect(
 			screen.queryByText("Make every expense update a balance")
@@ -249,8 +240,8 @@ describe("account-only dashboard", () => {
 		const { container } = render(
 			<AccountBalanceOverview
 				activeAccountCount={1}
+				balance={{ currency: "USD", total: 15 }}
 				defaultAccountName="Cash"
-				totals={[{ currency: "USD", total: 15 }]}
 			/>
 		);
 		expect(screen.getByText("Across 1 account")).toBeVisible();

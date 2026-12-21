@@ -3,7 +3,7 @@ import {
 	paginationResultValidator,
 } from "convex/server";
 import { ConvexError, v } from "convex/values";
-import type { Doc, Id } from "./_generated/dataModel";
+import type { Doc } from "./_generated/dataModel";
 import {
 	type MutationCtx,
 	mutation,
@@ -22,6 +22,7 @@ import {
 	prepareAccountCreate,
 	prepareBalanceAdjustment,
 	prepareTransfer,
+	withoutStoredAccountCurrency,
 } from "./domain/accountOperations";
 import { actionSourceValidator } from "./domain/actionSource";
 import { getCurrentUser, validateAccountOwnership } from "./helpers";
@@ -54,7 +55,6 @@ const accountDocumentFields = {
 	accountTypeId: v.id("account_types"),
 	createdAt: v.number(),
 	createdSource: v.optional(actionSourceValidator),
-	currency: v.optional(v.string()),
 	currentBalance: v.number(),
 	isArchived: v.optional(v.boolean()),
 	lastModifiedSource: v.optional(actionSourceValidator),
@@ -100,10 +100,10 @@ const normalizeResultLimit = (limit: number | undefined, fallback: number) => {
 const resolveAccount = async (
 	ctx: QueryCtx | MutationCtx,
 	account: Doc<"accounts">,
-	userId: Id<"users">
+	user: Doc<"users">
 ) => ({
-	...account,
-	...(await resolveAccountTypeMetadata(ctx, account.accountTypeId, userId)),
+	...withoutStoredAccountCurrency(account),
+	...(await resolveAccountTypeMetadata(ctx, account.accountTypeId, user._id)),
 });
 
 export const list = query({
@@ -131,7 +131,7 @@ export const list = query({
 		});
 
 		return await Promise.all(
-			sortedAccounts.map((account) => resolveAccount(ctx, account, user._id))
+			sortedAccounts.map((account) => resolveAccount(ctx, account, user))
 		);
 	},
 	returns: v.array(resolvedAccountValidator),
@@ -162,8 +162,7 @@ export const getSummary = query({
 			.map((account) => ({
 				_id: account._id,
 				accountTypeId: account.accountTypeId,
-				currency:
-					normalizeCurrencyCode(account.currency ?? user.currency) ?? "USD",
+				currency: normalizeCurrencyCode(user.currency) ?? "USD",
 				currentBalance: account.currentBalance,
 				isDefault: user.defaultAccountId === account._id,
 				name: account.name,
@@ -180,22 +179,18 @@ export const getSummary = query({
 			}))
 		);
 
-		const totalsByCurrency = new Map<string, number>();
-		for (const account of activeAccounts) {
-			totalsByCurrency.set(
-				account.currency,
-				(totalsByCurrency.get(account.currency) ?? 0) + account.currentBalance
-			);
-		}
+		const total = activeAccounts.reduce(
+			(sum, account) => sum + account.currentBalance,
+			0
+		);
 
 		return {
 			accounts: activeAccounts,
 			accountsOnboardingStatus: user.accountsOnboardingStatus,
 			hasMoreAccounts,
-			totals: Array.from(totalsByCurrency, ([currency, total]) => ({
-				currency,
-				total,
-			})).sort((a, b) => a.currency.localeCompare(b.currency)),
+			totals: activeAccounts.length
+				? [{ currency: normalizeCurrencyCode(user.currency) ?? "USD", total }]
+				: [],
 		};
 	},
 	returns: v.object({
@@ -236,7 +231,7 @@ export const get = query({
 			args.accountId,
 			user._id
 		);
-		return await resolveAccount(ctx, account, user._id);
+		return await resolveAccount(ctx, account, user);
 	},
 	returns: resolvedAccountValidator,
 });
@@ -244,7 +239,6 @@ export const get = query({
 export const create = mutation({
 	args: {
 		accountTypeId: v.id("account_types"),
-		currency: v.optional(v.string()),
 		date: v.optional(v.string()),
 		name: v.string(),
 		startingBalance: v.number(),
@@ -257,7 +251,7 @@ export const create = mutation({
 			source: "web",
 			user,
 		});
-		return await resolveAccount(ctx, account, user._id);
+		return await resolveAccount(ctx, account, user);
 	},
 	returns: resolvedAccountValidator,
 });
@@ -266,7 +260,6 @@ export const update = mutation({
 	args: {
 		accountId: v.id("accounts"),
 		accountTypeId: v.optional(v.id("account_types")),
-		currency: v.optional(v.string()),
 		name: v.optional(v.string()),
 	},
 	handler: async (ctx, args) => {
@@ -277,7 +270,7 @@ export const update = mutation({
 			source: "web",
 			userId: user._id,
 		});
-		return await resolveAccount(ctx, account, user._id);
+		return await resolveAccount(ctx, account, user);
 	},
 	returns: resolvedAccountValidator,
 });
@@ -299,7 +292,6 @@ export const createOnboardingAccount = mutation({
 			accountTypeId: args.accountTypeId,
 			name: args.name,
 			now,
-			persistCurrency: false,
 			startingBalance: args.openingBalance,
 			user,
 		});
@@ -334,7 +326,7 @@ export const archive = mutation({
 			source: "web",
 			user,
 		});
-		return await resolveAccount(ctx, account, user._id);
+		return await resolveAccount(ctx, account, user);
 	},
 	returns: resolvedAccountValidator,
 });
@@ -350,7 +342,7 @@ export const updateBalance = mutation({
 		const user = await getCurrentUser(ctx);
 		const prepared = await prepareBalanceAdjustment(ctx, { ...args, user });
 		const { account } = await commitBalanceAdjustment(ctx, prepared, "web");
-		return await resolveAccount(ctx, account, user._id);
+		return await resolveAccount(ctx, account, user);
 	},
 	returns: resolvedAccountValidator,
 });
@@ -368,8 +360,8 @@ export const transfer = mutation({
 		const prepared = await prepareTransfer(ctx, { ...args, user });
 		const result = await commitTransfer(ctx, prepared, "web");
 		return {
-			fromAccount: await resolveAccount(ctx, result.fromAccount, user._id),
-			toAccount: await resolveAccount(ctx, result.toAccount, user._id),
+			fromAccount: await resolveAccount(ctx, result.fromAccount, user),
+			toAccount: await resolveAccount(ctx, result.toAccount, user),
 			transfer: result.transfer,
 		};
 	},

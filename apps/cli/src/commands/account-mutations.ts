@@ -30,12 +30,6 @@ export const registerAccountMutationCommands = (
 		)
 		.addOption(
 			new Option(
-				"--if-account-currency-mode <mode>",
-				"expected account currency mode"
-			).choices(["fixed", "inherited"])
-		)
-		.addOption(
-			new Option(
 				"--if-balance-nature <nature>",
 				"expected account type balance nature from a reviewed preview"
 			).choices(["asset", "liability"])

@@ -19,7 +19,9 @@ import {
 } from "../../domain/idempotency";
 import { getRevision } from "../../domain/revisions";
 import { getCurrentUser, validateCycleOwnership } from "../../helpers";
+import { compareCycles, cycleComparisonValidator } from "./cycleComparison";
 import { withCliErrors } from "./errors";
+import { getEffectivePreferredCurrency } from "./financialCurrency";
 import { presentCycleDetail } from "./presenters";
 import {
 	copiedCategoryProposalValidator,
@@ -91,6 +93,19 @@ export const get = query({
 			);
 		}),
 	returns: cycleDetailValidator,
+});
+
+export const compare = query({
+	args: { cycleIds: v.array(v.string()) },
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			return await compareCycles(ctx, user._id, {
+				currency: getEffectivePreferredCurrency(user.currency),
+				cycleIds: args.cycleIds,
+			});
+		}),
+	returns: cycleComparisonValidator,
 });
 
 export const previewCreate = query({

@@ -174,20 +174,23 @@ export const prepareAccountTypeUpdate = async (
 		input.balanceNature !== undefined &&
 		input.balanceNature !== accountType.balanceNature
 	) {
-		// Archived accounts still reference the type and must also block a change.
-		const reference = await ctx.db
-			.query("accounts")
-			.withIndex("by_accountTypeId", (q) =>
-				q.eq("accountTypeId", accountType._id)
-			)
-			.first();
-		if (reference) {
+		if (await isAccountTypeInUse(ctx, accountType._id)) {
 			throw new ConvexError("ACCOUNT_TYPE_BALANCE_NATURE_IN_USE");
 		}
 		updates.balanceNature = input.balanceNature;
 	}
 	return updates;
 };
+
+// Any reference counts, including archived accounts.
+export const isAccountTypeInUse = async (
+	ctx: QueryCtx,
+	accountTypeId: Id<"account_types">
+): Promise<boolean> =>
+	(await ctx.db
+		.query("accounts")
+		.withIndex("by_accountTypeId", (q) => q.eq("accountTypeId", accountTypeId))
+		.first()) !== null;
 
 export const assertAccountTypeCapacity = async (
 	ctx: QueryCtx,
@@ -305,6 +308,10 @@ export const seedDefaultAccountTypes = async (
 		createdCount: createdAccountTypeIds.length,
 	};
 };
+
+// Keep reviewed snapshots stale even when writes share a millisecond.
+export const nextAccountTypeUpdatedAt = (type: Doc<"account_types">): number =>
+	Math.max(Date.now(), (type.updatedAt ?? type.createdAt) + 1);
 
 export async function validateAccountTypeOwnership(
 	ctx: QueryCtx | MutationCtx,

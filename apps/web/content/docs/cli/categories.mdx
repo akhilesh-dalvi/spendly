@@ -1,11 +1,11 @@
 ---
 title: Categories
-description: Find, add, or edit categories for an expense cycle and use them to organize expenses.
+description: Find and manage categories for an expense cycle.
 ---
 
 Categories group expenses within a cycle, such as Food or Transport. A cycle is
 the date range you use to track spending. The CLI lists a cycle’s categories and
-can add or edit one category at a time and create reusable category types.
+can add, edit, hide, restore, or delete one category at a time and create reusable category types.
 Use Spendly Web to add multiple categories in one form.
 
 For example, put Lunch in Food so you can review your food spending later.
@@ -141,6 +141,22 @@ Category names can repeat, so use the returned ID to identify the saved category
 </details>
 
 <details className="docs-disclosure">
+<summary id="list-category-types">List category types</summary>
+
+```bash
+spendly category-types list
+spendly category-types list --json
+```
+
+The list shows names, colors, stable IDs, and the number of categories using each
+type across all cycles, including hidden categories. It counts category records,
+not expenses. Unused types show zero. In JSON, each item in `data` has `id`,
+`name`, `color` (or `null`), and `usageCount`. If the inventory exceeds the scan
+limits, the command fails rather than returning partial counts.
+
+</details>
+
+<details className="docs-disclosure">
 <summary id="create-a-category-type">Create a category type</summary>
 
 A type groups categories across cycles. Check `spendly category-types add --help`
@@ -157,10 +173,68 @@ returned ID (`data.id` in JSON) as `--category-type-id` with `categories add` or
 `categories edit`. These are separate saves: if you cancel the category command
 or it fails, the type remains available for later.
 
-If the exact name already exists, use its existing ID or choose another name.
+If the exact name already exists, find its ID with `category-types list` or
+choose another name.
 If the save outcome is unknown, check current state first. For an authorized
 replay within the 30-day retention window, use the same inputs and the original
 key with `--non-interactive` (keep `--agent` if used).
+
+</details>
+
+<details className="docs-disclosure">
+<summary id="edit-a-category-type">Edit a category type</summary>
+
+Find the type ID with `spendly category-types list`, then preview a rename,
+a recolor, or both:
+
+```bash
+spendly category-types edit TYPE_ID --name "Trips" --color "#14b8a6" --dry-run
+```
+
+Omitted fields stay unchanged. Categories across cycles show the new name or
+color without changing assignments, budgets, expenses, or balances. On a
+color-enabled terminal, swatches appear beside the hex values; plain output
+still shows the hex values.
+
+To save in a terminal, repeat without `--dry-run` and confirm. For scripts,
+read `data.editSnapshot` from the `--dry-run --json` response and pass it as
+`--if-edit-snapshot` with the same edit flags and a fresh `--idempotency-key`.
+If the preview is stale, review a new one. If the save outcome is unknown,
+check current state first; to replay within 30 days, use the original inputs,
+snapshot and key with `--non-interactive` (keep `--agent` if used).
+
+</details>
+
+<details className="docs-disclosure">
+<summary id="delete-a-category-type">Delete a category type</summary>
+
+Find the type ID with `spendly category-types list`, then run
+`spendly category-types delete TYPE_ID`. The prompt defaults to Cancel. You
+can review the exact linked categories before confirming, including hidden
+categories in past cycles.
+
+This removes the type, not the categories, expenses, plans, or financial
+records. In grouped reports, affected categories move to **Uncategorized**
+(the no-type group), but their expenses stay in their original categories.
+Cycle and category totals stay the same.
+
+For scripts and agents, run the preview first and get approval before committing:
+
+```bash
+spendly --json --non-interactive category-types delete TYPE_ID --dry-run --include-categories
+spendly --json --non-interactive category-types delete TYPE_ID \
+  --confirmation-token TOKEN --idempotency-key KEY
+```
+
+Read `data.confirmationToken` from the preview. Omit `--include-categories`
+for the count without the list. Confirmation expires after five minutes; a
+changed type or set of linked categories requires a fresh preview and
+approval. Types with more than 500 links or too much linked data cannot be
+deleted in one operation. Unassign some categories before previewing again.
+
+If the outcome is unknown, check `category-types list`. To replay an authorized
+commit within 30 days, use the original ID, token, and key, keeping `--agent`
+if it was used.
 
 </details>
 
@@ -194,6 +268,68 @@ fresh one before saving. If the outcome is unknown, check the category first.
 For an authorized replay, keep the original edit flags, snapshot, and key and
 use `--non-interactive` (keep `--agent` if used). Do not replay after the
 30-day key retention period.
+
+</details>
+
+<details className="docs-disclosure">
+<summary id="hide-or-restore-a-category">Hide or restore a category</summary>
+
+Find the category ID in `spendly categories list --cycle-id CYCLE_ID`. Run
+`spendly categories hide CATEGORY_ID` to review and confirm in a terminal, or
+add `--dry-run` to preview without saving. Use `spendly categories restore
+CATEGORY_ID` to make it visible again.
+
+Hidden categories still appear as **Hidden** in the category list, and you can
+still filter expense history by them. Existing expenses stay linked; spending,
+plans, report totals, balances, and ledger entries do not change. Hiding removes
+the category from the Web dashboard category list and from CLI expense entry
+choices, including name lookup and automatic suggestions. The Web expense
+picker and explicit CLI `--category-id` can still assign it to an expense in
+the same cycle.
+
+For scripts and agents, review the same command with `--dry-run --json`.
+Save with `--if-edit-snapshot` from `data.editSnapshot` and a fresh
+`--idempotency-key`. A stale snapshot requires a fresh review. After an
+uncertain save, check the category list first. For an authorized replay within
+30 days, use the same command, ID, snapshot, and key with `--non-interactive`
+(keep `--agent` if used).
+
+</details>
+
+<details className="docs-disclosure">
+<summary id="delete-a-category">Delete a category</summary>
+
+If you want to keep the plan and categorization, [hide the category](#hide-or-restore-a-category)
+instead. Deletion permanently removes the category and its plan. Linked
+expenses become Uncategorized but keep their cycles and accounts. Balances
+and ledger history do not change.
+
+Run `spendly categories delete CATEGORY_ID` in a terminal. Before confirming,
+you can choose **Review linked expenses** to see which expenses will be
+uncategorized. If the category or its linked expenses change after the preview,
+review again. The CLI refuses a deletion it cannot complete in one bounded
+operation (at most 100 linked expenses and subject to a data-size limit).
+
+For scripts and agents:
+
+```bash
+spendly --agent --json categories delete CATEGORY_ID --dry-run
+spendly --agent --json categories delete CATEGORY_ID --dry-run --include-expenses
+```
+
+Choose one preview. The second includes the exact linked expenses in
+`data.expenses`; the first reports only their count. Use the token from the
+preview you reviewed. After explicit approval of the impact, commit within five
+minutes:
+
+```bash
+spendly --agent --json categories delete CATEGORY_ID \
+  --confirmation-token TOKEN --idempotency-key KEY
+```
+
+If the outcome is uncertain, check the cycle's category list first. For an
+authorized replay within 30 days, use the same ID, token, key, and agent mode
+with `--non-interactive`. Don't mint a new token or key to replay the same save.
 
 </details>
 
@@ -256,7 +392,7 @@ Repeat without `--dry-run` to save immediately. Verify with
 
 - **Food is missing:** It may be hidden or belong to another cycle. Check the
   expense's date and list that cycle's categories. Add a missing category in
-  that cycle or manage hidden categories in Spendly Web.
+  that cycle or [restore a hidden category](#hide-or-restore-a-category).
 - **No cycle contains the date:** Check the date. If it is correct, use
   [Cycles](/docs/cli/cycles) to set up the date range you need.
 - **A name is ambiguous:** More than one category matches. Use the intended

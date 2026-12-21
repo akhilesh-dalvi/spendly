@@ -18,8 +18,8 @@ test("currency and theme persist after reload on a narrow keyboard path @compati
 	const savingsBefore = await user.query(api.accounts.get, {
 		accountId: seed.destinationId,
 	});
-	expect(walletBefore.currency).toBeUndefined();
-	expect(savingsBefore.currency).toBe("USD");
+	expect(walletBefore).not.toHaveProperty("currency");
+	expect(savingsBefore).not.toHaveProperty("currency");
 	const ledgerBefore = await user.query(api.accounts.listTransactions, {});
 	await user.mutation(api.expenses.create, {
 		accountId: null,
@@ -37,6 +37,13 @@ test("currency and theme persist after reload on a narrow keyboard path @compati
 		.filter({ hasText: "US Dollar (USD)" })
 		.click();
 	await page.getByRole("option", { exact: true, name: "Euro (EUR)" }).click();
+	const currencyDialog = page.getByRole("alertdialog", {
+		name: "Change preferred currency to EUR?",
+	});
+	await expect(currencyDialog).toContainText("No amounts are converted.");
+	await currencyDialog
+		.getByRole("button", { exact: true, name: "Change currency" })
+		.click();
 	await expect
 		.poll(async () => (await user.query(api.users.get, {})).currency)
 		.toBe("EUR");
@@ -60,8 +67,7 @@ test("currency and theme persist after reload on a narrow keyboard path @compati
 			.filter({ hasText: "Preference currency expense" })
 			.getByRole("cell", { exact: true, name: "€10.00" })
 	).toBeVisible();
-	// Onboarding accounts intentionally inherit the user's display currency.
-	// Accounts with an explicit currency must retain that currency instead.
+	// Both onboarding and regular accounts follow the user's display preference.
 	await page.goto(`/accounts/${seed.accountId}`);
 	await expect(
 		page
@@ -74,7 +80,7 @@ test("currency and theme persist after reload on a narrow keyboard path @compati
 		page
 			.getByText("Current", { exact: true })
 			.locator("..")
-			.getByText("$200.00", { exact: true })
+			.getByText("€200.00", { exact: true })
 	).toBeVisible();
 	expect(
 		await user.query(api.accounts.get, { accountId: seed.accountId })

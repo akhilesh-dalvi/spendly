@@ -54,6 +54,8 @@ export const writeTerminalError = (options: {
 			"Finish Spendly account setup in the Web app, then run this command again.",
 		ACCOUNT_TYPE_EDIT_CONFLICT:
 			"Review a fresh account type edit preview; do not reuse the stale snapshot.",
+		ACCOUNT_TYPE_LIFECYCLE_CONFLICT:
+			"Review a fresh account type lifecycle preview; do not reuse the stale snapshot.",
 		AUTHENTICATION_REQUIRED: "spendly auth login",
 		AUTHORIZATION_EXPIRED: "spendly auth login",
 		CATEGORY_CYCLE_MISMATCH:
@@ -93,8 +95,6 @@ export const writeTerminalError = (options: {
 			"Read the current resource, review a new preview, and then retry.",
 		TAG_RENAME_CONFLICT:
 			"Review a fresh tag rename preview; do not reuse the stale snapshot.",
-		TRANSFER_CURRENCY_MISMATCH:
-			"Choose source and destination accounts with the same currency.",
 		TRANSFER_SAME_ACCOUNT: "Choose two different accounts.",
 	};
 	const recovery =

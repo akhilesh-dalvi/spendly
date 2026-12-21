@@ -241,9 +241,8 @@ export default function SettingsPage() {
 							Change preferred currency to {pendingCurrency}?
 						</AlertDialogTitle>
 						<AlertDialogDescription>
-							Spending, budgets, and some balances will show {pendingCurrency}.
-							New accounts default to {pendingCurrency}. No amounts are
-							converted.{" "}
+							Spending, budgets, and all account balances will show{" "}
+							{pendingCurrency}. No amounts are converted.{" "}
 							<span className="mt-2 block">
 								Display example: 100 {currentCurrency} may appear as 100{" "}
 								{pendingCurrency}.

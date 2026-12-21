@@ -1,7 +1,15 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
-import { type MutationCtx, mutation, query } from "../../_generated/server";
-import { resolveCliActionSource } from "../../domain/actionSource";
+import {
+	type MutationCtx,
+	mutation,
+	type QueryCtx,
+	query,
+} from "../../_generated/server";
+import {
+	actionSourceValidator,
+	resolveCliActionSource,
+} from "../../domain/actionSource";
 import { validateLocalDate } from "../../domain/dates";
 import {
 	commitExpenseCreate,
@@ -15,6 +23,7 @@ import {
 	DELETION_CONFIRMATION_LIFETIME_MS,
 	executeIdempotentMutation,
 	findIdempotencyRecord,
+	fingerprintRequest,
 } from "../../domain/idempotency";
 import { assertRevision, getRevision } from "../../domain/revisions";
 import { insertOwnedTag, planInlineTags } from "../../domain/tagOperations";
@@ -49,6 +58,11 @@ import {
 const DEFAULT_PAGE_SIZE = 50;
 const MAXIMUM_PAGE_SIZE = 100;
 const MAXIMUM_TAG_FILTERS = 100;
+const MAXIMUM_TOTAL_CANDIDATES = 500;
+const MAXIMUM_TOTAL_SCAN_BYTES = 1_000_000;
+const SEARCH_SCAN_BYTES = 2_000_000;
+const SEARCH_CURSOR_PREFIX = "expense-search-v1:";
+const MAXIMUM_SEARCH_LENGTH = 200;
 
 interface AccountBalanceDelta {
 	accountId: Id<"accounts">;
@@ -118,13 +132,9 @@ const normalizeLimit = (limit: number | undefined): number => {
 };
 
 const validateListFilters = async (
-	ctx: Parameters<typeof validateAccountOwnership>[0],
+	ctx: QueryCtx,
 	userId: Id<"users">,
-	args: {
-		accountId?: Id<"accounts">;
-		categoryId?: Id<"categories">;
-		cycleId?: Id<"expense_cycles">;
-	}
+	args: ExpenseListFilters
 ): Promise<void> => {
 	if (args.accountId) {
 		await validateAccountOwnership(ctx, args.accountId, userId);
@@ -135,6 +145,12 @@ const validateListFilters = async (
 	if (args.cycleId) {
 		await validateCycleOwnership(ctx, args.cycleId, userId);
 	}
+	await forEachSequential(args.tagIds ?? [], async (tagId) => {
+		const tag = await ctx.db.get(tagId);
+		if (!tag || tag.userId !== userId) {
+			throw new ConvexError("TAG_NOT_FOUND");
+		}
+	});
 };
 
 const validateListOptions = (args: {
@@ -155,10 +171,10 @@ const validateListOptions = (args: {
 	) {
 		throw new ConvexError("INVALID_FILTERS");
 	}
-	if (args.from) {
+	if (args.from !== undefined) {
 		validateLocalDate(args.from);
 	}
-	if (args.to) {
+	if (args.to !== undefined) {
 		validateLocalDate(args.to);
 	}
 	if (args.from && args.to && args.from > args.to) {
@@ -190,67 +206,108 @@ const matchesListFilters = (
 	);
 };
 
+const presentExpenseActionSource = (expense: Doc<"expenses">) => {
+	if (expense.lastModifiedSource !== undefined) {
+		return {
+			basis: "last_modified",
+			origin: expense.lastModifiedSource,
+		} as const;
+	}
+	if (expense.createdSource !== undefined) {
+		return {
+			basis: "creation_fallback",
+			origin: expense.createdSource,
+		} as const;
+	}
+	return null;
+};
+
 export const get = query({
-	args: { expenseId: v.id("expenses") },
+	args: {
+		expenseId: v.id("expenses"),
+		withSource: v.optional(v.boolean()),
+	},
 	handler: async (ctx, args) =>
 		await withCliErrors(async () => {
 			const user = await getCurrentUser(ctx);
 			const expense = await requireOwnedExpense(ctx, args.expenseId, user._id);
 			return {
 				...(await presentExpense(ctx, expense, user)),
+				...(args.withSource
+					? { actionSource: presentExpenseActionSource(expense) }
+					: {}),
 				preferredCurrency: getEffectivePreferredCurrency(user.currency),
 			};
 		}),
 	returns: v.object({
 		...expenseSummaryValidator.fields,
+		actionSource: v.optional(
+			v.union(
+				v.null(),
+				v.object({
+					basis: v.union(
+						v.literal("last_modified"),
+						v.literal("creation_fallback")
+					),
+					origin: actionSourceValidator,
+				})
+			)
+		),
 		preferredCurrency: v.string(),
 	}),
 });
 
+const expenseFilterArgs = {
+	accountId: v.optional(v.id("accounts")),
+	categoryId: v.optional(v.id("categories")),
+	cycleId: v.optional(v.id("expense_cycles")),
+	from: v.optional(v.string()),
+	tagIds: v.optional(v.array(v.id("tags"))),
+	to: v.optional(v.string()),
+	unassigned: v.optional(v.boolean()),
+	uncategorized: v.optional(v.boolean()),
+};
+
+const scanExpenses = (
+	ctx: QueryCtx,
+	userId: Id<"users">,
+	{ from, to }: { from?: string; to?: string }
+) =>
+	ctx.db
+		.query("expenses")
+		.withIndex("by_userId_date_createdAt", (queryBuilder) => {
+			const userExpenses = queryBuilder.eq("userId", userId);
+			if (from && to) {
+				return userExpenses.gte("date", from).lte("date", to);
+			}
+			if (from) {
+				return userExpenses.gte("date", from);
+			}
+			if (to) {
+				return userExpenses.lte("date", to);
+			}
+			return userExpenses;
+		})
+		.order("desc");
+
 export const list = query({
 	args: {
-		accountId: v.optional(v.id("accounts")),
-		categoryId: v.optional(v.id("categories")),
+		...expenseFilterArgs,
 		cursor: v.optional(v.string()),
-		cycleId: v.optional(v.id("expense_cycles")),
-		from: v.optional(v.string()),
 		limit: v.optional(v.number()),
-		tagIds: v.optional(v.array(v.id("tags"))),
-		to: v.optional(v.string()),
-		unassigned: v.optional(v.boolean()),
-		uncategorized: v.optional(v.boolean()),
 	},
 	handler: async (ctx, args) =>
 		await withCliErrors(async () => {
 			const user = await getCurrentUser(ctx);
 			validateListOptions(args);
 			await validateListFilters(ctx, user._id, args);
-			await forEachSequential(args.tagIds ?? [], async (tagId) => {
-				const tag = await ctx.db.get(tagId);
-				if (!tag || tag.userId !== user._id) {
-					throw new ConvexError("TAG_NOT_FOUND");
-				}
+			if (args.cursor?.startsWith(SEARCH_CURSOR_PREFIX)) {
+				throw new ConvexError("EXPENSE_SEARCH_CURSOR_MISMATCH");
+			}
+			const page = await scanExpenses(ctx, user._id, args).paginate({
+				cursor: args.cursor ?? null,
+				numItems: normalizeLimit(args.limit),
 			});
-			const page = await ctx.db
-				.query("expenses")
-				.withIndex("by_userId_date_createdAt", (queryBuilder) => {
-					const userExpenses = queryBuilder.eq("userId", user._id);
-					if (args.from && args.to) {
-						return userExpenses.gte("date", args.from).lte("date", args.to);
-					}
-					if (args.from) {
-						return userExpenses.gte("date", args.from);
-					}
-					if (args.to) {
-						return userExpenses.lte("date", args.to);
-					}
-					return userExpenses;
-				})
-				.order("desc")
-				.paginate({
-					cursor: args.cursor ?? null,
-					numItems: normalizeLimit(args.limit),
-				});
 			const visible = page.page.filter((expense) =>
 				matchesListFilters(expense, args)
 			);
@@ -266,6 +323,208 @@ export const list = query({
 		hasMore: v.boolean(),
 		items: v.array(expenseSummaryValidator),
 		nextCursor: v.union(v.string(), v.null()),
+	}),
+});
+
+const createExpenseSearchMatcher = (
+	ctx: QueryCtx,
+	userId: Id<"users">,
+	term: string
+) => {
+	const names = new Map<string, Promise<string | undefined>>();
+	const ownedName = (id: Id<"accounts"> | Id<"categories"> | undefined) => {
+		if (!id) {
+			return;
+		}
+		const cached = names.get(id);
+		if (cached) {
+			return cached;
+		}
+		const name = ctx.db
+			.get(id)
+			.then((doc) =>
+				doc?.userId === userId ? doc.name.toLowerCase() : undefined
+			);
+		names.set(id, name);
+		return name;
+	};
+
+	return async (expense: Doc<"expenses">): Promise<boolean> => {
+		if (
+			expense.date.includes(term) ||
+			expense.spentOn?.toLowerCase().includes(term)
+		) {
+			return true;
+		}
+		const [category, account] = await Promise.all([
+			ownedName(expense.categoryId),
+			ownedName(expense.accountId),
+		]);
+		return Boolean(category?.includes(term) || account?.includes(term));
+	};
+};
+
+const searchCursorState = (
+	cursor: string | undefined,
+	prefix: string,
+	limit: number
+): { position: string | null; window: number } => {
+	if (cursor === undefined) {
+		return { position: null, window: limit };
+	}
+	if (!cursor.startsWith(prefix)) {
+		throw new ConvexError("EXPENSE_SEARCH_CURSOR_MISMATCH");
+	}
+	const state = cursor.slice(prefix.length);
+	const separator = state.indexOf(":");
+	const window = Number(state.slice(0, separator));
+	if (
+		separator < 1 ||
+		!Number.isInteger(window) ||
+		window < 1 ||
+		window > limit
+	) {
+		throw new ConvexError("EXPENSE_SEARCH_CURSOR_MISMATCH");
+	}
+	return { position: state.slice(separator + 1) || null, window };
+};
+
+export const search = query({
+	args: {
+		...expenseFilterArgs,
+		cursor: v.optional(v.string()),
+		limit: v.optional(v.number()),
+		search: v.string(),
+	},
+	handler: async (ctx, { cursor, limit, search: input, ...filters }) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const trimmed = input.trim();
+			if (!trimmed || trimmed.length > MAXIMUM_SEARCH_LENGTH) {
+				throw new ConvexError("INVALID_EXPENSE_SEARCH");
+			}
+			const term = trimmed.toLowerCase();
+			const pageSize = normalizeLimit(limit);
+			validateListOptions(filters);
+			await validateListFilters(ctx, user._id, filters);
+			// The fingerprint binds normal continuation inputs; the user index and
+			// ownership checks are the authorization boundary, not the cursor.
+			const scope = await fingerprintRequest({
+				...filters,
+				pageSize,
+				tagIds: Array.from(new Set(filters.tagIds)).sort(),
+				term,
+				unassigned: filters.unassigned === true,
+				uncategorized: filters.uncategorized === true,
+				userId: user._id,
+			});
+			const prefix = `${SEARCH_CURSOR_PREFIX}${scope}:`;
+			const { position, window } = searchCursorState(cursor, prefix, pageSize);
+			const page = await scanExpenses(ctx, user._id, filters).paginate({
+				cursor: position,
+				maximumBytesRead: SEARCH_SCAN_BYTES,
+				numItems: window,
+			});
+			if (page.pageStatus === "SplitRequired") {
+				// Never advance past a possibly incomplete window. Retry the same
+				// position with fewer candidates rather than dropping unseen rows.
+				if (window === 1) {
+					throw new ConvexError("EXPENSE_SEARCH_SCAN_LIMIT");
+				}
+				return {
+					hasMore: true,
+					items: [],
+					nextCursor: `${prefix}${Math.floor(window / 2)}:${position ?? ""}`,
+				};
+			}
+			const matches = createExpenseSearchMatcher(ctx, user._id, term);
+			const candidates = page.page.filter((expense) =>
+				matchesListFilters(expense, filters)
+			);
+			const matching = await Promise.all(candidates.map(matches));
+			return {
+				hasMore: !page.isDone,
+				items: await Promise.all(
+					candidates
+						.filter((_, index) => matching[index])
+						.map((expense) => presentExpense(ctx, expense, user))
+				),
+				nextCursor: page.isDone
+					? null
+					: `${prefix}${window}:${page.continueCursor}`,
+			};
+		}),
+	returns: v.object({
+		hasMore: v.boolean(),
+		items: v.array(expenseSummaryValidator),
+		nextCursor: v.union(v.string(), v.null()),
+	}),
+});
+
+const createExpenseAccountCheck = (ctx: QueryCtx, user: Doc<"users">) => {
+	const checked = new Set<Id<"accounts">>();
+	return async (accountId: Id<"accounts"> | undefined): Promise<void> => {
+		if (!accountId || checked.has(accountId)) {
+			return;
+		}
+		const account = await ctx.db.get(accountId);
+		if (account && account.userId !== user._id) {
+			throw new ConvexError("EXPENSE_ACCOUNT_OWNERSHIP_INVALID");
+		}
+		checked.add(accountId);
+	};
+};
+
+export const totals = query({
+	args: expenseFilterArgs,
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			validateListOptions(args);
+			await validateListFilters(ctx, user._id, args);
+			const page = await scanExpenses(ctx, user._id, args).paginate({
+				cursor: null,
+				maximumBytesRead: MAXIMUM_TOTAL_SCAN_BYTES,
+				numItems: MAXIMUM_TOTAL_CANDIDATES + 1,
+			});
+			if (
+				!page.isDone ||
+				page.pageStatus === "SplitRequired" ||
+				page.page.length > MAXIMUM_TOTAL_CANDIDATES
+			) {
+				throw new ConvexError("EXPENSE_TOTAL_SCAN_LIMIT");
+			}
+			const checkAccount = createExpenseAccountCheck(ctx, user);
+			let matchedCount = 0;
+			let amount = 0;
+			let roundingError = 0;
+			await forEachSequential(page.page, async (expense) => {
+				if (!matchesListFilters(expense, args)) {
+					return;
+				}
+				await checkAccount(expense.accountId);
+				matchedCount += 1;
+				// Compensate for floating-point accumulation without rounding individual expenses.
+				const adjusted = expense.amount - roundingError;
+				const next = amount + adjusted;
+				roundingError = next - amount - adjusted;
+				amount = next;
+			});
+			if (!Number.isFinite(amount)) {
+				throw new ConvexError("EXPENSE_TOTAL_OUT_OF_RANGE");
+			}
+			return {
+				amount,
+				currency: matchedCount
+					? getEffectivePreferredCurrency(user.currency)
+					: null,
+				matchedCount,
+			};
+		}),
+	returns: v.object({
+		amount: v.number(),
+		currency: v.union(v.string(), v.null()),
+		matchedCount: v.number(),
 	}),
 });
 

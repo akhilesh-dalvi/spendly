@@ -7,9 +7,9 @@ interface AccountBalanceTotal {
 
 interface AccountBalanceOverviewProps {
 	activeAccountCount: number;
+	balance?: AccountBalanceTotal;
 	defaultAccountName?: string;
 	defaultAccountTypeName?: string;
-	totals: AccountBalanceTotal[];
 }
 
 function MetricStatus({ children }: { children: string }) {
@@ -27,33 +27,20 @@ export function AccountBalanceOverview({
 	activeAccountCount,
 	defaultAccountName,
 	defaultAccountTypeName,
-	totals,
+	balance,
 }: AccountBalanceOverviewProps) {
 	return (
-		<div className="grid divide-y divide-border/40 md:grid-cols-2 md:divide-x md:divide-y-0 lg:grid-cols-4">
+		<div className="grid divide-y divide-border/40 md:grid-cols-3 md:divide-x md:divide-y-0">
 			<div className="flex min-w-0 flex-col justify-between bg-card/5 p-6 transition-colors hover:bg-card/10">
 				<div>
 					<p className="font-bold text-[10px] text-muted-foreground/80 uppercase tracking-widest">
 						Tracked balance
 					</p>
-					{totals.length > 0 ? (
-						<div className="mt-2 flex flex-col gap-1">
-							{totals.map(({ currency, total }) => (
-								<div className="flex items-baseline gap-2" key={currency}>
-									<h3 className="font-medium text-3xl tabular-nums tracking-tight">
-										{formatAccountMoney(total, currency)}
-									</h3>
-									{totals.length > 1 ? (
-										<span className="font-medium text-muted-foreground/60 text-xs uppercase">
-											{currency}
-										</span>
-									) : null}
-								</div>
-							))}
-						</div>
-					) : (
-						<h3 className="mt-2 font-medium text-3xl tracking-tight"> - </h3>
-					)}
+					<h3 className="mt-2 font-medium text-3xl tabular-nums tracking-tight">
+						{balance
+							? formatAccountMoney(balance.total, balance.currency)
+							: "-"}
+					</h3>
 				</div>
 				<MetricStatus>
 					{activeAccountCount === 1
@@ -72,18 +59,6 @@ export function AccountBalanceOverview({
 					</h3>
 				</div>
 				<MetricStatus>Available for expenses</MetricStatus>
-			</div>
-
-			<div className="flex min-w-0 flex-col justify-between bg-card/5 p-6 transition-colors hover:bg-card/10">
-				<div>
-					<p className="font-bold text-[10px] text-muted-foreground/80 uppercase tracking-widest">
-						Currencies
-					</p>
-					<h3 className="mt-2 font-medium text-3xl tabular-nums tracking-tight">
-						{totals.length}
-					</h3>
-				</div>
-				<MetricStatus>Balances stay separate</MetricStatus>
 			</div>
 
 			<div className="flex min-w-0 flex-col justify-between bg-card/5 p-6 transition-colors hover:bg-card/10">

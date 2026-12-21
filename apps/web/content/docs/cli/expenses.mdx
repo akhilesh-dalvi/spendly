@@ -106,13 +106,65 @@ Or list expenses directly:
 ```bash
 spendly expenses list --limit 25
 spendly expenses list --from 2026-09-01 --to 2026-09-30
+spendly expenses list --search "rail pass" --from 2026-09-01
 spendly expenses get EXPENSE_ID
 ```
 
 Dates use `YYYY-MM-DD`; both ends of the range are included. Replace the sample
 dates with your own. Each list result includes an expense ID. Use
-`spendly expenses list --help` for all filters, or `spendly summary --current`
-for totals in the current cycle.
+`spendly expenses list --help` for all filters.
+
+`--search` matches a case-insensitive substring in the date, description,
+category name, or account name. It combines with all structured filters and
+keeps the existing newest-first order. It does not search amounts, tags, IDs,
+cycle names, or placeholder labels such as “Unassigned.”
+
+Search scans history in bounded windows. Even if a page is empty, repeat the
+same search, filters, and page size with the supplied `--cursor` if more history
+remains. In JSON, use `meta.nextCursor` while `meta.hasMore` is `true`; an empty
+`data` array alone does not mean the search is exhausted. Search text is a shell
+argument and may be saved in shell history or visible in process listings.
+
+To check where a recorded action on one expense originated:
+
+```bash
+spendly expenses get EXPENSE_ID --with-source
+spendly expenses get EXPENSE_ID --with-source --json
+```
+
+This shows Web, Spendly CLI, or Spendly CLI (agent-marked). It uses the recorded
+last-modified source (also set at creation). If only the creation source is
+recorded, it is labeled as a creation fallback, not as the source of an edit.
+If neither is recorded, the result is unknown. JSON adds `data.actionSource`
+with `origin` (`web`, `cli`, or `cli_agent`) and `basis` (`last_modified` or
+`creation_fallback`), or `null` if unknown. This is not actor identity, a change
+history, or an explanation of how an account or category was assigned. Without
+`--with-source`, output is unchanged. The flag is not available on `list`.
+
+</details>
+
+<details className="docs-disclosure">
+<summary id="total-filtered-expenses">Total filtered expenses</summary>
+
+```bash
+spendly expenses totals --from 2026-09-01 --to 2026-09-30 --tag Travel
+spendly expenses totals --account-id ACCOUNT_ID --from 2026-09-01 --to 2026-09-30 --json --non-interactive
+```
+
+The result includes one amount, one currency, and the number of matching
+expenses. It uses the same structured filters as `expenses list`, including
+archived accounts and repeatable tags (all must match). It does not accept
+`--search`, `--limit`, or `--cursor` and does not subtotal search results. Run
+`spendly expenses totals --help` for the filter flags.
+
+A successful result covers every match. If more than 500 candidate expenses
+fall in the date window, or the backend read-size limit is reached, narrow the
+dates and try again. The command does not return a partial total. It displays
+the sum in your preferred currency without converting any amounts.
+
+With `--json`, read `data.amount`, `data.currency`, and `data.matchedCount`.
+No matches is a success with amount and count both zero and currency `null`.
+For the current cycle's budget and spending summary, use `spendly summary --current`.
 
 </details>
 

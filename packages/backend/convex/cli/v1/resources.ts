@@ -1,11 +1,14 @@
-import { ConvexError, type Infer, v } from "convex/values";
+import { ConvexError, getDocumentSize, type Infer, v } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { mutation, type QueryCtx, query } from "../../_generated/server";
+import { resolveCliActionSource } from "../../domain/actionSource";
 import { validateLocalDate } from "../../domain/dates";
 import {
+	DELETION_CONFIRMATION_LIFETIME_MS,
 	executeIdempotentMutation,
 	fingerprintRequest,
 } from "../../domain/idempotency";
+import { nextRevision } from "../../domain/revisions";
 import {
 	insertOwnedTag,
 	listCliTags,
@@ -18,6 +21,7 @@ import {
 	validateCategoryOwnership,
 	validateCycleOwnership,
 } from "../../helpers";
+import { forEachSequential } from "../../lib/async";
 import { withCliErrors } from "./errors";
 import {
 	assertExpectedPreferredCurrency,
@@ -32,7 +36,11 @@ import {
 const MAXIMUM_CYCLES = 1000;
 const MAXIMUM_CATEGORIES = 1000;
 const MAXIMUM_CATEGORY_TYPES = 1000;
+const MAXIMUM_CATEGORY_TYPE_USAGE_ROWS = 10_000;
+const MAXIMUM_CATEGORY_TYPE_USAGE_BYTES = 4_000_000;
 const MAXIMUM_SUMMARY_EXPENSES = 10_000;
+const MAXIMUM_TAG_USAGE_ROWS = 10_000;
+const MAXIMUM_TAG_USAGE_BYTES = 4_000_000;
 
 const toIsoTimestamp = (timestamp: number): string =>
 	new Date(timestamp).toISOString();
@@ -82,6 +90,68 @@ export const getCurrentCycle = query({
 
 const presentCategoryType = (type: Doc<"category_types"> | null | undefined) =>
 	type ? { color: type.color ?? null, id: type._id, name: type.name } : null;
+
+export const listCategoryTypes = query({
+	args: {},
+	handler: async (ctx) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const types = await ctx.db
+				.query("category_types")
+				.withIndex("by_userId", (q) => q.eq("userId", user._id))
+				.take(MAXIMUM_CATEGORY_TYPES + 1);
+			if (types.length > MAXIMUM_CATEGORY_TYPES) {
+				throw new ConvexError("CATEGORY_TYPE_USAGE_LIMIT");
+			}
+			if (types.length === 0) {
+				return [];
+			}
+
+			// Count category records, including hidden ones, in one snapshot.
+			const scan = await ctx.db
+				.query("categories")
+				.withIndex("by_userId", (q) => q.eq("userId", user._id))
+				.paginate({
+					cursor: null,
+					maximumBytesRead: MAXIMUM_CATEGORY_TYPE_USAGE_BYTES,
+					numItems: MAXIMUM_CATEGORY_TYPE_USAGE_ROWS + 1,
+				});
+			if (
+				!scan.isDone ||
+				scan.pageStatus === "SplitRequired" ||
+				scan.page.length > MAXIMUM_CATEGORY_TYPE_USAGE_ROWS
+			) {
+				throw new ConvexError("CATEGORY_TYPE_USAGE_LIMIT");
+			}
+
+			const counts = new Map<Id<"category_types">, number>();
+			for (const { categoryTypeId } of scan.page) {
+				if (categoryTypeId !== undefined) {
+					counts.set(categoryTypeId, (counts.get(categoryTypeId) ?? 0) + 1);
+				}
+			}
+			return types
+				.sort(
+					(left, right) =>
+						left.name.localeCompare(right.name, "en") ||
+						left._id.localeCompare(right._id, "en")
+				)
+				.map((type) => ({
+					color: type.color ?? null,
+					id: type._id,
+					name: type.name,
+					usageCount: counts.get(type._id) ?? 0,
+				}));
+		}),
+	returns: v.array(
+		v.object({
+			color: v.union(v.string(), v.null()),
+			id: v.id("category_types"),
+			name: v.string(),
+			usageCount: v.number(),
+		})
+	),
+});
 
 const presentCategory = (
 	category: Omit<Doc<"categories">, "_creationTime">,
@@ -286,6 +356,269 @@ const getOwnedCategoryType = async (
 	}
 	return type;
 };
+
+const categoryTypeEditInput = v.object({
+	categoryTypeId: v.string(),
+	color: v.optional(v.string()),
+	name: v.optional(v.string()),
+});
+const categoryTypeEditView = v.object({
+	color: v.union(v.string(), v.null()),
+	id: v.id("category_types"),
+	name: v.string(),
+});
+
+const MAX_CATEGORY_TYPE_DELETE_LINKS = 500;
+const MAX_CATEGORY_TYPE_DELETE_BYTES = 1024 * 1024;
+const linkedCategoryView = v.object({
+	cycleId: v.id("expense_cycles"),
+	id: v.id("categories"),
+	isHidden: v.boolean(),
+	name: v.string(),
+});
+
+const prepareCategoryTypeDelete = async (
+	ctx: QueryCtx,
+	userId: Id<"users">,
+	categoryTypeId: string
+) => {
+	const type = await getOwnedCategoryType(ctx, userId, categoryTypeId);
+	const categoryType = {
+		color: type.color ?? null,
+		id: type._id,
+		name: type.name,
+	};
+	const categories: Infer<typeof linkedCategoryView>[] = [];
+	let bytes = 0;
+	// Read at most one extra row; refuse oversized previews and commits alike.
+	for await (const category of ctx.db
+		.query("categories")
+		.withIndex("by_categoryTypeId", (q) => q.eq("categoryTypeId", type._id))) {
+		if (category.userId !== userId) {
+			throw new ConvexError("NOT_FOUND");
+		}
+		bytes += getDocumentSize(category);
+		if (
+			categories.length >= MAX_CATEGORY_TYPE_DELETE_LINKS ||
+			bytes > MAX_CATEGORY_TYPE_DELETE_BYTES
+		) {
+			throw new ConvexError("CATEGORY_TYPE_DELETE_LIMIT");
+		}
+		categories.push({
+			cycleId: category.cycleId,
+			id: category._id,
+			isHidden: category.isHidden ?? false,
+			name: category.name,
+		});
+	}
+	categories.sort((left, right) => left.id.localeCompare(right.id, "en"));
+	// Bind approval to the exact reviewed categories, not to unrelated plan edits.
+	const snapshot = await fingerprintRequest({ categories, categoryType });
+	return { categories, categoryType, snapshot };
+};
+
+export const previewCategoryTypeDelete = mutation({
+	args: {
+		categoryTypeId: v.string(),
+		includeCategories: v.optional(v.boolean()),
+	},
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const { categories, categoryType, snapshot } =
+				await prepareCategoryTypeDelete(ctx, user._id, args.categoryTypeId);
+			const expiresAt = Date.now() + DELETION_CONFIRMATION_LIFETIME_MS;
+			const confirmationToken = await ctx.db.insert(
+				"cli_category_type_deletion_confirmations",
+				{
+					categoryTypeId: categoryType.id,
+					expiresAt,
+					snapshot,
+					userId: user._id,
+				}
+			);
+			return {
+				affectedCategoryCount: categories.length,
+				categories: args.includeCategories ? categories : undefined,
+				categoryType,
+				confirmationToken,
+				expiresAt: toIsoTimestamp(expiresAt),
+			};
+		}),
+	returns: v.object({
+		affectedCategoryCount: v.number(),
+		categories: v.optional(v.array(linkedCategoryView)),
+		categoryType: categoryTypeEditView,
+		confirmationToken: v.id("cli_category_type_deletion_confirmations"),
+		expiresAt: v.string(),
+	}),
+});
+
+export const deleteCategoryType = mutation({
+	args: {
+		agent: v.optional(v.boolean()),
+		categoryTypeId: v.string(),
+		confirmationToken: v.string(),
+		idempotencyKey: v.string(),
+	},
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const { agent, idempotencyKey, ...request } = args;
+			const source = resolveCliActionSource(agent);
+			return await executeIdempotentMutation(ctx, {
+				execute: async () => {
+					const tokenId = ctx.db.normalizeId(
+						"cli_category_type_deletion_confirmations",
+						request.confirmationToken
+					);
+					const token = tokenId ? await ctx.db.get(tokenId) : null;
+					if (
+						!token ||
+						token.userId !== user._id ||
+						token.categoryTypeId !== request.categoryTypeId ||
+						token.usedAt !== undefined
+					) {
+						throw new ConvexError("DELETION_CONFIRMATION_INVALID");
+					}
+					const now = Date.now();
+					if (token.expiresAt <= now) {
+						throw new ConvexError("DELETION_CONFIRMATION_EXPIRED");
+					}
+					const { categories, categoryType, snapshot } =
+						await prepareCategoryTypeDelete(
+							ctx,
+							user._id,
+							request.categoryTypeId
+						);
+					if (snapshot !== token.snapshot) {
+						throw new ConvexError("CATEGORY_TYPE_DELETE_IMPACT_CHANGED");
+					}
+					await forEachSequential(categories, async ({ id }) => {
+						await ctx.db.patch(id, { categoryTypeId: undefined });
+					});
+					await ctx.db.delete(categoryType.id);
+					await ctx.db.patch(token._id, { usedAt: now });
+					return {
+						categoryType,
+						deleted: true as const,
+						unlinkedCategoryCount: categories.length,
+					};
+				},
+				key: idempotencyKey,
+				operation: "categoryTypes.delete",
+				request: { ...request, source },
+				userId: user._id,
+			});
+		}),
+	returns: v.object({
+		categoryType: categoryTypeEditView,
+		deleted: v.literal(true),
+		unlinkedCategoryCount: v.number(),
+	}),
+});
+
+const prepareCategoryTypeEdit = async (
+	ctx: QueryCtx,
+	userId: Id<"users">,
+	input: Infer<typeof categoryTypeEditInput>
+) => {
+	const { categoryTypeId, color, name } = input;
+	if (
+		(name === undefined && color === undefined) ||
+		(color !== undefined && (color.length !== 7 || !hexColor.test(color)))
+	) {
+		throw new ConvexError("INVALID_INPUT");
+	}
+	const type = await getOwnedCategoryType(ctx, userId, categoryTypeId);
+	const before = { color: type.color ?? null, id: type._id, name: type.name };
+	const patch = {
+		...(color === undefined ? {} : { color }),
+		...(name === undefined ? {} : { name: categoryText(name, 100) }),
+	};
+	const after = { ...before, ...patch };
+	const editSnapshot = await fingerprintRequest({
+		before,
+		operation: "categoryTypes.edit",
+		patch,
+	});
+	return { after, before, editSnapshot, patch };
+};
+
+const assertCategoryTypeNameAvailable = async (
+	ctx: QueryCtx,
+	userId: Id<"users">,
+	before: Infer<typeof categoryTypeEditView>,
+	after: Infer<typeof categoryTypeEditView>
+) => {
+	if (before.name === after.name) {
+		return;
+	}
+	const duplicate = await ctx.db
+		.query("category_types")
+		.withIndex("by_userId", (q) => q.eq("userId", userId))
+		.filter((q) => q.eq(q.field("name"), after.name))
+		.first();
+	if (duplicate) {
+		throw new ConvexError("CATEGORY_TYPE_NAME_CONFLICT");
+	}
+};
+
+export const previewCategoryTypeEdit = query({
+	args: categoryTypeEditInput.fields,
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const { after, before, editSnapshot } = await prepareCategoryTypeEdit(
+				ctx,
+				user._id,
+				args
+			);
+			await assertCategoryTypeNameAvailable(ctx, user._id, before, after);
+			return { after, before, editSnapshot };
+		}),
+	returns: v.object({
+		after: categoryTypeEditView,
+		before: categoryTypeEditView,
+		editSnapshot: v.string(),
+	}),
+});
+
+export const editCategoryType = mutation({
+	args: {
+		...categoryTypeEditInput.fields,
+		agent: v.optional(v.boolean()),
+		expectedEditSnapshot: v.string(),
+		idempotencyKey: v.string(),
+	},
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const { agent, expectedEditSnapshot, idempotencyKey, ...input } = args;
+			if (!editSnapshotPattern.test(expectedEditSnapshot)) {
+				throw new ConvexError("INVALID_INPUT");
+			}
+			return await executeIdempotentMutation(ctx, {
+				execute: async () => {
+					const { after, before, editSnapshot, patch } =
+						await prepareCategoryTypeEdit(ctx, user._id, input);
+					if (editSnapshot !== expectedEditSnapshot) {
+						throw new ConvexError("CATEGORY_TYPE_EDIT_CONFLICT");
+					}
+					await assertCategoryTypeNameAvailable(ctx, user._id, before, after);
+					if (before.name !== after.name || before.color !== after.color) {
+						await ctx.db.patch(before.id, patch);
+					}
+					return after;
+				},
+				key: idempotencyKey,
+				operation: "categoryTypes.edit",
+				request: { ...input, agent, expectedEditSnapshot },
+				userId: user._id,
+			});
+		}),
+	returns: categoryTypeEditView,
+});
 
 const prepareCategoryCreate = async (
 	ctx: QueryCtx,
@@ -518,6 +851,201 @@ const prepareCategoryEdit = async (
 	};
 };
 
+const MAX_CATEGORY_DELETE_EXPENSES = 100;
+// Budget for full documents, not just the patched fields. The iterator reads
+// at most one extra document before refusing the operation.
+const MAX_CATEGORY_DELETE_BYTES = 1024 * 1024;
+
+const prepareCategoryDelete = async (
+	ctx: QueryCtx,
+	user: Doc<"users">,
+	categoryId: Id<"categories">
+) => {
+	const category = await validateCategoryOwnership(ctx, categoryId, user._id);
+	const cycle = await validateCycleOwnership(ctx, category.cycleId, user._id);
+	const expenses: Doc<"expenses">[] = [];
+	let bytes = 0;
+	for await (const expense of ctx.db
+		.query("expenses")
+		.withIndex("by_categoryId", (q) => q.eq("categoryId", categoryId))) {
+		bytes += getDocumentSize(expense);
+		if (
+			expenses.length >= MAX_CATEGORY_DELETE_EXPENSES ||
+			bytes > MAX_CATEGORY_DELETE_BYTES
+		) {
+			throw new ConvexError("CATEGORY_DELETE_LIMIT");
+		}
+		if (expense.userId !== user._id) {
+			throw new ConvexError("NOT_FOUND");
+		}
+		expenses.push(expense);
+	}
+	const preferredCurrency = getEffectivePreferredCurrency(user.currency);
+	const plannedAmount = presentStoredPlan(category.plannedAmount);
+	const snapshot = await fingerprintRequest({
+		category: { ...category, plannedAmount },
+		cycleName: cycle.name,
+		expenses: expenses.map((expense) => [
+			expense._id,
+			expense.revision ?? null,
+		]),
+		preferredCurrency,
+	});
+	return {
+		category,
+		cycle,
+		expenses,
+		plannedAmount,
+		preferredCurrency,
+		snapshot,
+	};
+};
+
+export const previewCategoryDelete = mutation({
+	args: {
+		categoryId: v.id("categories"),
+		includeExpenses: v.optional(v.boolean()),
+	},
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const {
+				category,
+				cycle,
+				expenses,
+				plannedAmount,
+				preferredCurrency,
+				snapshot,
+			} = await prepareCategoryDelete(ctx, user, args.categoryId);
+			const now = Date.now();
+			const expiresAt = now + DELETION_CONFIRMATION_LIFETIME_MS;
+			const confirmationToken = await ctx.db.insert(
+				"cli_category_deletion_confirmations",
+				{
+					categoryId: category._id,
+					expiresAt,
+					snapshot,
+					userId: user._id,
+				}
+			);
+			return {
+				affectedExpenseCount: expenses.length,
+				category: {
+					cycleId: cycle._id,
+					cycleName: cycle.name,
+					id: category._id,
+					isHidden: category.isHidden ?? false,
+					name: category.name,
+					plannedAmount,
+				},
+				confirmationToken,
+				expenses: args.includeExpenses
+					? expenses.map((expense) => ({
+							amount: presentStoredPlan(expense.amount),
+							date: expense.date,
+							description: expense.spentOn?.slice(0, 160) ?? "",
+							id: expense._id,
+						}))
+					: undefined,
+				expiresAt: toIsoTimestamp(expiresAt),
+				preferredCurrency,
+			};
+		}),
+	returns: v.object({
+		affectedExpenseCount: v.number(),
+		category: v.object({
+			cycleId: v.id("expense_cycles"),
+			cycleName: v.string(),
+			id: v.id("categories"),
+			isHidden: v.boolean(),
+			name: v.string(),
+			plannedAmount: storedCategoryPlanValidator,
+		}),
+		confirmationToken: v.id("cli_category_deletion_confirmations"),
+		expenses: v.optional(
+			v.array(
+				v.object({
+					amount: storedCategoryPlanValidator,
+					date: v.string(),
+					description: v.string(),
+					id: v.id("expenses"),
+				})
+			)
+		),
+		expiresAt: v.string(),
+		preferredCurrency: v.string(),
+	}),
+});
+
+export const deleteCategory = mutation({
+	args: {
+		agent: v.optional(v.boolean()),
+		categoryId: v.id("categories"),
+		confirmationToken: v.string(),
+		idempotencyKey: v.string(),
+	},
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const { agent, idempotencyKey, ...request } = args;
+			const source = resolveCliActionSource(agent);
+			return await executeIdempotentMutation(ctx, {
+				execute: async () => {
+					const tokenId = ctx.db.normalizeId(
+						"cli_category_deletion_confirmations",
+						args.confirmationToken
+					);
+					const token = tokenId ? await ctx.db.get(tokenId) : null;
+					if (
+						!token ||
+						token.userId !== user._id ||
+						token.categoryId !== args.categoryId ||
+						token.usedAt !== undefined
+					) {
+						throw new ConvexError("DELETION_CONFIRMATION_INVALID");
+					}
+					const now = Date.now();
+					if (token.expiresAt <= now) {
+						throw new ConvexError("DELETION_CONFIRMATION_EXPIRED");
+					}
+					const { category, expenses, snapshot } = await prepareCategoryDelete(
+						ctx,
+						user,
+						args.categoryId
+					);
+					if (snapshot !== token.snapshot) {
+						throw new ConvexError("CATEGORY_DELETE_IMPACT_CHANGED");
+					}
+					await forEachSequential(expenses, async (expense) => {
+						await ctx.db.patch(expense._id, {
+							categoryId: undefined,
+							lastModifiedSource: source,
+							revision: nextRevision(expense.revision),
+						});
+					});
+					await ctx.db.delete(category._id);
+					await ctx.db.patch(token._id, { usedAt: now });
+					return {
+						categoryId: category._id,
+						cycleId: category.cycleId,
+						deleted: true as const,
+						uncategorizedExpenseCount: expenses.length,
+					};
+				},
+				key: idempotencyKey,
+				operation: "categories.delete",
+				request: { ...request, source },
+				userId: user._id,
+			});
+		}),
+	returns: v.object({
+		categoryId: v.id("categories"),
+		cycleId: v.id("expense_cycles"),
+		deleted: v.literal(true),
+		uncategorizedExpenseCount: v.number(),
+	}),
+});
+
 export const previewCategoryEdit = query({
 	args: categoryEditInput.fields,
 	handler: async (ctx, args) =>
@@ -572,21 +1100,186 @@ export const editCategory = mutation({
 	returns: categorySummaryValidator,
 });
 
+const categoryVisibilityInput = v.object({
+	categoryId: v.string(),
+	isHidden: v.boolean(),
+});
+
+const categoryVisibilityState = v.object({ isHidden: v.boolean() });
+const categoryVisibilityResult = v.object({
+	after: categoryVisibilityState,
+	before: categoryVisibilityState,
+	changed: v.boolean(),
+	cycleId: v.id("expense_cycles"),
+	cycleName: v.string(),
+	id: v.id("categories"),
+	name: v.string(),
+});
+
+const prepareCategoryVisibility = async (
+	ctx: QueryCtx,
+	userId: Id<"users">,
+	input: Infer<typeof categoryVisibilityInput>
+) => {
+	const id = ctx.db.normalizeId("categories", input.categoryId);
+	if (!id) {
+		throw new ConvexError("NOT_FOUND");
+	}
+	const category = await validateCategoryOwnership(ctx, id, userId);
+	const cycle = await validateCycleOwnership(ctx, category.cycleId, userId);
+	const before = { isHidden: category.isHidden ?? false };
+	const after = { isHidden: input.isHidden };
+	const result = {
+		after,
+		before,
+		changed: before.isHidden !== after.isHidden,
+		cycleId: cycle._id,
+		cycleName: cycle.name,
+		id,
+		name: category.name,
+	};
+	const editSnapshot = await fingerprintRequest({
+		operation: "categories.setVisibility",
+		result,
+	});
+	return { editSnapshot, result };
+};
+
+export const previewCategoryVisibility = query({
+	args: categoryVisibilityInput.fields,
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const { editSnapshot, result } = await prepareCategoryVisibility(
+				ctx,
+				user._id,
+				args
+			);
+			return { ...result, editSnapshot };
+		}),
+	returns: v.object({
+		...categoryVisibilityResult.fields,
+		editSnapshot: v.string(),
+	}),
+});
+
+export const setCategoryVisibility = mutation({
+	args: {
+		...categoryVisibilityInput.fields,
+		agent: v.optional(v.boolean()),
+		expectedEditSnapshot: v.string(),
+		idempotencyKey: v.string(),
+	},
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const { agent, expectedEditSnapshot, idempotencyKey, ...input } = args;
+			if (!editSnapshotPattern.test(expectedEditSnapshot)) {
+				throw new ConvexError("INVALID_INPUT");
+			}
+			return await executeIdempotentMutation(ctx, {
+				execute: async () => {
+					const { editSnapshot, result } = await prepareCategoryVisibility(
+						ctx,
+						user._id,
+						input
+					);
+					if (editSnapshot !== expectedEditSnapshot) {
+						throw new ConvexError("CATEGORY_EDIT_CONFLICT");
+					}
+					if (result.changed) {
+						await ctx.db.patch(result.id, { isHidden: input.isHidden });
+					}
+					return result;
+				},
+				key: idempotencyKey,
+				operation: "categories.setVisibility",
+				request: { ...input, agent, expectedEditSnapshot },
+				userId: user._id,
+			});
+		}),
+	returns: categoryVisibilityResult,
+});
+
+const listTagSummaries = async (ctx: QueryCtx, userId: Id<"users">) =>
+	(await listCliTags(ctx, userId))
+		.sort((left, right) => left.name.localeCompare(right.name))
+		.map((tag) => ({
+			createdAt: toIsoTimestamp(tag.createdAt),
+			id: tag._id,
+			name: tag.name,
+		}));
+
 export const listTags = query({
 	args: {},
 	handler: async (ctx) =>
 		await withCliErrors(async () => {
 			const user = await getCurrentUser(ctx);
-			const tags = await listCliTags(ctx, user._id);
-			return tags
-				.sort((left, right) => left.name.localeCompare(right.name))
-				.map((tag) => ({
-					createdAt: toIsoTimestamp(tag.createdAt),
-					id: tag._id,
-					name: tag.name,
-				}));
+			return await listTagSummaries(ctx, user._id);
 		}),
 	returns: v.array(tagSummaryValidator),
+});
+
+export const listTagsWithUsage = query({
+	args: {},
+	handler: async (ctx) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const tags = await listTagSummaries(ctx, user._id);
+			if (tags.length === 0) {
+				return { complete: true as const, tags: [] };
+			}
+
+			const scan = await ctx.db
+				.query("expenses")
+				.withIndex("by_userId_date", (q) => q.eq("userId", user._id))
+				.paginate({
+					cursor: null,
+					maximumBytesRead: MAXIMUM_TAG_USAGE_BYTES,
+					numItems: MAXIMUM_TAG_USAGE_ROWS + 1,
+				});
+			if (
+				!scan.isDone ||
+				scan.pageStatus === "SplitRequired" ||
+				scan.page.length > MAXIMUM_TAG_USAGE_ROWS
+			) {
+				return {
+					complete: false,
+					tags: tags.map((tag) => ({ ...tag, usageCount: null })),
+				} as const;
+			}
+
+			const counts = new Map(tags.map((tag) => [tag.id, 0]));
+			for (const { tagIds } of scan.page) {
+				for (const tagId of new Set(tagIds)) {
+					const count = counts.get(tagId);
+					if (count !== undefined) {
+						counts.set(tagId, count + 1);
+					}
+				}
+			}
+			return {
+				complete: true,
+				tags: tags.map((tag) => ({
+					...tag,
+					usageCount: counts.get(tag.id) ?? 0,
+				})),
+			} as const;
+		}),
+	returns: v.union(
+		v.object({
+			complete: v.literal(true),
+			tags: v.array(
+				v.object({ ...tagSummaryValidator.fields, usageCount: v.number() })
+			),
+		}),
+		v.object({
+			complete: v.literal(false),
+			tags: v.array(
+				v.object({ ...tagSummaryValidator.fields, usageCount: v.null() })
+			),
+		})
+	),
 });
 
 const tagCreateFields = { name: v.string() };
@@ -676,6 +1369,163 @@ export const renameTag = mutation({
 			});
 		}),
 	returns: tagWriteValidator,
+});
+
+const MAX_TAG_DELETE_SCAN_ROWS = 10_000;
+const MAX_TAG_DELETE_SCAN_BYTES = 4_000_000;
+const MAX_TAG_DELETE_EXPENSES = 100;
+const MAX_TAG_DELETE_WRITE_BYTES = 1024 * 1024;
+
+const prepareTagDelete = async (
+	ctx: QueryCtx,
+	userId: Id<"users">,
+	rawId: string
+) => {
+	const id = ctx.db.normalizeId("tags", rawId);
+	const tag = id ? await ctx.db.get(id) : null;
+	if (tag?.userId !== userId) {
+		throw new ConvexError("TAG_NOT_FOUND");
+	}
+
+	// Exhaust the owned range, even when there are zero matches. A partial
+	// scan cannot authorize a delete, and the range read participates in OCC.
+	const expenses: Doc<"expenses">[] = [];
+	let rows = 0;
+	let readBytes = 0;
+	let writeBytes = 0;
+	for await (const expense of ctx.db
+		.query("expenses")
+		.withIndex("by_userId_date", (q) => q.eq("userId", userId))) {
+		const size = getDocumentSize(expense);
+		rows += 1;
+		readBytes += size;
+		if (
+			rows > MAX_TAG_DELETE_SCAN_ROWS ||
+			readBytes > MAX_TAG_DELETE_SCAN_BYTES
+		) {
+			throw new ConvexError("TAG_DELETE_LIMIT");
+		}
+		if (expense.tagIds?.includes(tag._id)) {
+			writeBytes += size;
+			if (
+				expenses.length >= MAX_TAG_DELETE_EXPENSES ||
+				writeBytes > MAX_TAG_DELETE_WRITE_BYTES
+			) {
+				throw new ConvexError("TAG_DELETE_LIMIT");
+			}
+			expenses.push(expense);
+		}
+	}
+	const snapshot = await fingerprintRequest({
+		expenses: expenses.map((expense) => [
+			expense._id,
+			expense.revision ?? null,
+		]),
+		name: tag.name,
+		tagId: tag._id,
+	});
+	return { expenses, snapshot, tag };
+};
+
+export const previewTagDelete = mutation({
+	args: { tagId: v.string() },
+	handler: async (ctx, { tagId }) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const { expenses, snapshot, tag } = await prepareTagDelete(
+				ctx,
+				user._id,
+				tagId
+			);
+			const expiresAt = Date.now() + DELETION_CONFIRMATION_LIFETIME_MS;
+			const confirmationToken = await ctx.db.insert(
+				"cli_tag_deletion_confirmations",
+				{
+					expiresAt,
+					snapshot,
+					tagId: tag._id,
+					userId: user._id,
+				}
+			);
+			return {
+				affectedExpenseCount: expenses.length,
+				confirmationToken,
+				expiresAt: toIsoTimestamp(expiresAt),
+				tag: { id: tag._id, name: tag.name },
+			};
+		}),
+	returns: v.object({
+		affectedExpenseCount: v.number(),
+		confirmationToken: v.id("cli_tag_deletion_confirmations"),
+		expiresAt: v.string(),
+		tag: tagWriteValidator,
+	}),
+});
+
+export const deleteTag = mutation({
+	args: {
+		agent: v.optional(v.boolean()),
+		confirmationToken: v.string(),
+		idempotencyKey: v.string(),
+		tagId: v.string(),
+	},
+	handler: async (ctx, { agent, idempotencyKey, ...request }) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			const source = resolveCliActionSource(agent);
+			return await executeIdempotentMutation(ctx, {
+				execute: async () => {
+					const tokenId = ctx.db.normalizeId(
+						"cli_tag_deletion_confirmations",
+						request.confirmationToken
+					);
+					const token = tokenId ? await ctx.db.get(tokenId) : null;
+					if (
+						!token ||
+						token.userId !== user._id ||
+						token.tagId !== request.tagId ||
+						token.usedAt !== undefined
+					) {
+						throw new ConvexError("DELETION_CONFIRMATION_INVALID");
+					}
+					const now = Date.now();
+					if (token.expiresAt <= now) {
+						throw new ConvexError("DELETION_CONFIRMATION_EXPIRED");
+					}
+					const { expenses, snapshot, tag } = await prepareTagDelete(
+						ctx,
+						user._id,
+						request.tagId
+					);
+					if (snapshot !== token.snapshot) {
+						throw new ConvexError("TAG_DELETE_IMPACT_CHANGED");
+					}
+					await forEachSequential(expenses, async (expense) => {
+						await ctx.db.patch(expense._id, {
+							lastModifiedSource: source,
+							revision: nextRevision(expense.revision),
+							tagIds: expense.tagIds?.filter((id) => id !== tag._id),
+						});
+					});
+					await ctx.db.delete(tag._id);
+					await ctx.db.patch(token._id, { usedAt: now });
+					return {
+						deleted: true as const,
+						detachedExpenseCount: expenses.length,
+						tagId: tag._id,
+					};
+				},
+				key: idempotencyKey,
+				operation: "tags.delete",
+				request: { ...request, source },
+				userId: user._id,
+			});
+		}),
+	returns: v.object({
+		deleted: v.literal(true),
+		detachedExpenseCount: v.number(),
+		tagId: v.id("tags"),
+	}),
 });
 
 const categoryStatValidator = v.object({

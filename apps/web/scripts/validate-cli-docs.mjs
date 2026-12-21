@@ -78,6 +78,8 @@ const REQUIRED_COMMAND_PATHS = [
 	"categories add",
 	"categories edit",
 	"category-types add",
+	"category-types edit",
+	"category-types list",
 	"tags list",
 	"tags add",
 	"tags rename",

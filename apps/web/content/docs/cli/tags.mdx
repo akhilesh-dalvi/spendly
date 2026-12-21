@@ -1,6 +1,6 @@
 ---
 title: Tags
-description: Create, find, and rename tags, attach them to expenses, and filter by them.
+description: Create, find, rename, and delete tags, attach them to expenses, and filter by them.
 ---
 
 Tags are extra labels for expenses. An expense can have several tags, alongside
@@ -22,8 +22,13 @@ Find the tags you can use:
 spendly tags list
 ```
 
-The list shows each tag's name and ID. Use a name from your own list wherever
-an example says `Work`.
+The list shows each tag's name, ID, expense count, and usage status across all
+dates. **In use** means at least one of your expenses has the tag; **Unused**
+means none do. If the history exceeds the scan limit (10,000 expenses or 4 MB
+of data read), the list still shows your tags but displays **Unknown** instead
+of counts. Usage is a point-in-time read, not a deletion check.
+
+Use a name from your own list wherever an example says `Work`.
 
 ## Create a tag without an expense
 
@@ -57,6 +62,22 @@ its expense links; expense amounts and balances do not change. The CLI trims
 the new name and rejects an unchanged name or a name that matches another tag
 ignoring case and surrounding whitespace. Case-only changes are allowed if
 no other tag matches. Use the ID even when legacy tags share a name.
+
+## Delete a tag from all expenses
+
+Copy the tag ID from `spendly tags list`. Then review how many expenses use
+the tag before confirming:
+
+```bash
+spendly tags delete TAG_ID --interactive
+```
+
+This deletes the tag itself and removes it from every expense that uses it.
+The expenses, their other tags, amounts, accounts, balances, and ledger history
+stay intact. If the impact changes, review and confirm again. The CLI refuses
+to delete if it can't verify and detach all links within its limits. Nothing
+is partially removed. To detach a tag from just one expense, edit the expense
+instead.
 
 ## Try tagging Lunch
 
@@ -191,7 +212,7 @@ with `spendly expenses get EXPENSE_ID`.
 - Leaving out tag options when directly editing another field keeps the existing
   tags unchanged.
 - The expense `--tag` option only selects an existing tag; it does not create one.
-- You can also rename a tag in [Spendly Web](/data/tags). Tag deletion is Web-only.
+- You can also rename or delete a tag in [Spendly Web](/data/tags).
 
 </details>
 
@@ -219,6 +240,18 @@ You can skip this reference when using guided commands.
 <details className="docs-disclosure">
 <summary>Optional: automation and technical reference</summary>
 
+Plain `spendly tags list --json` returns each tag's `id`, `name`, and
+`createdAt` without scanning expenses. To add exact `usageCount` values:
+
+```bash
+spendly tags list --json --with-usage --non-interactive
+```
+
+A successful count of zero means no expense references the tag. If exact
+counts aren't available within the scan limit, the command returns
+`RESOURCE_LIMIT_EXCEEDED` and no rows. Omit `--with-usage` to list tags without
+counts.
+
 To create a tag without prompts, use a fresh idempotency key for the intended
 save:
 
@@ -245,6 +278,21 @@ fresh preview before starting a new save. If the outcome is unknown, check
 with the exact save inputs, snapshot, key, and `--agent` setting. Replay returns
 the original result, not the current tag. Don't get a new snapshot or key to
 recover a save; stop if the result remains uncertain.
+
+For deletion, review `data.tag` and `data.affectedExpenseCount` in the dry run.
+After explicit approval, pass `data.confirmationToken` as `TOKEN` before
+`data.expiresAt`, using a fresh key for this intended deletion:
+
+```bash
+spendly tags delete TAG_ID --agent --json --non-interactive --dry-run
+spendly tags delete TAG_ID --agent --json --non-interactive --confirmation-token TOKEN --idempotency-key TAG_DELETE_KEY
+```
+
+A list count is not deletion approval, even if it is zero. If the confirmation
+is stale or expired, review a fresh dry run and get renewed approval. If the
+commit outcome is uncertain, check `spendly tags list` and, if needed, replay
+the original ID, token, key, and `--agent` setting within 30 days. Don't use a
+fresh token or key to recover an uncertain deletion.
 
 Use stable tag IDs with repeatable `--tag-id` rather than names in
 `--non-interactive` mode; name selectors are rejected there. Repeated tag IDs

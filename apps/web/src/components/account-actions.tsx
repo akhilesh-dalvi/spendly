@@ -81,22 +81,10 @@ interface TransferDialogProps extends DialogControlProps {
 	defaultCurrency: string;
 }
 
-const getAccountCurrency = (account: Account, defaultCurrency: string) =>
-	account.currency ?? defaultCurrency;
-
-const getEligibleTransferAccounts = (
-	account: Account,
-	accounts: Account[],
-	defaultCurrency: string
-) => {
-	const sourceCurrency = getAccountCurrency(account, defaultCurrency);
-	return accounts.filter(
-		(candidate) =>
-			candidate._id !== account._id &&
-			!candidate.isArchived &&
-			getAccountCurrency(candidate, defaultCurrency) === sourceCurrency
+const getEligibleTransferAccounts = (account: Account, accounts: Account[]) =>
+	accounts.filter(
+		(candidate) => candidate._id !== account._id && !candidate.isArchived
 	);
-};
 
 function NegativeBalanceWarning({
 	balance,
@@ -320,10 +308,10 @@ function TransferDialog({
 	const [amountError, setAmountError] = useState<string>();
 	const [destinationError, setDestinationError] = useState<string>();
 	const [isSubmitting, setIsSubmitting] = useState(false);
-	const currency = getAccountCurrency(account, defaultCurrency);
+	const currency = defaultCurrency;
 	const eligibleAccounts = useMemo(
-		() => getEligibleTransferAccounts(account, accounts, defaultCurrency),
-		[account, accounts, defaultCurrency]
+		() => getEligibleTransferAccounts(account, accounts),
+		[account, accounts]
 	);
 	const parsedAmount = Number(amount);
 	const hasValidAmount =
@@ -432,8 +420,8 @@ function TransferDialog({
 				<DialogHeader>
 					<DialogTitle>Transfer from {account.name}</DialogTitle>
 					<DialogDescription>
-						Move money between active {currency} accounts. Both account balances
-						will update together.
+						Move money between active accounts. Both account balances will
+						update together.
 					</DialogDescription>
 				</DialogHeader>
 
@@ -483,7 +471,7 @@ function TransferDialog({
 							</Select>
 							{eligibleAccounts.length === 0 ? (
 								<FieldDescription>
-									Create another active {currency} account before transferring.
+									Create another active account before transferring.
 								</FieldDescription>
 							) : null}
 							<FieldError>{destinationError}</FieldError>
@@ -577,7 +565,7 @@ export function AccountActionDialogs({
 	presentation,
 }: AccountActionDialogsProps) {
 	const [activeDialog, setActiveDialog] = useState<ActiveDialog>();
-	const currency = getAccountCurrency(account, defaultCurrency);
+	const currency = defaultCurrency;
 	const openAdjust = useCallback(() => setActiveDialog("adjust"), []);
 	const openTransfer = useCallback(() => setActiveDialog("transfer"), []);
 	const closeDialog = useCallback((open: boolean) => {

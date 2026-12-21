@@ -120,7 +120,7 @@ function TrackedFundsSummary({
 	);
 	const accountCount = accountSummary.accounts.length;
 	const accountCountLabel = `${accountCount} ${accountCount === 1 ? "account" : "accounts"}`;
-	const hasMultipleCurrencies = accountSummary.totals.length > 1;
+	const [balance] = accountSummary.totals;
 
 	return (
 		<section
@@ -134,24 +134,9 @@ function TrackedFundsSummary({
 				Tracked funds
 			</h2>
 
-			{accountSummary.totals.length > 0 ? (
-				<div className="mt-3 space-y-1.5">
-					{accountSummary.totals.map(({ currency, total }) => (
-						<div className="flex flex-wrap items-baseline gap-2" key={currency}>
-							<p className="font-medium text-3xl tabular-nums tracking-tight">
-								{formatAccountMoney(total, currency)}
-							</p>
-							{hasMultipleCurrencies && (
-								<span className="font-medium text-muted-foreground text-xs uppercase">
-									{currency}
-								</span>
-							)}
-						</div>
-					))}
-				</div>
-			) : (
-				<p className="mt-3 font-medium text-3xl tracking-tight"> - </p>
-			)}
+			<p className="mt-3 font-medium text-3xl tabular-nums tracking-tight">
+				{balance ? formatAccountMoney(balance.total, balance.currency) : "-"}
+			</p>
 
 			<p className="mt-2 text-muted-foreground text-sm">
 				Across {accountCountLabel}
@@ -166,16 +151,6 @@ function TrackedFundsSummary({
 							: "No default"}
 					</span>
 				</div>
-				{hasMultipleCurrencies && (
-					<div className="flex items-center justify-between gap-4">
-						<span className="text-muted-foreground">
-							Balances stay separate
-						</span>
-						<span className="font-medium">
-							{accountSummary.totals.length} currencies
-						</span>
-					</div>
-				)}
 			</div>
 		</section>
 	);

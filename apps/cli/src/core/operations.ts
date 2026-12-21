@@ -2,7 +2,6 @@ import { z } from "zod";
 import {
 	accountCreateProposalSchema,
 	accountCreateResultSchema,
-	accountCurrencyModeSchema,
 	accountUpdatePreviewArraySchema,
 	accountUpdatePreviewSchema,
 	balanceAdjustmentPreviewSchema,
@@ -29,15 +28,20 @@ import {
 	preferredCurrencyGuardSchema,
 } from "../domain/mutation-schemas.js";
 import {
+	accountReadSchema,
 	accountSchema,
 	accountTypeSchema,
 	categorySchema,
+	categoryTypeUsageSchema,
 	contextSchema,
+	cycleComparisonSchema,
 	cycleSchema,
 	expensePageSchema,
-	expenseSchema,
+	expenseTotalsSchema,
+	expenseWithSourceSchema,
 	summarySchema,
 	tagSchema,
+	tagUsageListSchema,
 	transactionPageSchema,
 } from "../domain/read-schemas.js";
 import { CliError } from "../errors.js";
@@ -66,6 +70,11 @@ const accountTypeEditFields = {
 	icon: z.string().optional(),
 	name: accountTypeCreateSchema.shape.name.optional(),
 } as const;
+const accountTypeDeleteViewSchema = accountTypeSchema.pick({
+	id: true,
+	isArchived: true,
+	name: true,
+});
 const accountTypeEditViewSchema = accountTypeSchema.pick({
 	balanceNature: true,
 	color: true,
@@ -90,6 +99,17 @@ const categoryTypePreviewSchema = z.object({
 		.min(1)
 		.max(100)
 		.regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u),
+});
+
+const categoryTypeEditFields = {
+	categoryTypeId: idSchema,
+	color: categoryTypeColorSchema.optional(),
+	name: z.string().min(1).optional(),
+};
+const categoryTypeEditViewSchema = z.object({
+	color: z.string().nullable(),
+	id: idSchema,
+	name: z.string(),
 });
 
 const categoryCreateFields = {
@@ -121,6 +141,20 @@ const categoryEditFields = {
 	plannedAmount: categoryCreateFields.plannedAmount.nullable(),
 };
 const editSnapshotSchema = z.string().regex(/^[a-f0-9]{64}$/u);
+const categoryVisibilityFields = {
+	categoryId: idSchema,
+	isHidden: z.boolean(),
+};
+const categoryVisibilityState = z.object({ isHidden: z.boolean() });
+const categoryVisibilitySchema = z.object({
+	after: categoryVisibilityState,
+	before: categoryVisibilityState,
+	changed: z.boolean(),
+	cycleId: idSchema,
+	cycleName: z.string(),
+	id: idSchema,
+	name: z.string(),
+});
 // The backend normalizes IDs so all invalid or inaccessible targets are not found.
 export const preferredCurrencySchema = z.enum([
 	"USD",
@@ -277,6 +311,11 @@ const cycleCreateInputFields = {
 	startDate: localDateSchema,
 } as const;
 
+const categoryDeleteAmountSchema = z.union([
+	categorySchema.shape.plannedAmount,
+	z.enum(["NaN", "Infinity", "-Infinity"]),
+]);
+
 const commitFields = {
 	idempotencyKey: idempotencyKeySchema,
 } as const;
@@ -330,7 +369,6 @@ export const operationDefinitions = {
 				...accountCreateInputSchema.shape,
 				...financialCommitFields,
 				expectedBalanceNature: accountTypeSchema.shape.balanceNature.optional(),
-				expectedCurrencyMode: accountCurrencyModeSchema.optional(),
 			})
 			.strict(),
 		mode: "mutation",
@@ -338,9 +376,11 @@ export const operationDefinitions = {
 	},
 	"accounts.get": {
 		functionName: "cli/v1/accounts:get",
-		inputSchema: z.object({ accountId: idSchema }).strict(),
+		inputSchema: z
+			.object({ accountId: idSchema, withSource: z.boolean().optional() })
+			.strict(),
 		mode: "query",
-		outputSchema: accountSchema,
+		outputSchema: accountReadSchema,
 	},
 	"accounts.list": {
 		functionName: "cli/v1/accounts:list",
@@ -355,6 +395,7 @@ export const operationDefinitions = {
 				accountId: idSchema,
 				cursor: cursorSchema,
 				limit: pageSizeSchema,
+				withSource: z.boolean().optional(),
 			})
 			.strict(),
 		mode: "query",
@@ -484,6 +525,22 @@ export const operationDefinitions = {
 		mode: "mutation",
 		outputSchema: accountTypeCreateSchema.extend({ id: idSchema }),
 	},
+	"accountTypes.delete": {
+		commit: true,
+		functionName: "cli/v1/accountTypes:deleteType",
+		inputSchema: z
+			.object({
+				...commitFields,
+				accountTypeId: idSchema,
+				confirmationToken: idSchema,
+			})
+			.strict(),
+		mode: "mutation",
+		outputSchema: z.object({
+			accountType: accountTypeDeleteViewSchema,
+			deleted: z.literal(true),
+		}),
+	},
 	"accountTypes.edit": {
 		commit: true,
 		functionName: "cli/v1/accountTypes:edit",
@@ -509,6 +566,24 @@ export const operationDefinitions = {
 		mode: "query",
 		outputSchema: accountTypeCreateSchema,
 	},
+	"accountTypes.previewDelete": {
+		functionName: "cli/v1/accountTypes:previewDelete",
+		inputSchema: z.object({ accountTypeId: idSchema }).strict(),
+		mode: "mutation",
+		outputSchema: z.discriminatedUnion("canDelete", [
+			z.object({
+				accountType: accountTypeDeleteViewSchema,
+				blockedReason: z.literal("ACCOUNT_TYPE_IN_USE"),
+				canDelete: z.literal(false),
+			}),
+			z.object({
+				accountType: accountTypeDeleteViewSchema,
+				canDelete: z.literal(true),
+				confirmationToken: idSchema,
+				expiresAt: z.iso.datetime(),
+			}),
+		]),
+	},
 	"accountTypes.previewEdit": {
 		functionName: "cli/v1/accountTypes:previewEdit",
 		inputSchema: z.object(accountTypeEditFields).strict(),
@@ -517,6 +592,40 @@ export const operationDefinitions = {
 			after: accountTypeEditViewSchema,
 			before: accountTypeEditViewSchema,
 			editSnapshot: editSnapshotSchema,
+		}),
+	},
+	"accountTypes.previewLifecycle": {
+		functionName: "cli/v1/accountTypes:previewLifecycle",
+		inputSchema: z
+			.object({ accountTypeId: idSchema, isArchived: z.boolean() })
+			.strict(),
+		mode: "query",
+		outputSchema: z.object({
+			after: z.object({ isArchived: z.boolean() }),
+			before: z.object({ isArchived: z.boolean() }),
+			changed: z.boolean(),
+			id: idSchema,
+			lifecycleSnapshot: editSnapshotSchema,
+			name: z.string(),
+		}),
+	},
+	"accountTypes.setLifecycle": {
+		commit: true,
+		functionName: "cli/v1/accountTypes:setLifecycle",
+		inputSchema: z
+			.object({
+				accountTypeId: idSchema,
+				expectedLifecycleSnapshot: editSnapshotSchema,
+				isArchived: z.boolean(),
+				...commitFields,
+			})
+			.strict(),
+		mode: "mutation",
+		outputSchema: z.object({
+			changed: z.boolean(),
+			id: idSchema,
+			isArchived: z.boolean(),
+			name: z.string(),
 		}),
 	},
 	"categories.create": {
@@ -531,6 +640,24 @@ export const operationDefinitions = {
 			.strict(),
 		mode: "mutation",
 		outputSchema: categorySchema,
+	},
+	"categories.delete": {
+		commit: true,
+		functionName: "cli/v1/resources:deleteCategory",
+		inputSchema: z
+			.object({
+				...commitFields,
+				categoryId: idSchema,
+				confirmationToken: idSchema,
+			})
+			.strict(),
+		mode: "mutation",
+		outputSchema: z.object({
+			categoryId: idSchema,
+			cycleId: idSchema,
+			deleted: z.literal(true),
+			uncategorizedExpenseCount: z.number().int().nonnegative(),
+		}),
 	},
 	"categories.edit": {
 		commit: true,
@@ -551,6 +678,40 @@ export const operationDefinitions = {
 		mode: "query",
 		outputSchema: categoryCreatePreviewSchema,
 	},
+	"categories.previewDelete": {
+		functionName: "cli/v1/resources:previewCategoryDelete",
+		inputSchema: z
+			.object({
+				categoryId: idSchema,
+				includeExpenses: z.boolean().optional(),
+			})
+			.strict(),
+		mode: "mutation",
+		outputSchema: z.object({
+			affectedExpenseCount: z.number().int().nonnegative(),
+			category: z.object({
+				cycleId: idSchema,
+				cycleName: z.string(),
+				id: idSchema,
+				isHidden: z.boolean(),
+				name: z.string(),
+				plannedAmount: categoryDeleteAmountSchema,
+			}),
+			confirmationToken: idSchema,
+			expenses: z
+				.array(
+					z.object({
+						amount: categoryDeleteAmountSchema,
+						date: z.string(),
+						description: z.string(),
+						id: idSchema,
+					})
+				)
+				.optional(),
+			expiresAt: z.iso.datetime(),
+			preferredCurrency: z.string().min(1),
+		}),
+	},
 	"categories.previewEdit": {
 		functionName: "cli/v1/resources:previewCategoryEdit",
 		inputSchema: z.object(categoryEditFields).strict(),
@@ -568,6 +729,27 @@ export const operationDefinitions = {
 			preferredCurrency: z.string().min(1).optional(),
 		}),
 	},
+	"categories.previewVisibility": {
+		functionName: "cli/v1/resources:previewCategoryVisibility",
+		inputSchema: z.object(categoryVisibilityFields).strict(),
+		mode: "query",
+		outputSchema: categoryVisibilitySchema.extend({
+			editSnapshot: editSnapshotSchema,
+		}),
+	},
+	"categories.setVisibility": {
+		commit: true,
+		functionName: "cli/v1/resources:setCategoryVisibility",
+		inputSchema: z
+			.object({
+				...categoryVisibilityFields,
+				...commitFields,
+				expectedEditSnapshot: editSnapshotSchema,
+			})
+			.strict(),
+		mode: "mutation",
+		outputSchema: categoryVisibilitySchema,
+	},
 	"categoryTypes.create": {
 		commit: true,
 		functionName: "cli/v1/resources:createCategoryType",
@@ -577,17 +759,97 @@ export const operationDefinitions = {
 		mode: "mutation",
 		outputSchema: categoryTypePreviewSchema.extend({ id: idSchema }),
 	},
+	"categoryTypes.delete": {
+		commit: true,
+		functionName: "cli/v1/resources:deleteCategoryType",
+		inputSchema: z
+			.object({
+				...commitFields,
+				categoryTypeId: idSchema,
+				confirmationToken: idSchema,
+			})
+			.strict(),
+		mode: "mutation",
+		outputSchema: z.object({
+			categoryType: categoryTypeEditViewSchema,
+			deleted: z.literal(true),
+			unlinkedCategoryCount: z.number().int().nonnegative(),
+		}),
+	},
+	"categoryTypes.edit": {
+		commit: true,
+		functionName: "cli/v1/resources:editCategoryType",
+		inputSchema: z
+			.object({
+				...categoryTypeEditFields,
+				...commitFields,
+				expectedEditSnapshot: editSnapshotSchema,
+			})
+			.strict(),
+		mode: "mutation",
+		outputSchema: categoryTypeEditViewSchema,
+	},
 	"categoryTypes.previewCreate": {
 		functionName: "cli/v1/resources:previewCategoryTypeCreate",
 		inputSchema: z.object(categoryTypeCreateFields).strict(),
 		mode: "query",
 		outputSchema: categoryTypePreviewSchema,
 	},
+	"categoryTypes.previewDelete": {
+		functionName: "cli/v1/resources:previewCategoryTypeDelete",
+		inputSchema: z
+			.object({
+				categoryTypeId: idSchema,
+				includeCategories: z.boolean().optional(),
+			})
+			.strict(),
+		mode: "mutation",
+		outputSchema: z.object({
+			affectedCategoryCount: z.number().int().nonnegative(),
+			categories: z
+				.array(
+					z.object({
+						cycleId: idSchema,
+						id: idSchema,
+						isHidden: z.boolean(),
+						name: z.string(),
+					})
+				)
+				.optional(),
+			categoryType: categoryTypeEditViewSchema,
+			confirmationToken: idSchema,
+			expiresAt: z.iso.datetime(),
+		}),
+	},
+	"categoryTypes.previewEdit": {
+		functionName: "cli/v1/resources:previewCategoryTypeEdit",
+		inputSchema: z.object(categoryTypeEditFields).strict(),
+		mode: "query",
+		outputSchema: z.object({
+			after: categoryTypeEditViewSchema,
+			before: categoryTypeEditViewSchema,
+			editSnapshot: editSnapshotSchema,
+		}),
+	},
 	"context.get": {
 		functionName: "cli/v1/context:get",
 		inputSchema: contextInputSchema,
 		mode: "query",
 		outputSchema: contextSchema,
+	},
+	"cycles.compare": {
+		functionName: "cli/v1/cycles:compare",
+		inputSchema: z
+			.object({
+				cycleIds: z
+					.array(idSchema)
+					.min(2)
+					.max(5)
+					.refine((ids) => new Set(ids).size === ids.length),
+			})
+			.strict(),
+		mode: "query",
+		outputSchema: cycleComparisonSchema,
 	},
 	"cycles.create": {
 		commit: true,
@@ -667,11 +929,15 @@ export const operationDefinitions = {
 	},
 	"expenses.get": {
 		functionName: "cli/v1/expenses:get",
-		inputSchema: z.object({ expenseId: idSchema }).strict(),
+		inputSchema: z
+			.object({ expenseId: idSchema, withSource: z.boolean().optional() })
+			.strict(),
 		mode: "query",
-		outputSchema: expenseSchema.extend({
-			preferredCurrency: z.string().min(1).optional(),
-		}),
+		outputSchema: expenseWithSourceSchema
+			.partial({ actionSource: true })
+			.extend({
+				preferredCurrency: z.string().min(1).optional(),
+			}),
 	},
 	"expenses.list": {
 		functionName: "cli/v1/expenses:list",
@@ -717,6 +983,20 @@ export const operationDefinitions = {
 		mode: "query",
 		outputSchema: expenseSaveStatusSchema,
 	},
+	"expenses.search": {
+		functionName: "cli/v1/expenses:search",
+		inputSchema: expenseListInputSchema.extend({
+			search: z.string().trim().min(1).max(200),
+		}),
+		mode: "query",
+		outputSchema: expensePageSchema,
+	},
+	"expenses.totals": {
+		functionName: "cli/v1/expenses:totals",
+		inputSchema: expenseListInputSchema.omit({ cursor: true, limit: true }),
+		mode: "query",
+		outputSchema: expenseTotalsSchema,
+	},
 	"expenses.update": {
 		commit: true,
 		functionName: "cli/v1/expenses:update",
@@ -751,6 +1031,12 @@ export const operationDefinitions = {
 		mode: "query",
 		outputSchema: categorySchema.array(),
 	},
+	"resources.listCategoryTypes": {
+		functionName: "cli/v1/resources:listCategoryTypes",
+		inputSchema: noArgumentsSchema,
+		mode: "query",
+		outputSchema: categoryTypeUsageSchema.array(),
+	},
 	"resources.listCycles": {
 		functionName: "cli/v1/resources:listCycles",
 		inputSchema: noArgumentsSchema,
@@ -762,6 +1048,12 @@ export const operationDefinitions = {
 		inputSchema: noArgumentsSchema,
 		mode: "query",
 		outputSchema: tagSchema.array(),
+	},
+	"resources.listTagsWithUsage": {
+		functionName: "cli/v1/resources:listTagsWithUsage",
+		inputSchema: z.object({}).strict(),
+		mode: "query",
+		outputSchema: tagUsageListSchema,
 	},
 	"settings.previewCurrency": {
 		functionName: "cli/v1/settings:previewCurrency",
@@ -793,11 +1085,35 @@ export const operationDefinitions = {
 		mode: "mutation",
 		outputSchema: tagWriteSchema,
 	},
+	"tags.delete": {
+		commit: true,
+		functionName: "cli/v1/resources:deleteTag",
+		inputSchema: z
+			.object({ ...commitFields, confirmationToken: idSchema, tagId: idSchema })
+			.strict(),
+		mode: "mutation",
+		outputSchema: z.object({
+			deleted: z.literal(true),
+			detachedExpenseCount: z.number().int().nonnegative(),
+			tagId: idSchema,
+		}),
+	},
 	"tags.previewCreate": {
 		functionName: "cli/v1/resources:previewTagCreate",
 		inputSchema: z.object({ name: z.string() }).strict(),
 		mode: "query",
 		outputSchema: z.object({ name: z.string() }),
+	},
+	"tags.previewDelete": {
+		functionName: "cli/v1/resources:previewTagDelete",
+		inputSchema: z.object({ tagId: idSchema }).strict(),
+		mode: "mutation",
+		outputSchema: z.object({
+			affectedExpenseCount: z.number().int().nonnegative(),
+			confirmationToken: idSchema,
+			expiresAt: z.iso.datetime(),
+			tag: tagWriteSchema,
+		}),
 	},
 	"tags.previewRename": {
 		functionName: "cli/v1/resources:previewTagRename",
@@ -891,11 +1207,20 @@ const uncertainMutationAdvice = (name: OperationName, key?: string): string => {
 	if (name === "accountTypes.edit") {
 		return "check the account type before replaying the exact edit with the original snapshot and idempotency key";
 	}
+	if (name === "accountTypes.setLifecycle") {
+		return "check the account type before replaying the exact transition with the original snapshot and idempotency key";
+	}
 	if (name === "categories.edit") {
 		return "check the category before replaying the exact edit with the original snapshot and idempotency key";
 	}
+	if (name === "categories.setVisibility") {
+		return "check the category list before replaying the exact visibility change with the original snapshot and idempotency key";
+	}
 	if (name === "settings.setCurrency") {
 		return "check spendly auth status before replaying with the original snapshot and idempotency key";
+	}
+	if (name === "tags.delete") {
+		return "check spendly tags list before replaying the exact deletion with the original confirmation token and idempotency key";
 	}
 	if (name === "tags.rename") {
 		return "check spendly tags list before replaying the exact rename with the original snapshot and idempotency key";
@@ -918,18 +1243,14 @@ const toUncertainMutationError = (
 		currencyCodePattern.test(expectedPreferredCurrency)
 			? expectedPreferredCurrency
 			: undefined;
-	const mode = accountCurrencyModeSchema.safeParse(
-		input.expectedCurrencyMode
-	).data;
 	const balanceNature = accountTypeSchema.shape.balanceNature.safeParse(
 		input.expectedBalanceNature
 	).data;
 	const replayFlags = [
 		...(safeCurrency ? [`--if-preferred-currency ${safeCurrency}`] : []),
-		...(mode ? [`--if-account-currency-mode ${mode}`] : []),
 		...(balanceNature ? [`--if-balance-nature ${balanceNature}`] : []),
 	];
-	const guarded = expectedPreferredCurrency !== undefined || mode !== undefined;
+	const guarded = expectedPreferredCurrency !== undefined;
 	const advice =
 		guarded &&
 		name !== "accounts.create" &&
@@ -950,7 +1271,6 @@ const toUncertainMutationError = (
 				...(idempotencyKey ? { idempotencyKey } : {}),
 				...(balanceNature ? { expectedBalanceNature: balanceNature } : {}),
 				...(safeCurrency ? { expectedPreferredCurrency: safeCurrency } : {}),
-				...(mode ? { expectedCurrencyMode: mode } : {}),
 				outcome: "unknown",
 			},
 			retryable: true,

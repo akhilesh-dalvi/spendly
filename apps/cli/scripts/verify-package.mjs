@@ -320,6 +320,47 @@ try {
 		"Installed binary did not expose categories edit help"
 	);
 
+	for (const action of ["hide", "restore"]) {
+		const visibilityHelp = run(binaryPath, ["categories", action, "--help"], {
+			cwd: verificationDirectory,
+		});
+		assert(
+			visibilityHelp.includes("<category-id>") &&
+				visibilityHelp.includes("--dry-run") &&
+				visibilityHelp.includes("--if-edit-snapshot") &&
+				visibilityHelp.includes("--idempotency-key"),
+			`Installed binary did not expose guarded categories ${action} help`
+		);
+	}
+
+	const categoryDeleteHelp = run(
+		binaryPath,
+		["categories", "delete", "--help"],
+		{
+			cwd: verificationDirectory,
+		}
+	);
+	assert(
+		categoryDeleteHelp.includes("<category-id>") &&
+			categoryDeleteHelp.includes("--dry-run") &&
+			categoryDeleteHelp.includes("--include-expenses") &&
+			categoryDeleteHelp.includes("--confirmation-token") &&
+			categoryDeleteHelp.includes("--idempotency-key"),
+		"Installed binary did not expose guarded categories delete help"
+	);
+	const categoryTypeDeleteHelp = run(
+		binaryPath,
+		["category-types", "delete", "--help"],
+		{ cwd: verificationDirectory }
+	);
+	assert(
+		categoryTypeDeleteHelp.includes("--dry-run") &&
+			categoryTypeDeleteHelp.includes("--include-categories") &&
+			categoryTypeDeleteHelp.includes("--confirmation-token") &&
+			categoryTypeDeleteHelp.includes("--idempotency-key"),
+		"Installed binary did not expose guarded category-types delete help"
+	);
+
 	const categoryTypeAddHelp = run(
 		binaryPath,
 		["category-types", "add", "--help"],
@@ -389,11 +430,7 @@ try {
 		},
 		{ argument: "<key>", options: [], path: ["expenses", "save-status"] },
 		{
-			options: [
-				"--if-preferred-currency",
-				"--if-account-currency-mode",
-				"--if-balance-nature",
-			],
+			options: ["--if-preferred-currency", "--if-balance-nature"],
 			path: ["accounts", "add"],
 		},
 		{

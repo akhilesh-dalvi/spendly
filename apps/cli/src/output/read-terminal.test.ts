@@ -195,7 +195,13 @@ describe("human read output widths", () => {
 				renderCycle(cycles[0], options),
 				renderCycles(cycles, options),
 				renderCategories(categories, "INR", options),
-				renderTags(tags, options),
+				renderTags(
+					{
+						complete: true,
+						tags: tags.map((tag) => ({ ...tag, usageCount: 1 })),
+					},
+					options
+				),
 				renderSummary(summary, "INR", options),
 				renderAccount(accounts[0], options),
 				renderAccounts(accounts, options),

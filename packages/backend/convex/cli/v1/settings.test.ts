@@ -66,8 +66,8 @@ describe("CLI preferred currency", () => {
 		).toEqual({ changed: false, currency: "EUR" });
 	});
 
-	it("relabels inherited values without rewriting expenses, plans, accounts, or the ledger", async () => {
-		const { owner } = await setup();
+	it("relabels all values without rewriting expenses, plans, accounts, or the ledger", async () => {
+		const { owner, test } = await setup();
 		await owner.mutation(api.users.beginOnboarding, {
 			currency: "USD",
 			path: "free",
@@ -91,7 +91,7 @@ describe("CLI preferred currency", () => {
 		);
 		const explicit = await owner.mutation(api.accounts.create, {
 			accountTypeId: type._id,
-			name: "Fixed currency account",
+			name: "Second account",
 			startingBalance: 50,
 		});
 		const category = await owner.mutation(api.categories.create, {
@@ -110,7 +110,9 @@ describe("CLI preferred currency", () => {
 		});
 		const financialState = async () =>
 			await Promise.all([
-				owner.query(api.accounts.list, {}),
+				test.run(async ({ db }) =>
+					Promise.all([db.get(accountId), db.get(explicit._id)])
+				),
 				owner.query(api.accounts.listTransactions, {}),
 				owner.query(api.expenses.get, { expenseId: expense._id }),
 				owner.query(api.cli.v1.resources.getSummary, {
@@ -121,12 +123,15 @@ describe("CLI preferred currency", () => {
 		const before = await financialState();
 		await owner.mutation(settings.setCurrency, await reviewEuro(owner));
 		expect(await financialState()).toEqual(before);
+		expect(await owner.query(api.accounts.getSummary, {})).toMatchObject({
+			totals: [{ currency: "EUR", total: 138 }],
+		});
 		expect(
 			await owner.query(api.cli.v1.accounts.get, { accountId })
 		).toMatchObject({ currency: "EUR", currentBalance: 88 });
 		expect(
 			await owner.query(api.cli.v1.accounts.get, { accountId: explicit._id })
-		).toMatchObject({ currency: "USD", currentBalance: 50 });
+		).toMatchObject({ currency: "EUR", currentBalance: 50 });
 		expect(
 			await owner.query(api.cli.v1.expenses.get, { expenseId: expense._id })
 		).toMatchObject({ amount: 12, currency: "EUR" });

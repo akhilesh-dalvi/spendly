@@ -1,6 +1,7 @@
 import type { Command } from "commander";
 
 interface CommandExamples {
+	default?: string;
 	flags: string;
 	guided?: string;
 }
@@ -10,6 +11,12 @@ const examples: Readonly<Record<string, CommandExamples>> = {
 		flags:
 			'spendly account-types add --name "Mortgage" --balance-nature liability --dry-run',
 	},
+	"account-types archive": {
+		flags: "spendly account-types archive TYPE_ID --dry-run",
+	},
+	"account-types delete": {
+		flags: "spendly account-types delete TYPE_ID --dry-run",
+	},
 	"account-types edit": {
 		flags:
 			'spendly account-types edit TYPE_ID --name "Mortgage reserve" --color "#14B8A6" --dry-run',
@@ -17,6 +24,9 @@ const examples: Readonly<Record<string, CommandExamples>> = {
 	"account-types list": {
 		flags: "spendly account-types list --include-archived",
 		guided: "spendly account-types list --interactive",
+	},
+	"account-types reactivate": {
+		flags: "spendly account-types reactivate TYPE_ID --dry-run",
 	},
 	"accounts add": {
 		flags:
@@ -37,7 +47,7 @@ const examples: Readonly<Record<string, CommandExamples>> = {
 		guided: "spendly accounts edit --interactive --dry-run",
 	},
 	"accounts get": {
-		flags: "spendly accounts get account_demo",
+		flags: "spendly accounts get account_demo --with-source",
 		guided: "spendly accounts get --interactive",
 	},
 	"accounts list": {
@@ -53,7 +63,8 @@ const examples: Readonly<Record<string, CommandExamples>> = {
 		guided: "spendly accounts set-default --interactive --dry-run",
 	},
 	"accounts transactions": {
-		flags: "spendly accounts transactions account_demo --limit 25",
+		flags:
+			"spendly accounts transactions account_demo --limit 25 --with-source",
 		guided: "spendly accounts transactions --interactive",
 	},
 	"accounts transfer": {
@@ -83,10 +94,22 @@ const examples: Readonly<Record<string, CommandExamples>> = {
 		flags:
 			'spendly category-types add --name "Travel" --color "#14b8a6" --dry-run',
 	},
+	"category-types delete": {
+		flags:
+			"spendly category-types delete TYPE_ID --dry-run --include-categories",
+	},
+	"category-types edit": {
+		flags:
+			'spendly category-types edit type_demo --name "Trips" --color "#14b8a6" --dry-run',
+	},
+	"category-types list": { flags: "spendly category-types list --json" },
 	"cycles add": {
 		flags:
 			'spendly cycles add --name "September" --start-date 2026-09-01 --end-date-exclusive 2026-10-01 --dry-run',
 		guided: "spendly cycles add --interactive --dry-run",
+	},
+	"cycles compare": {
+		flags: "spendly cycles compare --cycle-id cycle_oct --cycle-id cycle_sep",
 	},
 	"cycles current": {
 		flags: "spendly cycles current --date 2026-09-14",
@@ -118,15 +141,18 @@ const examples: Readonly<Record<string, CommandExamples>> = {
 		guided: "spendly expenses edit --interactive --dry-run",
 	},
 	"expenses get": {
-		flags: "spendly expenses get expense_demo",
+		flags: "spendly expenses get expense_demo --with-source",
 		guided: "spendly expenses get --interactive",
 	},
 	"expenses list": {
-		flags: "spendly expenses list --from 2026-09-01 --limit 25",
+		flags: 'spendly expenses list --search "rail pass" --from 2026-09-01',
 		guided: "spendly expenses list --interactive",
 	},
 	"expenses save-status": {
 		flags: "spendly expenses save-status SAVE_REFERENCE",
+	},
+	"expenses totals": {
+		flags: "spendly expenses totals --from 2026-09-01 --to 2026-09-30",
 	},
 	summary: {
 		flags: "spendly summary --date 2026-09-14",
@@ -136,7 +162,14 @@ const examples: Readonly<Record<string, CommandExamples>> = {
 		flags: 'spendly tags add --name "Work" --dry-run',
 		guided: 'spendly tags add --name "Work" --interactive',
 	},
-	"tags list": { flags: "spendly tags list" },
+	"tags delete": {
+		flags: "spendly tags delete TAG_ID --dry-run",
+		guided: "spendly tags delete TAG_ID --interactive",
+	},
+	"tags list": {
+		default: "spendly tags list",
+		flags: "spendly tags list --json --with-usage",
+	},
 };
 
 const rootHelpGroups: Readonly<Record<string, string>> = {
@@ -182,6 +215,9 @@ export const addCommandExamples = (program: Command): void => {
 			continue;
 		}
 		const lines = ["", "Examples:"];
+		if (commandExamples.default) {
+			lines.push(`  Default: ${commandExamples.default}`);
+		}
 		if (commandExamples.guided) {
 			lines.push(`  Guided: ${commandExamples.guided}`);
 		}

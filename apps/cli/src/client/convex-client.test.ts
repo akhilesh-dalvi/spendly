@@ -149,6 +149,23 @@ describe("Convex read client", () => {
 		});
 	});
 
+	it("preserves the conflict returned when an account type becomes used after preview", () => {
+		const message =
+			"An active or archived account uses this type. Nothing was deleted.";
+		const error = new ConvexError({
+			code: "ACCOUNT_TYPE_IN_USE",
+			details: {},
+			message,
+			retryable: false,
+		});
+		expect(toBackendCliError(error)).toMatchObject({
+			code: "ACCOUNT_TYPE_IN_USE",
+			exitCode: 5,
+			message,
+			retryable: false,
+		});
+	});
+
 	it("preserves stable backend error codes and details", () => {
 		const error = new ConvexError({
 			code: "RESOURCE_NOT_FOUND",

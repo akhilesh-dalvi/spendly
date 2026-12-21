@@ -37,6 +37,26 @@
 6. If `master`, package metadata, source, tag or hash changes or disagrees, stop
    and prepare a new candidate/version. Do not repair a frozen artifact in place.
 
+## Remove stored account currency
+
+Do not deploy the strict account schema until the cleanup has completed in the
+same Convex deployment. Rehearse with synthetic data before any live rollout.
+
+1. Deploy a bridge build of the reviewed change with only
+   `currency: v.optional(v.string())` restored in the `accounts` table schema.
+   Keep schema validation on. The new backend reads the user's preference and
+   no longer accepts or writes an account currency.
+2. On that deployment, run the internal mutation
+   `cli/v1/maintenance:removeAccountCurrencies` with `{}`. Pass each returned
+   `continueCursor` as `cursor` to the next call until `isDone` is true. Record
+   aggregate `updated` counts only. The migration removes just the field; it
+   does not update balances, amounts, ledger entries or the preference.
+3. Repeat the scan from `{}` and verify every page reports `updated: 0`. If it
+   does not, stop rollout and check for stale code still writing account currency.
+4. Deploy the reviewed strict schema without the legacy field, then roll out
+   Web and CLI. Do not roll back to a backend that writes account currency.
+   Clients using removed per-account currency options must be updated.
+
 ## Publish and promote
 
 The protected GitHub environment is `cli-release`. Restrict it to approved

@@ -1,16 +1,22 @@
 import type {
 	Account,
+	AccountRead,
 	AccountType,
 	Category,
+	CategoryTypeUsage,
 	Context,
 	Cycle,
+	CycleComparison,
 	Expense,
+	ExpenseActionSource,
 	Summary,
-	Tag,
+	TagUsageList,
 	Transaction,
+	TransactionRead,
 } from "../domain/read-schemas.js";
 import {
 	escapeTerminalText,
+	formatAmount,
 	formatInclusiveDateRange,
 	formatMoney,
 	type HumanRenderOptions,
@@ -61,8 +67,26 @@ export const renderContext = (
 	);
 };
 
+const actionOriginLabels = {
+	cli: "Spendly CLI",
+	cli_agent: "Spendly CLI (agent-marked)",
+	web: "Web",
+} as const;
+
+const formatActionSource = (
+	source: ExpenseActionSource | TransactionRead["actionSource"]
+): string => {
+	if (!source) {
+		return "Unknown (not recorded)";
+	}
+	const origin = actionOriginLabels[source.origin];
+	return source.basis === "creation_fallback"
+		? `${origin} (creation fallback)`
+		: origin;
+};
+
 export const renderExpense = (
-	expense: Expense,
+	expense: Expense & { actionSource?: ExpenseActionSource },
 	options: HumanRenderOptions = {}
 ): string =>
 	renderHumanLines(
@@ -76,6 +100,11 @@ export const renderExpense = (
 			`Tags: ${expense.tags.map((tag) => tag.name).join(", ") || "none"}`,
 			`ID: ${expense.id}`,
 			`Revision: ${expense.revision}`,
+			...(expense.actionSource === undefined
+				? []
+				: [
+						`Recorded action source: ${formatActionSource(expense.actionSource)}`,
+					]),
 		],
 		options
 	);
@@ -143,18 +172,65 @@ export const renderCategories = (
 		}
 	);
 
-export const renderTags = (
-	tags: Tag[],
+export const renderCategoryTypes = (
+	types: CategoryTypeUsage[],
 	options: HumanRenderOptions = {}
-): string =>
-	renderHumanTable(
-		["NAME", "ID"],
-		tags.map((tag) => [escapeTerminalText(tag.name), tag.id]),
+): string => {
+	const emptyMessage = "No category types yet.";
+	if (types.length === 0) {
+		return emptyMessage;
+	}
+	return [
+		"Category usage across all cycles (including hidden categories)",
+		"",
+		renderHumanTable(
+			["NAME", "CATEGORIES", "COLOR", "ID"],
+			types.map((type) => [
+				escapeTerminalText(type.name),
+				String(type.usageCount),
+				type.color === null ? "—" : escapeTerminalText(type.color),
+				type.id,
+			]),
+			{ ...options, emptyMessage, rightAlign: [1] }
+		),
+	].join("\n");
+};
+
+export const renderTags = (
+	usage: TagUsageList,
+	options: HumanRenderOptions = {}
+): string => {
+	const table = renderHumanTable(
+		["NAME", "EXPENSES", "STATUS", "ID"],
+		usage.tags.map(({ id, name, usageCount }) => {
+			const label = escapeTerminalText(name);
+			if (usageCount === null) {
+				return [label, "—", "Unknown", id];
+			}
+			return [
+				label,
+				String(usageCount),
+				usageCount > 0 ? "In use" : "Unused",
+				id,
+			];
+		}),
 		{
 			...options,
 			emptyMessage: "No tags yet. Expenses can continue without tags.",
+			rightAlign: [1],
 		}
 	);
+	if (usage.complete) {
+		return table;
+	}
+	return [
+		table,
+		renderHumanLines(
+			["Expense scan limit reached. Tag usage counts are unavailable."],
+			options
+		),
+	].join("\n");
+};
 
 export const renderSummary = (
 	summary: Summary,
@@ -195,8 +271,73 @@ export const renderSummary = (
 		),
 	].join("\n");
 
+const renderComparisonAmounts = ({
+	spent,
+	planned,
+}: {
+	spent: number;
+	planned: number | null;
+}): string =>
+	`${formatAmount(spent)} / ${planned === null ? "no plan" : formatAmount(planned)}`;
+
+const renderComparisonCell = (
+	cell: CycleComparison["rows"][number]["cells"][number]
+): string => {
+	if (!cell) {
+		return "—";
+	}
+	const notes: string[] = [];
+	if (cell.categories.length > 1) {
+		notes.push(`${cell.categories.length} merged`);
+	}
+	const hidden = cell.categories.filter((category) => category.hidden).length;
+	if (hidden > 0) {
+		notes.push(`${hidden} hidden`);
+	}
+	return (
+		renderComparisonAmounts(cell) +
+		(notes.length > 0 ? ` [${notes.join(", ")}]` : "")
+	);
+};
+
+export const renderCycleComparison = (
+	comparison: CycleComparison,
+	currency: string,
+	options: HumanRenderOptions = {}
+): string => {
+	const { cycles, rows } = comparison;
+	const headings = cycles.map((_, index) => `Cycle ${index + 1}`);
+	return [
+		renderHumanLines(
+			[
+				`Amounts shown in preferred currency (${currency}). No conversion.`,
+				...cycles.map(
+					(cycle, index) =>
+						`${headings[index]}: ${escapeTerminalText(cycle.name)} (${formatInclusiveDateRange(cycle.startDate, cycle.endDateExclusive)})`
+				),
+				"Cells show spent / planned. — = no matching category.",
+			],
+			options
+		),
+		"",
+		renderHumanTable(
+			["CATEGORY", ...headings],
+			[
+				["Cycle totals", ...cycles.map(renderComparisonAmounts)],
+				...rows.map((row) => [
+					row.kind === "uncategorized"
+						? "Uncategorized (no category)"
+						: escapeTerminalText(row.name),
+					...row.cells.map(renderComparisonCell),
+				]),
+			],
+			{ ...options, emptyMessage: "No cycles to compare." }
+		),
+	].join("\n");
+};
+
 export const renderAccount = (
-	account: Account,
+	account: AccountRead,
 	options: HumanRenderOptions = {}
 ): string =>
 	renderHumanLines(
@@ -209,6 +350,11 @@ export const renderAccount = (
 			`Default: ${account.isDefault ? "Yes" : "No"}`,
 			`Status: ${account.isArchived ? "Archived" : "Active"}`,
 			`Revision: ${account.revision}`,
+			...(account.actionSource === undefined
+				? []
+				: [
+						`Recorded action source: ${formatActionSource(account.actionSource)}`,
+					]),
 		],
 		options
 	);
@@ -231,12 +377,20 @@ export const renderAccounts = (
 	);
 
 export const renderTransactions = (
-	transactions: Transaction[],
+	transactions: TransactionRead[],
 	currency: string,
-	options: HumanRenderOptions = {}
+	options: HumanRenderOptions & { withSource?: boolean } = {}
 ): string =>
 	renderHumanTable(
-		["DATE", "TYPE", "AMOUNT", "BALANCE AFTER", "NOTE", "ID"],
+		[
+			"DATE",
+			"TYPE",
+			"AMOUNT",
+			"BALANCE AFTER",
+			"NOTE",
+			"ID",
+			...(options.withSource ? ["RECORDED VIA"] : []),
+		],
 		transactions.map((transaction) => [
 			transaction.date,
 			transactionTypeLabels[transaction.type],
@@ -244,6 +398,9 @@ export const renderTransactions = (
 			formatMoney(transaction.balanceAfter, currency),
 			transaction.note ?? "-",
 			transaction.id,
+			...(options.withSource
+				? [formatActionSource(transaction.actionSource)]
+				: []),
 		]),
 		{
 			...options,

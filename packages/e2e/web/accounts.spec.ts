@@ -48,10 +48,10 @@ test("creates an account with a selected type and an opening ledger snapshot thr
 	expect(account).toMatchObject({
 		accountTypeId: assetTypeId,
 		createdSource: "web",
-		currency: "USD",
 		currentBalance: 125.5,
 		startingBalance: 125.5,
 	});
+	expect(account).not.toHaveProperty("currency");
 	await expect(page).toHaveURL(new RegExp(`/accounts/${account._id}$`, "u"));
 	const ledger = await user.query(api.accounts.listTransactions, {
 		accountId: account._id,

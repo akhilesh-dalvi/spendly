@@ -10,8 +10,53 @@ spendly --agent --json --non-interactive expenses list --limit 25
 spendly --agent --json --non-interactive expenses get "$EXPENSE_ID"
 ```
 
-`expenses list --help` shows filters for cycle, category, account, tags, and
-date range, plus uncategorized and unassigned expenses.
+For a partial clue such as a description fragment, check installed help for
+`--search`, then use it with any structured filters the user requested:
+
+```bash
+spendly expenses list --help
+spendly --agent --json --non-interactive expenses list --search "$SEARCH_TEXT"
+```
+
+Follow [pagination](cli-contract.md#ids-dates-and-pages) across empty pages
+before reporting no match. Use the returned ID with `expenses get`; ask the
+user to disambiguate if multiple records fit.
+
+## Investigate recorded action origin
+
+Resolve the expense ID first. Check `spendly expenses get --help` for
+`--with-source`; if the installed CLI lacks it, say it cannot report the origin.
+
+```bash
+spendly --agent --json --non-interactive expenses get "$EXPENSE_ID" --with-source
+```
+
+Read `data.actionSource`. Report `web` as Web, `cli` as Spendly CLI, and
+`cli_agent` as agent-marked Spendly CLI. If `basis` is `creation_fallback`, say
+that only the creation origin is known, not the edit origin. If the value is
+`null`, say no origin was recorded. Report the recorded channel, not who acted
+or which fields changed. `accountSource` and `categorySource` explain
+assignment choices, not action origin.
+
+## Total filtered spending
+
+Check installed help before using `totals`; older releases may not have it.
+For “how much did I spend?”, use the full filtered total rather than summing a
+page from `expenses list`. `totals` only accepts structured filters. Do not drop
+`--search` and present the broader total as a subtotal of the search matches.
+
+```bash
+spendly expenses totals --help
+spendly --agent --json --non-interactive expenses totals \
+  --from "$FROM" --to "$TO" --tag-id "$TAG_ID"
+```
+
+Use stable IDs and omit filters the user did not request. Repeat `--tag-id` to
+require every selected tag. Report `data.amount` with `data.currency` and
+`data.matchedCount`. A zero count with null currency means no matches. If the
+scan limit is reached, ask whether the user wants a narrower date range; report
+no total for the original range. The total uses the user's preferred currency;
+no amounts are converted.
 
 ## Add an expense
 

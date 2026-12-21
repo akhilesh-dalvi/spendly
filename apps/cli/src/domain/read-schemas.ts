@@ -3,6 +3,13 @@ import { z } from "zod";
 const idSchema = z.string().min(1);
 const timestampSchema = z.iso.datetime({ offset: true });
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u);
+const actionOriginSchema = z.enum(["web", "cli", "cli_agent"]);
+const resourceActionSourceSchema = z
+	.object({
+		basis: z.enum(["last_modified", "creation_fallback"]),
+		origin: actionOriginSchema,
+	})
+	.nullable();
 
 export const accountTypeMetadataSchema = z.object({
 	balanceNature: z.enum(["asset", "liability"]),
@@ -24,6 +31,10 @@ export const accountSchema = z.object({
 	revision: z.number().int().positive(),
 	startingBalance: z.number().finite(),
 	updatedAt: timestampSchema,
+});
+
+export const accountReadSchema = accountSchema.extend({
+	actionSource: resourceActionSourceSchema.optional(),
 });
 
 export const expenseSchema = z.object({
@@ -54,10 +65,24 @@ export const expenseSchema = z.object({
 	tags: z.array(z.object({ id: idSchema, name: z.string() })),
 });
 
+export const expenseWithSourceSchema = expenseSchema.extend({
+	actionSource: resourceActionSourceSchema,
+});
+
+export type ExpenseActionSource = z.infer<
+	typeof expenseWithSourceSchema
+>["actionSource"];
+
 export const expensePageSchema = z.object({
 	hasMore: z.boolean(),
 	items: z.array(expenseSchema),
 	nextCursor: z.string().nullable(),
+});
+
+export const expenseTotalsSchema = z.object({
+	amount: z.number().finite(),
+	currency: z.string().min(1).nullable(),
+	matchedCount: z.number().int().nonnegative(),
 });
 
 export const transactionSchema = z.object({
@@ -78,11 +103,21 @@ export const transactionSchema = z.object({
 	]),
 });
 
+const transactionReadSchema = transactionSchema.extend({
+	actionSource: z
+		.object({ basis: z.literal("recorded"), origin: actionOriginSchema })
+		.nullable()
+		.optional(),
+});
+
 export const transactionPageSchema = z.object({
 	hasMore: z.boolean(),
-	items: z.array(transactionSchema),
+	items: z.array(transactionReadSchema),
 	nextCursor: z.string().nullable(),
 });
+
+export type AccountRead = z.infer<typeof accountReadSchema>;
+export type TransactionRead = z.infer<typeof transactionReadSchema>;
 
 export const accountTypeSchema = accountTypeMetadataSchema.extend({
 	createdAt: timestampSchema,
@@ -113,11 +148,33 @@ export const categorySchema = z.object({
 	plannedAmount: z.number().finite().nullable(),
 });
 
+export const categoryTypeUsageSchema = z.object({
+	color: z.string().nullable(),
+	id: idSchema,
+	name: z.string(),
+	usageCount: z.number().int().nonnegative(),
+});
+
+export type CategoryTypeUsage = z.infer<typeof categoryTypeUsageSchema>;
+
 export const tagSchema = z.object({
 	createdAt: timestampSchema,
 	id: idSchema,
 	name: z.string(),
 });
+
+export const tagUsageListSchema = z.discriminatedUnion("complete", [
+	z.object({
+		complete: z.literal(true),
+		tags: tagSchema
+			.extend({ usageCount: z.number().int().nonnegative() })
+			.array(),
+	}),
+	z.object({
+		complete: z.literal(false),
+		tags: tagSchema.extend({ usageCount: z.null() }).array(),
+	}),
+]);
 
 const categoryStatSchema = z.object({
 	categoryId: idSchema.nullable(),
@@ -148,6 +205,40 @@ export const summarySchema = z.object({
 		})
 	),
 });
+
+const comparisonAmounts = {
+	planned: z.number().finite().nullable(),
+	spent: z.number().finite(),
+};
+export const cycleComparisonSchema = z
+	.object({
+		currency: z.string(),
+		cycles: z
+			.array(cycleSchema.omit({ createdAt: true }).extend(comparisonAmounts))
+			.min(2)
+			.max(5),
+		rows: z.array(
+			z.object({
+				cells: z.array(
+					z
+						.object({
+							...comparisonAmounts,
+							categories: z.array(
+								z.object({ hidden: z.boolean(), id: idSchema })
+							),
+						})
+						.nullable()
+				),
+				kind: z.enum(["category", "uncategorized"]),
+				name: z.string(),
+			})
+		),
+	})
+	.refine(({ cycles, rows }) =>
+		rows.every(({ cells }) => cells.length === cycles.length)
+	);
+
+export type CycleComparison = z.infer<typeof cycleComparisonSchema>;
 
 export const contextSchema = z.object({
 	accounts: z.array(accountSchema),
@@ -183,5 +274,5 @@ export type Context = z.infer<typeof contextSchema>;
 export type Cycle = z.infer<typeof cycleSchema>;
 export type Expense = z.infer<typeof expenseSchema>;
 export type Summary = z.infer<typeof summarySchema>;
-export type Tag = z.infer<typeof tagSchema>;
+export type TagUsageList = z.infer<typeof tagUsageListSchema>;
 export type Transaction = z.infer<typeof transactionSchema>;

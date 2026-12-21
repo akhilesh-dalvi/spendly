@@ -30,6 +30,28 @@ or `TERM=dumb`.
 
 Shell completion: `spendly completion zsh` (also supports `bash` and `fish`).
 
+## Find an expense
+
+```bash
+spendly expenses list --search "rail pass" --from 2026-01-01
+```
+
+Search matches date, description, category, or account text. If older expenses
+remain, repeat the same search and filters with the supplied cursor. The guided
+expense picker still searches only its loaded page. `expenses totals` supports
+structured filters, not text search.
+
+## Compare expense cycles
+
+Find IDs with `spendly cycles list`, then compare 2–5 distinct cycles:
+
+```bash
+spendly cycles compare --cycle-id OCT_ID --cycle-id SEP_ID
+```
+
+The comparison displays amounts in your preferred currency without conversion. Use
+`--json --non-interactive` for the same comparison in requested order.
+
 ## Scripts and agents
 
 ```bash
@@ -41,8 +63,9 @@ disable prompts and reject missing required inputs. Neither can be combined
 with `--interactive`, which also conflicts with `--non-interactive`.
 
 Use returned IDs, preview with `--dry-run`, and commit with an idempotency key.
-Account-type and category edits, tag renames, and currency changes use
-`data.editSnapshot` with `--if-edit-snapshot`. Use command help to find other
+Account-type, category-type, and category edits, `categories hide` / `restore`,
+tag renames, and currency changes use `data.editSnapshot` with `--if-edit-snapshot`.
+Use command help to find other
 required guards, such as revisions or short-lived deletion tokens.
 For separately reviewed cycle copies, preserve `data.copySnapshot` with
 `--if-copy-snapshot`. On conflicts, approve a fresh preview; never blindly retry.

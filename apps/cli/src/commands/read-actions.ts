@@ -10,19 +10,22 @@ import {
 	accountSchema,
 	accountTypeSchema,
 	categorySchema,
+	categoryTypeUsageSchema,
 	contextSchema,
 	cycleSchema,
 	expensePageSchema,
 	expenseSchema,
+	expenseTotalsSchema,
+	expenseWithSourceSchema,
 	summarySchema,
 	tagSchema,
-	transactionPageSchema,
 } from "../domain/read-schemas.js";
 import { resolveExactName, resolveIdOrExactName } from "../domain/selectors.js";
-import { CliError } from "../errors.js";
+import { CliError, type CliErrorCode } from "../errors.js";
 import { PromptCancelledError } from "../input/types.js";
 import { resolveGlobalOptions } from "../options.js";
 import {
+	formatMoney,
 	renderHumanLines,
 	resolveHumanRenderOptions,
 } from "../output/human.js";
@@ -32,6 +35,7 @@ import {
 	buildContinuationCommand,
 	renderActiveFilters,
 	renderPaginationFooter,
+	shellQuote,
 } from "../output/pagination.js";
 import { startBackendProgress } from "../output/progress.js";
 import {
@@ -39,8 +43,10 @@ import {
 	renderAccounts,
 	renderAccountTypes,
 	renderCategories,
+	renderCategoryTypes,
 	renderContext,
 	renderCycle,
+	renderCycleComparison,
 	renderCycles,
 	renderExpense,
 	renderExpenses,
@@ -62,6 +68,7 @@ import {
 const DEFAULT_PAGE_SIZE = 50;
 const MAXIMUM_PAGE_SIZE = 100;
 const POSITIVE_INTEGER_PATTERN = /^\d+$/u;
+const MAXIMUM_SEARCH_WINDOWS = 4;
 
 interface ExpenseListOptions {
 	account?: string;
@@ -73,6 +80,7 @@ interface ExpenseListOptions {
 	cycleId?: string;
 	from?: string;
 	limit?: string;
+	search?: string;
 	tag?: string[];
 	tagId?: string[];
 	to?: string;
@@ -99,9 +107,10 @@ interface CycleSelectorOptions {
 	cycleId?: string;
 }
 
-interface PageOptions {
+interface AccountTransactionOptions {
 	cursor?: string;
 	limit?: string;
+	withSource?: boolean;
 }
 
 const parseLimit = (value: string | undefined): number | undefined => {
@@ -306,6 +315,7 @@ export const runContext = async (
 
 export const runExpenseGet = async (
 	expenseId: string | undefined,
+	options: { withSource?: boolean },
 	command: Command,
 	runtime: CliRuntime
 ): Promise<void> => {
@@ -322,15 +332,16 @@ export const runExpenseGet = async (
 				message: "Choose an expense",
 				prompter: requirePrompter(prompter),
 			}));
-		const expense = await queryParsed(
-			context,
-			"expenses.get",
-			{ expenseId: resolvedExpenseId },
-			expenseSchema
-		);
+		const result = await context.operations.invoke("expenses.get", {
+			expenseId: resolvedExpenseId,
+			...(options.withSource ? { withSource: true } : {}),
+		});
+		const expense = (
+			options.withSource ? expenseWithSourceSchema : expenseSchema
+		).parse(result);
 		writeReadSuccess({
 			context,
-			data: expenseSchema.parse(expense),
+			data: expense,
 			human: renderExpense(expense, resolveHumanRenderOptions(runtime.stdout)),
 			runtime,
 		});
@@ -341,7 +352,14 @@ const validateExpenseListOptions = (
 	options: ExpenseListOptions,
 	command: Command,
 	runtime: CliRuntime
-): { from?: string; limit?: number; to?: string } => {
+): { from?: string; limit?: number; search?: string; to?: string } => {
+	const search = options.search?.trim();
+	if (search !== undefined && (search.length === 0 || search.length > 200)) {
+		throw new CliError(
+			"INVALID_INPUT",
+			"--search must be 1–200 characters after trimming"
+		);
+	}
 	assertNamesAllowed(
 		[options.account, options.category, options.cycle, options.tag],
 		command,
@@ -353,18 +371,18 @@ const validateExpenseListOptions = (
 			"An exact category name requires --cycle-id or --cycle"
 		);
 	}
-	const from = options.from ? parseDate(options.from) : undefined;
-	const to = options.to ? parseDate(options.to) : undefined;
+	const from = options.from === undefined ? undefined : parseDate(options.from);
+	const to = options.to === undefined ? undefined : parseDate(options.to);
 	if (from && to && from > to) {
 		throw new CliError("INVALID_INPUT", "--from cannot be after --to");
 	}
-	return { from, limit: parseLimit(options.limit), to };
+	return { from, limit: parseLimit(options.limit), search, to };
 };
 
 const resolveExpenseListArgs = async (
 	context: BackendCommandContext,
 	options: ExpenseListOptions,
-	validated: { from?: string; limit?: number; to?: string }
+	validated: { from?: string; limit?: number; search?: string; to?: string }
 ): Promise<Record<string, unknown>> => {
 	const cycleId = options.cycle
 		? await resolveCycleId(context, options)
@@ -420,6 +438,7 @@ const resolveExpenseListArgs = async (
 		cycleId,
 		from: validated.from,
 		limit: validated.limit,
+		search: validated.search,
 		to: validated.to,
 		unassigned: options.unassigned,
 		uncategorized: options.uncategorized,
@@ -692,7 +711,51 @@ const promptExpenseListOptions = async (options: {
 	return promptContext.result;
 };
 
-const skipEmptyGuidedExpensePages = async (options: {
+const expenseSearchErrorMessages: Partial<Record<CliErrorCode, string>> = {
+	ACCOUNT_SETUP_REQUIRED:
+		"Set up your Spendly account before searching expenses",
+	AUTHENTICATION_REQUIRED: "Sign in before searching expenses",
+	INVALID_INPUT:
+		"Invalid expense search input; for continuation use the same search, filters, and page size or start without a cursor",
+	NETWORK_ERROR: "Unable to reach the Spendly backend",
+	RESOURCE_LIMIT_EXCEEDED:
+		"Could not scan this expense search window; narrow the date range",
+	RESOURCE_NOT_FOUND: "An expense search filter was not found",
+};
+
+const readExpensePage = async (
+	context: BackendCommandContext,
+	args: Readonly<Record<string, unknown>>
+): Promise<ExpensePage> => {
+	if (args.search === undefined) {
+		return await queryParsed(context, "expenses.list", args, expensePageSchema);
+	}
+	try {
+		return await queryParsed(
+			context,
+			"expenses.search",
+			args,
+			expensePageSchema
+		);
+	} catch (error) {
+		// Backend failures can include request content. Do not forward their
+		// messages, details, or causes to diagnostics.
+		if (error instanceof CliError) {
+			const message = expenseSearchErrorMessages[error.code];
+			if (message) {
+				// biome-ignore lint/style/useErrorCause: The raw cause can include private search text.
+				throw new CliError(error.code, message, { retryable: error.retryable });
+			}
+		}
+		// biome-ignore lint/style/useErrorCause: The raw cause can include private search text.
+		throw new CliError(
+			"INTERNAL_ERROR",
+			"Expense search failed; check that the backend supports expense search"
+		);
+	}
+};
+
+const skipEmptyExpensePages = async (options: {
 	args: Readonly<Record<string, unknown>>;
 	context: BackendCommandContext;
 	enabled?: boolean;
@@ -702,12 +765,19 @@ const skipEmptyGuidedExpensePages = async (options: {
 	result: ExpensePage;
 }> => {
 	let { args, result } = options;
-	if (options.enabled === false) {
+	const searching = args.search !== undefined;
+	if (!searching && options.enabled === false) {
 		return { args, result };
 	}
+	let remaining = searching
+		? MAXIMUM_SEARCH_WINDOWS - 1
+		: Number.POSITIVE_INFINITY;
 	const visitedCursors = new Set<string>();
+	if (typeof args.cursor === "string") {
+		visitedCursors.add(args.cursor);
+	}
 	for await (const cursor of continuationCursors(() => result)) {
-		if (result.items.length !== 0) {
+		if (result.items.length !== 0 || remaining <= 0) {
 			break;
 		}
 		if (visitedCursors.has(cursor)) {
@@ -718,12 +788,8 @@ const skipEmptyGuidedExpensePages = async (options: {
 		}
 		visitedCursors.add(cursor);
 		args = { ...args, cursor };
-		result = await queryParsed(
-			options.context,
-			"expenses.list",
-			args,
-			expensePageSchema
-		);
+		remaining -= 1;
+		result = await readExpensePage(options.context, args);
 	}
 	return { args, result };
 };
@@ -732,6 +798,64 @@ const hasActiveExpenseFilters = (
 	args: Readonly<Record<string, unknown>>
 ): boolean =>
 	Object.keys(args).some((key) => key !== "cursor" && key !== "limit");
+
+const expenseListEmptyMessage = (options: {
+	searching: boolean;
+	hasActiveFilters: boolean;
+	hasMore: boolean;
+	continuation: boolean;
+}): string => {
+	if (!options.searching) {
+		return options.hasActiveFilters
+			? "No expenses match these filters."
+			: "No expenses yet.";
+	}
+	if (options.hasMore) {
+		return "No matches in this scan. Older expenses remain.";
+	}
+	return options.continuation
+		? "No further matches."
+		: "No expenses match this search.";
+};
+
+const renderSearchContinuation = (
+	count: number,
+	cursor: string | null
+): string => {
+	const lines: string[] = [];
+	if (count > 0) {
+		lines.push(`Showing ${count}. Older expenses remain to search.`);
+	}
+	if (cursor) {
+		lines.push(
+			`Next page: repeat this search with the same filters and --cursor ${shellQuote(cursor)}`
+		);
+	}
+	return lines.join("\n");
+};
+
+const renderExpenseListFooter = (
+	args: Readonly<Record<string, unknown>>,
+	page: ExpensePage,
+	count: number,
+	stoppedEarly: boolean
+): string => {
+	const nextCursor = stoppedEarly ? null : page.nextCursor;
+	if (args.search !== undefined && page.hasMore) {
+		return renderSearchContinuation(count, nextCursor);
+	}
+	return renderPaginationFooter({
+		continuationCommand: nextCursor
+			? buildContinuationCommand({
+					args,
+					command: ["expenses", "list"],
+					nextCursor,
+				})
+			: undefined,
+		count,
+		hasMore: page.hasMore,
+	});
+};
 
 export const runExpenseList = async (
 	options: ExpenseListOptions,
@@ -762,13 +886,8 @@ export const runExpenseList = async (
 			resolvedOptions,
 			validated
 		);
-		let result = await queryParsed(
-			context,
-			"expenses.list",
-			args,
-			expensePageSchema
-		);
-		({ args, result } = await skipEmptyGuidedExpensePages({
+		let result = await readExpensePage(context, args);
+		({ args, result } = await skipEmptyExpensePages({
 			args,
 			context,
 			enabled: Boolean(prompter),
@@ -817,27 +936,15 @@ export const runExpenseList = async (
 			} else {
 				args = { ...args, cursor };
 			}
-			result = await queryParsed(
-				context,
-				"expenses.list",
-				args,
-				expensePageSchema
-			);
-			({ args, result } = await skipEmptyGuidedExpensePages({
+			result = await readExpensePage(context, args);
+			({ args, result } = await skipEmptyExpensePages({
 				args,
 				context,
 				result,
 			}));
 			items.push(...result.items);
 		}
-		const continuationCommand =
-			result.nextCursor && !stoppedEarly
-				? buildContinuationCommand({
-						args,
-						command: ["expenses", "list"],
-						nextCursor: result.nextCursor,
-					})
-				: undefined;
+		const searching = args.search !== undefined;
 		const hasActiveFilters = hasActiveExpenseFilters(args);
 		const activeFilters = context.globalOptions.json
 			? ""
@@ -845,6 +952,18 @@ export const runExpenseList = async (
 					args,
 					await resolveActiveFilterLabels(context, args)
 				);
+		const emptyMessage = expenseListEmptyMessage({
+			continuation: Boolean(resolvedOptions.cursor),
+			hasActiveFilters,
+			hasMore: result.hasMore,
+			searching,
+		});
+		const footer = renderExpenseListFooter(
+			args,
+			result,
+			items.length,
+			stoppedEarly
+		);
 		writeReadSuccess({
 			context,
 			data: items,
@@ -861,16 +980,10 @@ export const runExpenseList = async (
 				renderExpenses(
 					items,
 					resolveHumanRenderOptions(runtime.stdout),
-					hasActiveFilters
-						? "No expenses match these filters."
-						: "No expenses yet."
+					emptyMessage
 				),
 				"",
-				renderPaginationFooter({
-					continuationCommand,
-					count: items.length,
-					hasMore: result.hasMore,
-				}),
+				footer,
 			].join("\n"),
 			meta: {
 				hasMore: result.hasMore,
@@ -879,6 +992,29 @@ export const runExpenseList = async (
 			},
 			runtime,
 		});
+	});
+};
+
+export const runExpenseTotals = async (
+	options: Omit<ExpenseListOptions, "cursor" | "limit" | "search">,
+	command: Command,
+	runtime: CliRuntime
+): Promise<void> => {
+	const validated = validateExpenseListOptions(options, command, runtime);
+	await withBackend(command, runtime, async (context) => {
+		const args = await resolveExpenseListArgs(context, options, validated);
+		const data = await queryParsed(
+			context,
+			"expenses.totals",
+			args,
+			expenseTotalsSchema
+		);
+		const { amount, currency, matchedCount } = data;
+		const human =
+			currency === null
+				? "No expenses match these filters."
+				: `Total: ${formatMoney(amount, currency)} across ${matchedCount} matching ${matchedCount === 1 ? "expense" : "expenses"}`;
+		writeReadSuccess({ context, data, human, runtime });
 	});
 };
 
@@ -892,6 +1028,49 @@ export const runCycleList = async (
 			context,
 			data: cycles,
 			human: renderCycles(cycles, resolveHumanRenderOptions(runtime.stdout)),
+			runtime,
+		});
+	});
+};
+
+export const runCycleCompare = async (
+	options: { cycleId: string[] },
+	command: Command,
+	runtime: CliRuntime
+): Promise<void> => {
+	if (resolveGlobalOptions(command, runtime.environment).interactive) {
+		throw new CliError(
+			"INVALID_INPUT",
+			"Cycle comparison requires flags; find IDs with spendly cycles list"
+		);
+	}
+	const cycleIds = options.cycleId;
+	if (
+		cycleIds.length < 2 ||
+		cycleIds.length > 5 ||
+		cycleIds.some((id) => !id.trim()) ||
+		new Set(cycleIds).size !== cycleIds.length
+	) {
+		throw new CliError(
+			"INVALID_INPUT",
+			"Provide 2 to 5 distinct --cycle-id values from spendly cycles list"
+		);
+	}
+	await withBackend(command, runtime, async (context) => {
+		const data = await context.operations.invoke("cycles.compare", {
+			cycleIds,
+		});
+		writeReadSuccess({
+			context,
+			data,
+			human: context.globalOptions.json
+				? ""
+				: renderCycleComparison(
+						data,
+						data.currency,
+						resolveHumanRenderOptions(runtime.stdout)
+					),
+			meta: { currency: data.currency, currencyBasis: "preferred" },
 			runtime,
 		});
 	});
@@ -983,21 +1162,58 @@ export const runCategoryList = async (
 	});
 };
 
-export const runTagList = async (
+export const runCategoryTypeList = async (
 	command: Command,
 	runtime: CliRuntime
 ): Promise<void> => {
 	await withBackend(command, runtime, async (context) => {
-		const tags = await queryParsed(
+		const types = await queryParsed(
 			context,
-			"resources.listTags",
+			"resources.listCategoryTypes",
 			{},
-			tagSchema.array()
+			categoryTypeUsageSchema.array()
 		);
 		writeReadSuccess({
 			context,
-			data: tags,
-			human: renderTags(tags, resolveHumanRenderOptions(runtime.stdout)),
+			data: types,
+			human: renderCategoryTypes(
+				types,
+				resolveHumanRenderOptions(runtime.stdout)
+			),
+			runtime,
+		});
+	});
+};
+
+export const runTagList = async (
+	options: { withUsage?: boolean },
+	command: Command,
+	runtime: CliRuntime
+): Promise<void> => {
+	await withBackend(command, runtime, async (context) => {
+		const { json } = context.globalOptions;
+		if (json && !options.withUsage) {
+			const tags = await context.operations.invoke("resources.listTags", {});
+			writeReadSuccess({ context, data: tags, human: "", runtime });
+			return;
+		}
+
+		const usage = await context.operations.invoke(
+			"resources.listTagsWithUsage",
+			{}
+		);
+		if (json && !usage.complete) {
+			throw new CliError(
+				"RESOURCE_LIMIT_EXCEEDED",
+				"Tag usage exceeds the expense scan limit. No counts were returned. Omit --with-usage to list tags without counts."
+			);
+		}
+		writeReadSuccess({
+			context,
+			data: usage.tags,
+			human: json
+				? ""
+				: renderTags(usage, resolveHumanRenderOptions(runtime.stdout)),
 			runtime,
 		});
 	});
@@ -1183,6 +1399,7 @@ export const runAccountList = async (
 
 export const runAccountGet = async (
 	selector: string | undefined,
+	options: { withSource?: boolean },
 	command: Command,
 	runtime: CliRuntime
 ): Promise<void> => {
@@ -1202,12 +1419,10 @@ export const runAccountGet = async (
 						prompter: requirePrompter(prompter),
 					})
 				).id;
-		const account = await queryParsed(
-			context,
-			"accounts.get",
-			{ accountId },
-			accountSchema
-		);
+		const account = await context.operations.invoke("accounts.get", {
+			accountId,
+			...(options.withSource ? { withSource: true } : {}),
+		});
 		writeReadSuccess({
 			context,
 			data: account,
@@ -1219,7 +1434,7 @@ export const runAccountGet = async (
 
 export const runAccountTransactions = async (
 	selector: string | undefined,
-	options: PageOptions,
+	options: AccountTransactionOptions,
 	command: Command,
 	runtime: CliRuntime
 ): Promise<void> => {
@@ -1239,19 +1454,14 @@ export const runAccountTransactions = async (
 						prompter: requirePrompter(prompter),
 					})
 				).id;
-		const args: Record<string, unknown> = { accountId };
-		if (options.cursor !== undefined) {
-			args.cursor = options.cursor;
-		}
-		if (limit !== undefined) {
-			args.limit = limit;
-		}
-		let result = await queryParsed(
-			context,
-			"accounts.listTransactions",
-			args,
-			transactionPageSchema
-		);
+		const readPage = async (cursor: string | undefined) =>
+			await context.operations.invoke("accounts.listTransactions", {
+				accountId,
+				...(cursor === undefined ? {} : { cursor }),
+				...(limit === undefined ? {} : { limit }),
+				...(options.withSource ? { withSource: true } : {}),
+			});
+		let result = await readPage(options.cursor);
 		const transactions = [...result.items];
 		let stoppedEarly = false;
 		for await (const cursor of continuationCursors(
@@ -1270,13 +1480,7 @@ export const runAccountTransactions = async (
 				stoppedEarly = true;
 				break;
 			}
-			args.cursor = cursor;
-			result = await queryParsed(
-				context,
-				"accounts.listTransactions",
-				args,
-				transactionPageSchema
-			);
+			result = await readPage(cursor);
 			transactions.push(...result.items);
 		}
 		const account = context.globalOptions.json
@@ -1290,7 +1494,7 @@ export const runAccountTransactions = async (
 		const continuationCommand =
 			result.nextCursor && !stoppedEarly
 				? buildContinuationCommand({
-						args: { limit },
+						args: { limit, withSource: options.withSource },
 						command: ["accounts", "transactions", accountId],
 						nextCursor: result.nextCursor,
 					})
@@ -1301,11 +1505,10 @@ export const runAccountTransactions = async (
 			human: account
 				? [
 						`Account: ${account.name}`,
-						renderTransactions(
-							transactions,
-							account.currency,
-							resolveHumanRenderOptions(runtime.stdout)
-						),
+						renderTransactions(transactions, account.currency, {
+							...resolveHumanRenderOptions(runtime.stdout),
+							withSource: options.withSource === true,
+						}),
 						"",
 						renderPaginationFooter({
 							continuationCommand,

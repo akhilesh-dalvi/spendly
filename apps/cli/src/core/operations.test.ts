@@ -247,7 +247,6 @@ describe("Spendly operations", () => {
 				accountTypeId: "account_type_1",
 				date: "2026-09-16",
 				expectedBalanceNature: "liability",
-				expectedCurrencyMode: "inherited",
 				expectedPreferredCurrency: "USD",
 				idempotencyKey: "create-wallet-key",
 				name: "Wallet",
@@ -257,13 +256,12 @@ describe("Spendly operations", () => {
 			code: "NETWORK_ERROR",
 			details: {
 				expectedBalanceNature: "liability",
-				expectedCurrencyMode: "inherited",
 				expectedPreferredCurrency: "USD",
 				idempotencyKey: "create-wallet-key",
 				outcome: "unknown",
 			},
 			message: expect.stringContaining(
-				"check with spendly accounts list before retrying. Replay only with the original inputs and key, including --if-preferred-currency USD --if-account-currency-mode inherited --if-balance-nature liability"
+				"check with spendly accounts list before retrying. Replay only with the original inputs and key, including --if-preferred-currency USD --if-balance-nature liability"
 			),
 		});
 	});

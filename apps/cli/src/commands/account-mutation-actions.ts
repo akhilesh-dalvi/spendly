@@ -70,7 +70,6 @@ interface AccountAddOptions {
 	date?: string;
 	dryRun?: boolean;
 	idempotencyKey?: string;
-	ifAccountCurrencyMode?: AccountCreateProposal["currencyMode"];
 	ifBalanceNature?: AccountCreateProposal["accountType"]["balanceNature"];
 	ifPreferredCurrency?: string;
 	name?: string;
@@ -209,17 +208,7 @@ const accountCreateGuards = (
 	options: AccountAddOptions,
 	preview?: AccountCreateProposal
 ) => {
-	const { ifAccountCurrencyMode, ifBalanceNature } = options;
-	if (
-		ifAccountCurrencyMode &&
-		preview?.currencyMode &&
-		ifAccountCurrencyMode !== preview.currencyMode
-	) {
-		throw new CliError(
-			"PREFERRED_CURRENCY_CONFLICT",
-			"The account currency mode changed; review a fresh preview"
-		);
-	}
+	const { ifBalanceNature } = options;
 	if (
 		ifBalanceNature &&
 		preview &&
@@ -232,14 +221,12 @@ const accountCreateGuards = (
 	}
 	const expectedBalanceNature =
 		ifBalanceNature ?? preview?.accountType.balanceNature;
-	const expectedCurrencyMode = ifAccountCurrencyMode ?? preview?.currencyMode;
 	return {
 		...preferredCurrencyCommitFields(
 			options.ifPreferredCurrency,
 			preview?.preferredCurrency
 		),
 		...(expectedBalanceNature ? { expectedBalanceNature } : {}),
-		...(expectedCurrencyMode ? { expectedCurrencyMode } : {}),
 	};
 };
 
@@ -1095,9 +1082,7 @@ export const runAccountTransfer = async (
 						accounts,
 						context,
 						include: (account) =>
-							!account.isArchived &&
-							account.id !== fromAccount.id &&
-							account.currency === fromAccount.currency,
+							!account.isArchived && account.id !== fromAccount.id,
 						message: "Choose the destination account",
 						prompter: requirePrompter(prompter),
 					});

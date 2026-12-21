@@ -6,7 +6,9 @@ import { mutation, query } from "./_generated/server";
 import {
 	createAccountType,
 	getAccountTypeAfterWrite,
+	isAccountTypeInUse,
 	MAX_ACCOUNT_TYPES_PER_USER,
+	nextAccountTypeUpdatedAt,
 	prepareAccountTypeUpdate,
 	seedDefaultAccountTypes,
 	validateAccountTypeOwnership,
@@ -121,7 +123,7 @@ export const update = mutation({
 		const updates = await prepareAccountTypeUpdate(ctx, accountType, args);
 		await ctx.db.patch(args.accountTypeId, {
 			...updates,
-			updatedAt: Date.now(),
+			updatedAt: nextAccountTypeUpdatedAt(accountType),
 		});
 		return await getAccountTypeAfterWrite(ctx, args.accountTypeId);
 	},
@@ -135,10 +137,14 @@ export const archive = mutation({
 	},
 	handler: async (ctx, args) => {
 		const user = await getCurrentUser(ctx);
-		await validateAccountTypeOwnership(ctx, args.accountTypeId, user._id);
+		const type = await validateAccountTypeOwnership(
+			ctx,
+			args.accountTypeId,
+			user._id
+		);
 		await ctx.db.patch(args.accountTypeId, {
 			isArchived: args.isArchived,
-			updatedAt: Date.now(),
+			updatedAt: nextAccountTypeUpdatedAt(type),
 		});
 		return await getAccountTypeAfterWrite(ctx, args.accountTypeId);
 	},
@@ -152,13 +158,7 @@ export const remove = mutation({
 	handler: async (ctx, args) => {
 		const user = await getCurrentUser(ctx);
 		await validateAccountTypeOwnership(ctx, args.accountTypeId, user._id);
-		const accountUsingType = await ctx.db
-			.query("accounts")
-			.withIndex("by_accountTypeId", (q) =>
-				q.eq("accountTypeId", args.accountTypeId)
-			)
-			.first();
-		if (accountUsingType) {
+		if (await isAccountTypeInUse(ctx, args.accountTypeId)) {
 			throw new ConvexError("ACCOUNT_TYPE_IN_USE");
 		}
 		await ctx.db.delete(args.accountTypeId);
