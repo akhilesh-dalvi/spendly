@@ -517,6 +517,21 @@ export const registerReadCommands = (
 			const { runAccountTypeEdit } = await import("./account-type-actions.js");
 			await runAccountTypeEdit(id, options, command, runtime);
 		});
+	accountTypes
+		.command("delete")
+		.description("Permanently delete an unused account type")
+		.argument("<id>", "stable ID from account-types list --include-archived")
+		.option("--dry-run", "check usage and preview deletion without deleting")
+		.option("--confirmation-token <token>", "token from a reviewed dry run")
+		.option("--idempotency-key <key>", "stable key for this intended commit")
+		.addHelpText(
+			"after",
+			"\nScripts and agents: review --dry-run, then commit with --confirmation-token and --idempotency-key. Use account-types archive to retire an in-use type without changing existing assignments."
+		)
+		.action(async (id: string, options, command: Command) => {
+			const { runAccountTypeDelete } = await import("./account-type-delete.js");
+			await runAccountTypeDelete(id, options, command, runtime);
+		});
 	for (const verb of ["archive", "reactivate"] as const) {
 		accountTypes
 			.command(verb)

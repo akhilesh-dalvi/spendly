@@ -9,7 +9,7 @@ Based on [Spendly web features and actions](spendly-web-action-inventory.md), wi
 
 **Scope:** This matrix includes features supported by Web, CLI, or both. Features unsupported on both are omitted. Counts are based on the support markers in the table, not a weighted parity score.
 
-**Overall:** 81 supported on both · 52 Web-only · 20 CLI-only · 153 total. Web supports 133/153; CLI supports 101/153.
+**Overall:** 82 supported on both · 51 Web-only · 20 CLI-only · 153 total. Web supports 133/153; CLI supports 102/153.
 
 **Implementation priorities:** **P1** = first (core entry/editing, assignment correctness, and essential CLI creation); **P2** = next (reporting, lifecycle management, workflow improvements, and broader feature coverage); **P3** = last (polish, advanced/destructive operations, integrations, and monetization). Within each priority, implement Web gaps before CLI gaps: **P1 Web → P1 CLI → P2 Web → P2 CLI → P3 Web → P3 CLI**. Existing features use **—**; **N/A** means an intentionally surface-specific control, not a proposed implementation gap. Availability counts reflect the source-level ✅/❌ markers, including N/A rows, not deployment state.
 
@@ -22,9 +22,9 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Priority | Web | CLI | Total |
 | --- | ---: | ---: | ---: |
 | P1 | 0 | 0 | 0 |
-| P2 | 0 | 3 | 3 |
+| P2 | 0 | 2 | 2 |
 | P3 | 0 | 0 | 0 |
-| **Total** | **0** | **3** | **3** |
+| **Total** | **0** | **2** | **2** |
 
 ## Dashboard and comparison
 
@@ -148,7 +148,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 
 ## Account types
 
-| Feature | Web (9/9) | CLI (5/9) | Web priority | CLI priority |
+| Feature | Web (9/9) | CLI (6/9) | Web priority | CLI priority |
 | --- | :---: | :---: | :---: | :---: |
 | List active and archived account types | ✅ | ✅ | — | — |
 | Read account-type name, icon, color, and asset/liability nature | ✅ | ✅ | — | — |
@@ -157,7 +157,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Edit account-type name, icon, color, or eligible asset/liability nature | ✅ | ✅ (standalone, by type ID) | — | — |
 | Clear custom account-type icon or color | ✅ | ❌ | — | ⏸️ Deferred |
 | Archive or reactivate an account type | ✅ | ✅ (by type ID) | — | — |
-| Delete an unused account type | ✅ | ❌ | — | P2 |
+| Delete an unused account type | ✅ | ✅ (by type ID, reviewed) | — | — |
 | Restore missing default account types | ✅ | ❌ | — | ⏸️ Deferred |
 
 ## Tags
@@ -253,7 +253,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 
 - CLI category creation supports one category per command. An agent can run separate `categories add` commands for several categories, but they do not save as one batch. `category-types add` creates a type separately and returns its ID for a subsequent category add or edit. Batch category creation and inline type creation are deferred.
 
-- CLI P2 prioritizes built-in spending answers, provenance, and resource lifecycle actions an agent can perform on request. List-only convenience controls, repeat-entry prompts, and first-time signup and onboarding stay deferred. Deferring account-type usage and eligibility on the list does not remove the eligibility check from the planned delete flow.
+- CLI P2 prioritizes built-in spending answers, provenance, and resource lifecycle actions an agent can perform on request. List-only convenience controls, repeat-entry prompts, and first-time signup and onboarding stay deferred. Deferring account-type usage and eligibility on the list does not remove the eligibility check from the delete flow.
 
 - Web expense previews are deferred for both creation and editing. Web keeps one-step saving and explains the balance effect of removing an account from a saved expense; that explanation is not a preview.
 
@@ -262,7 +262,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 - CLI `expenses list --search` matches date, description, category name, or account name and combines with structured filters. It uses bounded backend scan windows in existing order, so an empty search page with `hasMore` is not an exhausted search. Repeat the same search and filters with the opaque cursor to reach older matches.
 - Web shows a loaded expense total within its fetch cap. CLI `expenses totals` uses the shared structured filters (not `--search`) but returns a single-currency total and count only when the entire filtered result can be scanned within its limits. It never returns a page subtotal or converts currencies.
 - `categories add` creates one category in an existing cycle; Web supports multiple draft rows. CLI `--if-copy-snapshot` guards the effective copied category configuration, including copy-none, between preview and save. Web reads copied metadata at save time without this guard.
-- CLI expense tag options select existing tags; they do not create tags. `tags add` creates an unassigned tag and rejects case-insensitive name conflicts; Web still reuses exact names. `tags rename` updates an existing tag by ID with a reviewed preview and keeps its expense links; deletion remains Web-only. `account-types add` creates a type by name and asset/liability nature without creating an account; `account-types edit` updates an existing type with a reviewed preview. Clearing its style and lifecycle management remain Web-only.
+- CLI expense tag options select existing tags; they do not create tags. `tags add` creates an unassigned tag and rejects case-insensitive name conflicts; Web still reuses exact names. `tags rename` updates an existing tag by ID with a reviewed preview and keeps its expense links; deletion remains Web-only. `account-types add` creates a type by name and asset/liability nature without creating an account; `account-types edit` updates an existing type with a reviewed preview. The CLI can archive or reactivate a type, and can permanently delete it only when unused. Clearing style remains Web-only.
 - `expenses get --with-source` shows the recorded action origin for one expense, using the last-modified source or a labeled creation fallback. Expense creation previews/results separately expose `accountSource` (explicit/default/none), `categorySource` (explicit/history/none), and projected/applied account effects; those explain assignment choices, not action origin.
 - `accounts get --with-source` uses the account's last-modified source with labeled creation fallback. `accounts transactions --with-source` uses each ledger row's own recorded source and keeps the flag in the next-page command. All three opt-in CLI reads distinguish Web from unrecorded metadata, unlike Web badges, and do not verify actor identity or provide an audit trail. Unflagged reads and expense/account lists do not expose origin.
 - CLI guided selectors really do support local, case-insensitive substring search, not just exact-name flags. Expense account/category selectors enable it above 10 choices (including special choices); tags and shared account/cycle/expense selectors above 8 resources. Search matches labels, not hints: for example, the expense chooser searches date/description, not the account/amount hint. It searches one loaded 50-expense page at a time and offers Load more or Enter an expense ID. Static accessible prompts use numbers, not search. Web comparison search also matches cycle dates; CLI cycle-selector search matches the name only.
@@ -273,7 +273,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 - CLI has no onboarding wizard or setup-path mutation, but can create ordinary cycles/accounts. `settings set-currency` changes the shared preference without converting money or rewriting financial records. `context` reads optional account-setup status; `accounts add` marks that account step completed without completing the whole Web wizard. Web onboarding-only category clearing/order/removal capabilities should not be inferred for ordinary category editors.
 - `--json` emits one versioned success/error document. `--agent` marks committed writes but does not imply JSON. Agent, JSON, and non-interactive modes never prompt; `--interactive` conflicts with them. `--accessible` (or `ACCESSIBLE=1`, or `TERM=dumb`) selects static prompts; `--no-color`/`NO_COLOR`, `--no-retry`, and `--debug` control terminal output/read retries/diagnostics. Plaintext credential fallback requires explicit `--allow-file-storage`; it does not force bypassing a working keychain.
 - Inline tag creation is guided-only in the CLI. CLI tags save with the expense, unlike Web’s immediate tag creation. The CLI can check a recent expense add/edit by its save reference after an interrupted write.
-- CLI delete dry runs do not delete financial records, but mint confirmation tokens. Non-interactive expense/cycle deletion requires the token, revision, and idempotency key; category and category-type deletion require a token bound to the reviewed impact and an idempotency key. Category previews optionally list linked expenses; category-type previews optionally list linked categories across cycles, including hidden categories. Both report exact counts and refuse oversized deletes without changing financial records. Supported edits require their own guards in that mode. Running multiple commands and post-processing results does not count as built-in comparison. Completion scripts offer static words, not live account/category completion. Development-only auth canaries are excluded from this user-facing matrix.
+- Eligible CLI delete dry runs mint confirmation tokens without deleting any records. Account-type deletion requires a token and idempotency key for non-interactive commits; both preview and commit refuse deletion while any account, including an archived one, uses the type. Non-interactive expense/cycle deletion requires the token, revision, and idempotency key; category and category-type deletion require a token bound to the reviewed impact and an idempotency key. Category previews optionally list linked expenses; category-type previews optionally list linked categories across cycles, including hidden categories. Both report exact counts and refuse oversized deletes without changing financial records. Supported edits require their own guards in that mode. Running multiple commands and post-processing results does not count as built-in comparison. Completion scripts offer static words, not live account/category completion. Development-only auth canaries are excluded from this user-facing matrix.
 - Web source: [full action inventory](spendly-web-action-inventory.md), including its limitations and review coverage.
 - CLI sources: `apps/cli/src/commands/` registrations and `*-actions.ts`, especially `read-actions.ts` and `interactive-support.ts`; `apps/cli/src/input/prompts.ts`, `accessible-prompts.ts`, `apps/cli/src/cli.ts`, `options.ts`, `domain/read-schemas.ts`, and `output/`.
 - Backend cross-checks: `packages/backend/convex/cli/v1/resources.ts`, `context.ts`, `expenses.ts`, `accounts.ts`, `cycles.ts`, and `packages/backend/convex/domain/cycleOperations.ts`, `expenseOperations.ts`, `accountOperations.ts`. These are source findings, not live financial-data tests.

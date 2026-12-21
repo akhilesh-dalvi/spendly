@@ -103,6 +103,16 @@ export default defineSchema({
 		.index("by_userId", ["userId"])
 		.index("by_userId_order", ["userId", "order"]),
 
+	cli_account_type_deletion_confirmations: defineTable({
+		accountTypeId: v.id("account_types"),
+		expiresAt: v.number(),
+		snapshot: v.string(),
+		usedAt: v.optional(v.number()),
+		userId: v.id("users"),
+	})
+		.index("by_userId", ["userId"])
+		.index("by_expiresAt", ["expiresAt"]),
+
 	cli_category_deletion_confirmations: defineTable({
 		categoryId: v.id("categories"),
 		expiresAt: v.number(),

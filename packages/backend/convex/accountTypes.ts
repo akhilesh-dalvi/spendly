@@ -6,6 +6,7 @@ import { mutation, query } from "./_generated/server";
 import {
 	createAccountType,
 	getAccountTypeAfterWrite,
+	isAccountTypeInUse,
 	MAX_ACCOUNT_TYPES_PER_USER,
 	nextAccountTypeUpdatedAt,
 	prepareAccountTypeUpdate,
@@ -157,13 +158,7 @@ export const remove = mutation({
 	handler: async (ctx, args) => {
 		const user = await getCurrentUser(ctx);
 		await validateAccountTypeOwnership(ctx, args.accountTypeId, user._id);
-		const accountUsingType = await ctx.db
-			.query("accounts")
-			.withIndex("by_accountTypeId", (q) =>
-				q.eq("accountTypeId", args.accountTypeId)
-			)
-			.first();
-		if (accountUsingType) {
+		if (await isAccountTypeInUse(ctx, args.accountTypeId)) {
 			throw new ConvexError("ACCOUNT_TYPE_IN_USE");
 		}
 		await ctx.db.delete(args.accountTypeId);

@@ -64,6 +64,115 @@ const setup = (confirmed?: boolean) => {
 	};
 };
 
+describe("account type delete command", () => {
+	const accountType = {
+		id: "type-demo",
+		isArchived: false,
+		name: "Holiday Cash",
+	};
+	const preview = {
+		accountType,
+		canDelete: true,
+		confirmationToken: "example-token",
+		expiresAt: "2026-07-10T00:05:00.000Z",
+	};
+	const deleteArgs = ["account-types", "delete", accountType.id];
+
+	it("reviews and commits with the exact non-interactive guards", async () => {
+		const { mutation, run, stdout } = setup();
+		const flags = ["--agent", "--json", "--non-interactive"];
+		const result = { accountType, deleted: true };
+		mutation.mockResolvedValueOnce(preview).mockResolvedValueOnce(result);
+		expect(await run(...flags, ...deleteArgs)).not.toBe(0);
+		expect(mutation).not.toHaveBeenCalled();
+		expect(await run(...flags, ...deleteArgs, "--dry-run")).toBe(0);
+		expect(stdout).toHaveBeenLastCalledWith(
+			expect.stringContaining(JSON.stringify(preview))
+		);
+		expect(
+			await run(
+				...flags,
+				...deleteArgs,
+				"--confirmation-token",
+				preview.confirmationToken,
+				"--idempotency-key",
+				generatedKey
+			)
+		).toBe(0);
+		expect(mutation.mock.calls.map(([name, input]) => [name, input])).toEqual([
+			["cli/v1/accountTypes:previewDelete", { accountTypeId: accountType.id }],
+			[
+				"cli/v1/accountTypes:deleteType",
+				{
+					accountTypeId: accountType.id,
+					agent: true,
+					confirmationToken: preview.confirmationToken,
+					idempotencyKey: generatedKey,
+				},
+			],
+		]);
+		expect(stdout).toHaveBeenLastCalledWith(
+			expect.stringContaining(JSON.stringify(result))
+		);
+	});
+
+	it("reports a blocked dry run without a token and does not prompt or commit in a terminal", async () => {
+		const { confirm, mutation, run, stderr, stdout } = setup(true);
+		const blocked = {
+			accountType,
+			blockedReason: "ACCOUNT_TYPE_IN_USE",
+			canDelete: false,
+		};
+		mutation.mockResolvedValue(blocked);
+		expect(await run("--json", ...deleteArgs, "--dry-run")).toBe(0);
+		expect(stdout).toHaveBeenLastCalledWith(
+			expect.stringContaining(JSON.stringify(blocked))
+		);
+		expect(await run("--interactive", ...deleteArgs)).toBe(
+			CLI_EXIT_CODE.conflict
+		);
+		expect(confirm).not.toHaveBeenCalled();
+		expect(mutation.mock.calls.map(([name]) => name)).toEqual([
+			"cli/v1/accountTypes:previewDelete",
+			"cli/v1/accountTypes:previewDelete",
+		]);
+		expect(stderr).toHaveBeenLastCalledWith(
+			expect.stringContaining("account-types archive type-demo")
+		);
+	});
+
+	it("defaults to cancel and does not commit when declined", async () => {
+		const { confirm, mutation, run } = setup(false);
+		mutation.mockResolvedValue(preview);
+		expect(await run("--interactive", ...deleteArgs)).toBe(0);
+		expect(confirm).toHaveBeenCalledWith({
+			initialValue: false,
+			message: "Permanently delete this account type?",
+		});
+		expect(mutation).toHaveBeenCalledTimes(1);
+	});
+
+	it("provides the original replay inputs if an interactive commit reply is lost", async () => {
+		const { mutation, run, stderr } = setup(true);
+		mutation
+			.mockResolvedValueOnce(preview)
+			.mockRejectedValueOnce(
+				new CliError("NETWORK_ERROR", "Connection closed")
+			);
+		expect(await run("--interactive", ...deleteArgs)).not.toBe(0);
+		expect(mutation).toHaveBeenCalledTimes(2);
+		const recovery = stderr.mock.lastCall?.[0]
+			.split("\n")
+			.find((line) => line.startsWith("{"));
+		expect(JSON.parse(recovery ?? "null")).toEqual({
+			accountTypeId: accountType.id,
+			agent: false,
+			confirmationToken: preview.confirmationToken,
+			idempotencyKey: generatedKey,
+		});
+	});
+});
+
 describe("account type lifecycle commands", () => {
 	const lifecycleSnapshot = "a".repeat(64);
 	const name = "Travel wallet";

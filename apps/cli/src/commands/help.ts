@@ -13,6 +13,9 @@ const examples: Readonly<Record<string, CommandExamples>> = {
 	"account-types archive": {
 		flags: "spendly account-types archive TYPE_ID --dry-run",
 	},
+	"account-types delete": {
+		flags: "spendly account-types delete TYPE_ID --dry-run",
+	},
 	"account-types edit": {
 		flags:
 			'spendly account-types edit TYPE_ID --name "Mortgage reserve" --color "#14B8A6" --dry-run',

@@ -87,6 +87,29 @@ unavailable, direct the user to Spendly Web → Data → Account Types.
    replay within 30 days only with the same verb, ID, snapshot, key, and
    `--agent`. The replay returns the original result, not today's state.
 
+## Delete an unused account type
+
+Check installed `account-types delete --help`; if unavailable, direct the user
+to Spendly Web → Data → Account Types.
+
+1. Find the type ID with `account-types list --include-archived`. Preview:
+
+   ```bash
+   spendly --agent --json --non-interactive account-types delete "$ACCOUNT_TYPE_ID" --dry-run
+   ```
+
+2. If `data.canDelete` is false, stop. An active or archived account uses
+   the type, and no token is issued. Offer to archive an active type as a
+   separate action; wait for approval before doing so.
+3. If eligible, tell the user only the type will be permanently deleted, not
+   any account or ledger entry. After approval, rerun the same command without
+   `--dry-run`, passing `data.confirmationToken` as `--confirmation-token` and a
+   fresh `--idempotency-key`. The token expires after five minutes.
+4. If commit returns `ACCOUNT_TYPE_IN_USE`, stop: an account now uses the type.
+   For a stale or expired token, get a fresh preview and renewed approval.
+   If the commit outcome is unknown, check `account-types list --include-archived`.
+   Replay within 30 days only with the original ID, token, key, and `--agent`.
+
 ## Set a balance
 
 ```bash

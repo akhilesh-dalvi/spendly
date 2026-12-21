@@ -118,6 +118,27 @@ review a fresh dry run. If the outcome is unknown, check the list first. Within
 30 days, replay only with the original command, type ID, snapshot, key, and
 `--agent` if used. A replay returns the original result, not the current state.
 
+## Delete an unused account type
+
+Find the type ID with `spendly account-types list --include-archived`, then
+review and confirm `spendly account-types delete TYPE_ID`. Active and archived
+accounts both block deletion. Spendly checks again when you confirm, and never
+changes accounts, balances, expenses, or ledger entries. To retire an in-use
+type from new assignments, use `account-types archive` instead.
+
+For scripts and agents, run a JSON dry run before committing:
+
+```bash
+spendly --agent --json --non-interactive account-types delete TYPE_ID --dry-run
+```
+
+If `data.canDelete` is false, stop: no confirmation token is issued. If it is
+true, review the preview and commit with `--confirmation-token` from
+`data.confirmationToken` and a stable `--idempotency-key`. The token is valid for
+five minutes. If an account is assigned after preview, commit fails with
+`ACCOUNT_TYPE_IN_USE`. If the commit reply is lost, check the list first; replay
+within 30 days only with the original ID, token, key, and `--agent` if used.
+
 ## Try adding an account
 
 `--interactive` opens a guided form. `--dry-run` checks your choices and shows a

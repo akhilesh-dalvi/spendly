@@ -19,6 +19,165 @@ const setup = async () => {
 
 const proposal = { balanceNature: "liability", name: "Mortgage" } as const;
 
+describe("CLI account type deletion", () => {
+	const { deleteType, previewDelete } = api.cli.v1.accountTypes;
+	const asset = { balanceNature: "asset", name: "Holiday Cash" } as const;
+
+	it("refuses a new assignment after preview and keeps refusing after the account is archived", async () => {
+		const { owner, test } = await setup();
+		const type = await owner.mutation(api.accountTypes.create, asset);
+		const input = { accountTypeId: type._id };
+		const preview = await owner.mutation(previewDelete, input);
+		if (!preview.canDelete) {
+			throw new Error("Expected an unused type");
+		}
+		const account = await owner.mutation(api.accounts.create, {
+			...input,
+			name: "Trip Wallet",
+			startingBalance: 120,
+		});
+		const request = {
+			...input,
+			confirmationToken: preview.confirmationToken,
+			idempotencyKey: "delete-holiday-cash",
+		};
+		const inUse = { data: { code: "ACCOUNT_TYPE_IN_USE" } };
+		await expect(owner.mutation(deleteType, request)).rejects.toMatchObject(
+			inUse
+		);
+		await owner.mutation(api.accounts.archive, {
+			accountId: account._id,
+			isArchived: true,
+		});
+		const state = async () =>
+			await test.run(async (ctx) => ({
+				account: await ctx.db.get(account._id),
+				ledger: await ctx.db.query("account_transactions").collect(),
+				tokens: await ctx.db
+					.query("cli_account_type_deletion_confirmations")
+					.collect(),
+				type: await ctx.db.get(type._id),
+			}));
+		const before = await state();
+		expect(await owner.mutation(previewDelete, input)).toEqual({
+			accountType: { id: type._id, isArchived: false, name: type.name },
+			blockedReason: "ACCOUNT_TYPE_IN_USE",
+			canDelete: false,
+		});
+		await expect(owner.mutation(deleteType, request)).rejects.toMatchObject(
+			inUse
+		);
+		expect(await state()).toEqual(before);
+	});
+
+	it("requires fresh approval after an edit, then deletes only the type and replays after token expiry", async () => {
+		const { owner, test } = await setup();
+		const type = await owner.mutation(api.accountTypes.create, asset);
+		const input = { accountTypeId: type._id };
+		const [otherType] = await owner.query(api.accountTypes.list, {});
+		if (!otherType) {
+			throw new Error("Expected a seeded account type");
+		}
+		await owner.mutation(api.accounts.create, {
+			accountTypeId: otherType._id,
+			name: "Keep me",
+			startingBalance: 120,
+		});
+		const original = await owner.mutation(previewDelete, input);
+		if (!original.canDelete) {
+			throw new Error("Expected an unused type");
+		}
+		const request = {
+			...input,
+			confirmationToken: original.confirmationToken,
+			idempotencyKey: "delete-holiday-cash",
+		};
+		await owner.mutation(api.accountTypes.archive, {
+			...input,
+			isArchived: true,
+		});
+		await expect(owner.mutation(deleteType, request)).rejects.toMatchObject({
+			data: { code: "DELETION_CONFIRMATION_INVALID" },
+		});
+
+		const fresh = await owner.mutation(previewDelete, input);
+		if (!fresh.canDelete) {
+			throw new Error("Expected an unused archived type");
+		}
+		const commit = {
+			...request,
+			agent: true,
+			confirmationToken: fresh.confirmationToken,
+		};
+		const financialState = async () =>
+			await test.run(async (ctx) => ({
+				accounts: await ctx.db.query("accounts").collect(),
+				ledger: await ctx.db.query("account_transactions").collect(),
+			}));
+		const before = await financialState();
+		const result = await owner.mutation(deleteType, commit);
+		expect(result).toEqual({
+			accountType: { id: type._id, isArchived: true, name: type.name },
+			deleted: true,
+		});
+		expect(
+			await test.run(async (ctx) => await ctx.db.get(type._id))
+		).toBeNull();
+		expect(await financialState()).toEqual(before);
+		const clock = vi
+			.spyOn(Date, "now")
+			.mockReturnValue(Date.parse(fresh.expiresAt) + 1);
+		try {
+			expect(await owner.mutation(deleteType, commit)).toEqual(result);
+			await expect(
+				owner.mutation(deleteType, { ...commit, agent: false })
+			).rejects.toMatchObject({
+				data: { code: "IDEMPOTENCY_CONFLICT" },
+			});
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it("rejects foreign owners, wrong targets, and an expired unused token", async () => {
+		const { owner, test } = await setup();
+		const other = test.withIdentity({ subject: "cli-delete-other" });
+		await other.mutation(api.users.create, { email: "other@example.com" });
+		const type = await owner.mutation(api.accountTypes.create, asset);
+		const input = { accountTypeId: type._id };
+		await expect(other.mutation(previewDelete, input)).rejects.toMatchObject({
+			data: { code: "RESOURCE_NOT_FOUND" },
+		});
+		const preview = await owner.mutation(previewDelete, input);
+		if (!preview.canDelete) {
+			throw new Error("Expected an unused type");
+		}
+		const request = {
+			...input,
+			confirmationToken: preview.confirmationToken,
+			idempotencyKey: "delete-holiday-cash",
+		};
+		const invalid = { data: { code: "DELETION_CONFIRMATION_INVALID" } };
+		await expect(other.mutation(deleteType, request)).rejects.toMatchObject(
+			invalid
+		);
+		await expect(
+			owner.mutation(deleteType, { ...request, accountTypeId: "another-id" })
+		).rejects.toMatchObject(invalid);
+		const clock = vi
+			.spyOn(Date, "now")
+			.mockReturnValue(Date.parse(preview.expiresAt));
+		try {
+			await expect(owner.mutation(deleteType, request)).rejects.toMatchObject({
+				data: { code: "DELETION_CONFIRMATION_EXPIRED" },
+			});
+		} finally {
+			clock.mockRestore();
+		}
+		expect(await owner.query(api.accountTypes.get, input)).toEqual(type);
+	});
+});
+
 describe("CLI account type lifecycle", () => {
 	it("retires an in-use type and reactivates it without modifying accounts or their ledger", async () => {
 		const { owner, test } = await setup();

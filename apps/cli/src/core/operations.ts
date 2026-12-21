@@ -70,6 +70,11 @@ const accountTypeEditFields = {
 	icon: z.string().optional(),
 	name: accountTypeCreateSchema.shape.name.optional(),
 } as const;
+const accountTypeDeleteViewSchema = accountTypeSchema.pick({
+	id: true,
+	isArchived: true,
+	name: true,
+});
 const accountTypeEditViewSchema = accountTypeSchema.pick({
 	balanceNature: true,
 	color: true,
@@ -521,6 +526,22 @@ export const operationDefinitions = {
 		mode: "mutation",
 		outputSchema: accountTypeCreateSchema.extend({ id: idSchema }),
 	},
+	"accountTypes.delete": {
+		commit: true,
+		functionName: "cli/v1/accountTypes:deleteType",
+		inputSchema: z
+			.object({
+				...commitFields,
+				accountTypeId: idSchema,
+				confirmationToken: idSchema,
+			})
+			.strict(),
+		mode: "mutation",
+		outputSchema: z.object({
+			accountType: accountTypeDeleteViewSchema,
+			deleted: z.literal(true),
+		}),
+	},
 	"accountTypes.edit": {
 		commit: true,
 		functionName: "cli/v1/accountTypes:edit",
@@ -545,6 +566,24 @@ export const operationDefinitions = {
 		inputSchema: accountTypeCreateSchema.strict(),
 		mode: "query",
 		outputSchema: accountTypeCreateSchema,
+	},
+	"accountTypes.previewDelete": {
+		functionName: "cli/v1/accountTypes:previewDelete",
+		inputSchema: z.object({ accountTypeId: idSchema }).strict(),
+		mode: "mutation",
+		outputSchema: z.discriminatedUnion("canDelete", [
+			z.object({
+				accountType: accountTypeDeleteViewSchema,
+				blockedReason: z.literal("ACCOUNT_TYPE_IN_USE"),
+				canDelete: z.literal(false),
+			}),
+			z.object({
+				accountType: accountTypeDeleteViewSchema,
+				canDelete: z.literal(true),
+				confirmationToken: idSchema,
+				expiresAt: z.iso.datetime(),
+			}),
+		]),
 	},
 	"accountTypes.previewEdit": {
 		functionName: "cli/v1/accountTypes:previewEdit",
