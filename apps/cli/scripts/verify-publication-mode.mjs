@@ -5,29 +5,53 @@ import {
 	validateReleaseInputs,
 } from "./verify-release-artifact.mjs";
 
-// This stays fixed after bootstrap; later versions must use OIDC staging.
-const FIRST_PUBLIC_VERSION = "0.1.2";
+const stableVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u;
+
+const isNewer = (version, previous) => {
+	const current = version.split(".").map(BigInt);
+	const prior = previous.split(".").map(BigInt);
+	const changed = current.findIndex((part, index) => part !== prior[index]);
+	return changed !== -1 && current[changed] > prior[changed];
+};
 
 export const verifyPublicationMode = async (environment, request = fetch) => {
 	validateReleaseInputs(environment);
+	const version = environment.RELEASE_VERSION;
 	assertRelease(
-		["true", "false"].includes(environment.BOOTSTRAP),
-		"Bootstrap must be explicitly true or false"
+		!["0.1.0", "0.1.1", "0.1.2"].includes(version),
+		"Historical bootstrap and superseded candidates cannot be staged"
 	);
+	const response = await request("https://registry.npmjs.org/spendly", {
+		cache: "no-store",
+		signal: AbortSignal.timeout(10_000),
+	});
 	assertRelease(
-		!["0.1.0", "0.1.1"].includes(environment.RELEASE_VERSION),
-		`The superseded ${environment.RELEASE_VERSION} candidate must not be published`
-	);
-	const bootstrap = environment.BOOTSTRAP === "true";
-	assertRelease(
-		bootstrap === (environment.RELEASE_VERSION === FIRST_PUBLIC_VERSION),
-		`Only the initial ${FIRST_PUBLIC_VERSION} release may use bootstrap; later releases must use OIDC staging`
-	);
-	const response = await request("https://registry.npmjs.org/spendly");
-	assertRelease(
-		response.status === (bootstrap ? 404 : 200),
+		response.status === 200,
 		"Unexpected npm package state; verify availability and ownership before continuing"
 	);
+	const metadata = await response.json();
+	assertRelease(
+		metadata.name === "spendly" &&
+			metadata.versions &&
+			Object.keys(metadata.versions).length > 0,
+		"Unexpected npm package metadata"
+	);
+	assertRelease(
+		!Object.hasOwn(metadata.versions, version),
+		`spendly@${version} is already published; do not stage it again`
+	);
+	for (const tag of ["next", "latest"]) {
+		const previous = metadata["dist-tags"]?.[tag];
+		if (previous === undefined) {
+			continue;
+		}
+		assertRelease(
+			typeof previous === "string" &&
+				stableVersion.test(previous) &&
+				isNewer(version, previous),
+			`Candidate must be newer than the current npm ${tag} tag`
+		);
+	}
 };
 
 if (
@@ -35,5 +59,7 @@ if (
 	import.meta.url === pathToFileURL(resolve(process.argv[1])).href
 ) {
 	await verifyPublicationMode(process.env);
-	process.stdout.write("Verified publication mode and npm package state.\n");
+	process.stdout.write(
+		"Verified the npm package exists and this version is not published.\n"
+	);
 }
