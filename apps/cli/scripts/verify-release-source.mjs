@@ -7,6 +7,24 @@ import {
 
 const runIdPattern = /^[1-9]\d*$/u;
 
+export const readCandidateRun = async (environment, request) => {
+	assertRelease(
+		runIdPattern.test(environment.CANDIDATE_RUN ?? ""),
+		"Candidate run must be a numeric workflow run ID"
+	);
+	const run = await request(`actions/runs/${environment.CANDIDATE_RUN}`);
+	assertRelease(
+		run.path === ".github/workflows/cli-release-candidate.yml" &&
+			run.head_branch === "master" &&
+			run.event === "workflow_dispatch" &&
+			run.status === "completed" &&
+			run.conclusion === "success" &&
+			run.head_repository?.full_name === environment.GITHUB_REPOSITORY,
+		"Candidate must come from the successful master candidate workflow for this commit"
+	);
+	return run;
+};
+
 export const verifyReleaseSource = async (environment, request, mode) => {
 	validateReleaseInputs(environment);
 	const { SOURCE_COMMIT: commit, RELEASE_VERSION: version } = environment;
@@ -16,14 +34,23 @@ export const verifyReleaseSource = async (environment, request, mode) => {
 	);
 	assertRelease(
 		environment.GITHUB_REF === "refs/heads/master" &&
-			environment.GITHUB_SHA === commit,
+			(mode !== "candidate" || environment.GITHUB_SHA === commit),
 		"Dispatch the release workflow from the exact reviewed master commit"
 	);
-	const master = await request("commits/master");
-	assertRelease(
-		master.sha === commit,
-		"master moved; freeze and review a new candidate"
-	);
+	if (mode === "candidate") {
+		const master = await request("commits/master");
+		assertRelease(
+			master.sha === commit,
+			"master moved; freeze and review a new candidate"
+		);
+	} else {
+		const comparison = await request(`compare/${commit}...master?per_page=1`);
+		assertRelease(
+			comparison.merge_base_commit?.sha === commit &&
+				["ahead", "identical"].includes(comparison.status),
+			"Candidate commit is no longer on master"
+		);
+	}
 
 	if (mode !== "candidate") {
 		const tag = await request(`commits/refs%2Ftags%2Fv${version}`);
@@ -61,21 +88,29 @@ export const verifyReleaseSource = async (environment, request, mode) => {
 	if (mode === "candidate") {
 		return;
 	}
+	const run = await readCandidateRun(environment, request);
 	assertRelease(
-		runIdPattern.test(environment.CANDIDATE_RUN ?? ""),
-		"Candidate run must be a numeric workflow run ID"
-	);
-	const run = await request(`actions/runs/${environment.CANDIDATE_RUN}`);
-	assertRelease(
-		run.path === ".github/workflows/cli-release-candidate.yml" &&
-			run.head_sha === commit &&
-			run.head_branch === "master" &&
-			run.event === "workflow_dispatch" &&
-			run.status === "completed" &&
-			run.conclusion === "success" &&
-			run.head_repository?.full_name === environment.GITHUB_REPOSITORY,
+		run.head_sha === commit,
 		"Candidate must come from the successful master candidate workflow for this commit"
 	);
+};
+
+export const requestReleaseApi = async (path) => {
+	const response = await fetch(
+		`https://api.github.com/repos/akhilesh-dalvi/spendly/${path}`,
+		{
+			headers: {
+				Accept: "application/vnd.github+json",
+				Authorization: `Bearer ${process.env.GH_TOKEN}`,
+				"X-GitHub-Api-Version": "2022-11-28",
+			},
+		}
+	);
+	assertRelease(
+		response.ok,
+		`GitHub release verification failed (${response.status})`
+	);
+	return await response.json();
 };
 
 if (
@@ -87,24 +122,7 @@ if (
 		["candidate", "publish", "identity"].includes(mode),
 		"Expected candidate, publish, or identity verification mode"
 	);
-	const request = async (path) => {
-		const response = await fetch(
-			`https://api.github.com/repos/akhilesh-dalvi/spendly/${path}`,
-			{
-				headers: {
-					Accept: "application/vnd.github+json",
-					Authorization: `Bearer ${process.env.GH_TOKEN}`,
-					"X-GitHub-Api-Version": "2022-11-28",
-				},
-			}
-		);
-		assertRelease(
-			response.ok,
-			`GitHub release verification failed (${response.status})`
-		);
-		return await response.json();
-	};
-	await verifyReleaseSource(process.env, request, mode);
+	await verifyReleaseSource(process.env, requestReleaseApi, mode);
 	process.stdout.write(
 		"Verified reviewed release source and required hosted gates.\n"
 	);

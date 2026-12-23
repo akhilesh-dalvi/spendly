@@ -338,7 +338,10 @@ describe("CLI category type usage", () => {
 		});
 	});
 
-	it("returns the exact category count at the scan boundary and rejects overflow", async () => {
+	// Seeding 10,001 records can exceed the default timeout under CI coverage.
+	it("returns the exact category count at the scan boundary and rejects overflow", {
+		timeout: 20_000,
+	}, async () => {
 		const { cycle, owner, test, userId } = await setup();
 		const [type] = await owner.query(api.categories.listTypes, {});
 		if (!type) {

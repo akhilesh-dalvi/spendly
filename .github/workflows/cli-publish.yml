@@ -7,27 +7,6 @@ on:
         description: Successful candidate workflow run ID
         required: true
         type: string
-      source_commit:
-        description: Reviewed full master commit SHA
-        required: true
-        type: string
-      version:
-        description: Exact stable 0.x package version
-        required: true
-        type: string
-      tarball:
-        description: Recorded tarball filename (spendly-VERSION.tgz)
-        required: true
-        type: string
-      sha256:
-        description: Recorded tarball SHA-256
-        required: true
-        type: string
-      bootstrap:
-        description: First publication of spendly@0.1.2 only (temporary environment token)
-        required: true
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -36,22 +15,20 @@ concurrency:
   group: cli-publication
   cancel-in-progress: false
 
-env:
-  CANDIDATE_RUN: ${{ inputs.candidate_run }}
-  SOURCE_COMMIT: ${{ inputs.source_commit }}
-  RELEASE_VERSION: ${{ inputs.version }}
-  TARBALL: ${{ inputs.tarball }}
-  SHA256: ${{ inputs.sha256 }}
-
 jobs:
   prepare:
     name: Verify and retrieve the recorded candidate
-    if: github.ref == 'refs/heads/master'
+    if: github.ref == 'refs/heads/master' && github.repository == 'akhilesh-dalvi/spendly'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
       actions: read
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+      version: ${{ steps.source.outputs.version }}
+      tarball: ${{ steps.artifact.outputs.tarball }}
+      sha256: ${{ steps.artifact.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -59,18 +36,24 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
-      - name: Verify source, release identity, CI, and candidate run
-        run: node apps/cli/scripts/verify-release-source.mjs publish
+      - name: Resolve and verify the candidate source
+        id: source
+        run: node apps/cli/scripts/resolve-release-candidate.mjs
         env:
+          CANDIDATE_RUN: ${{ inputs.candidate_run }}
           GH_TOKEN: ${{ github.token }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: spendly-${{ inputs.version }}-${{ inputs.source_commit }}
+          name: spendly-${{ steps.source.outputs.version }}-${{ steps.source.outputs.commit }}
           path: release-artifacts
           run-id: ${{ inputs.candidate_run }}
           github-token: ${{ github.token }}
       - name: Verify candidate bytes and embedded metadata
-        run: node apps/cli/scripts/verify-release-artifact.mjs
+        id: artifact
+        run: node apps/cli/scripts/verify-release-artifact.mjs --read-candidate
+        env:
+          RELEASE_VERSION: ${{ steps.source.outputs.version }}
+          SOURCE_COMMIT: ${{ steps.source.outputs.commit }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: verified-publication-candidate
@@ -79,7 +62,7 @@ jobs:
           retention-days: 30
 
   publish:
-    name: Publish the unchanged tarball on next
+    name: Stage the unchanged tarball on next
     needs: prepare
     environment: cli-release
     runs-on: ubuntu-latest
@@ -87,6 +70,12 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    env:
+      CANDIDATE_RUN: ${{ inputs.candidate_run }}
+      SOURCE_COMMIT: ${{ needs.prepare.outputs.commit }}
+      RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+      TARBALL: ${{ needs.prepare.outputs.tarball }}
+      SHA256: ${{ needs.prepare.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -96,9 +85,7 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
       - name: Install the reviewed npm publishing toolchain
-        # Exact reviewed publishing CLI; npm itself is not a project dependency.
         run: npm install --global npm@11.15.0 --ignore-scripts # zizmor: ignore[adhoc-packages]
-      # Same-run downloads use the artifact runtime token, not actions: read.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: verified-publication-candidate
@@ -109,19 +96,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - name: Recheck the exact publication bytes
         run: node apps/cli/scripts/verify-release-artifact.mjs
-      - name: Require the correct first-publication or staged mode
-        env:
-          BOOTSTRAP: ${{ inputs.bootstrap }}
+      - name: Verify the package is initialized and the release is new
         run: node apps/cli/scripts/verify-publication-mode.mjs
-      - name: Bootstrap the first public version with provenance
-        if: inputs.bootstrap
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          test -n "$NODE_AUTH_TOKEN" || { echo 'Missing protected bootstrap token'; exit 1; }
-          npm publish "./release-artifacts/$TARBALL" --tag next --access public --provenance --ignore-scripts
-      - name: Stage later versions through the trusted publisher
-        if: ${{ !inputs.bootstrap }}
+      - name: Stage through the trusted publisher
         run: npm stage publish "./release-artifacts/$TARBALL" --tag next --access public --provenance --ignore-scripts
       - name: Record publication identity
         run: |

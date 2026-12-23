@@ -1,6 +1,8 @@
 import { rejects } from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+	constants,
+	copyFileSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -503,6 +505,14 @@ try {
 		"JSON error code is unstable"
 	);
 
+	const outputDirectory = process.env.SPENDLY_VERIFIED_PACK_DIR;
+	if (outputDirectory) {
+		copyFileSync(
+			tarballPath,
+			join(outputDirectory, tarballName),
+			constants.COPYFILE_EXCL
+		);
+	}
 	process.stdout.write(
 		`Verified ${tarballName} outside the repository: metadata, size, files, lock, executable, install, version, help, JSON, and exit codes passed.\n`
 	);
