@@ -15,7 +15,6 @@ Do not put here: permanent API/route docs (read code), public CLI docs
 
 Dated source audits kept deliberately. Verify against current code before relying.
 
-- [Web action inventory](reference/spendly-web-action-inventory.md)
 - [Web vs CLI feature matrix](reference/spendly-web-cli-feature-matrix.md)
 
 ## Maintainer runbooks
