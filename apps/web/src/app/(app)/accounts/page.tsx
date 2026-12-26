@@ -105,7 +105,7 @@ function AccountCard({
 				</p>
 			</CardContent>
 			<CardFooter className="justify-between gap-3 border-t text-muted-foreground text-xs">
-				<span>
+				<span className="tabular-nums">
 					Opened at{" "}
 					{formatAccountMoney(account.startingBalance, defaultCurrency)}
 				</span>

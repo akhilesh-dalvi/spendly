@@ -360,7 +360,7 @@ function AccountTypeEditorDialog({
 								autoFocus
 								id={`${formPrefix}-name`}
 								onChange={changeName}
-								placeholder="Brokerage, Mortgage, Travel wallet…"
+								placeholder="Brokerage, mortgage, travel wallet…"
 								value={form.name}
 							/>
 							<FieldDescription>
@@ -612,7 +612,7 @@ function AccountTypeCard({
 
 			<CardContent className="grid gap-4 px-5 sm:grid-cols-2">
 				<div className="flex flex-col gap-1">
-					<p className="font-medium text-xs uppercase tracking-wide">
+					<p className="font-medium text-xs">
 						{accountType.balanceNature === "asset"
 							? "Money available"
 							: "Money owed"}

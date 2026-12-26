@@ -9,24 +9,28 @@ import {
 	useState,
 } from "react";
 import { Input } from "@/components/ui/input";
+import { getCurrencySymbol } from "@/lib/currencies";
 import { cn } from "@/lib/utils";
 
 const DECIMAL_INPUT_REGEX = /^\d*\.?\d*$/;
 
 interface CurrencyInputProps
 	extends Omit<InputHTMLAttributes<HTMLInputElement>, "onChange"> {
+	currency?: string;
 	onChange?: (value: number | undefined) => void;
 	ref?: Ref<HTMLInputElement>;
 	value?: number;
 }
 
 export function CurrencyInput({
+	currency = "USD",
 	value,
 	onChange,
 	className,
 	ref,
 	...props
 }: CurrencyInputProps) {
+	const symbol = getCurrencySymbol(currency);
 	const [displayValue, setDisplayValue] = useState(value?.toString() || "");
 
 	useEffect(() => {
@@ -54,11 +58,18 @@ export function CurrencyInput({
 
 	return (
 		<div className="relative">
-			<span className="absolute inset-y-0 left-3 flex items-center text-muted-foreground">
-				₹
+			<span
+				aria-hidden="true"
+				className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-foreground text-sm"
+			>
+				{symbol}
 			</span>
 			<Input
-				className={cn("pl-7", className)}
+				className={cn(
+					symbol.length > 1 ? "pl-11" : "pl-7",
+					"tabular-nums",
+					className
+				)}
 				inputMode="decimal"
 				onChange={handleChange}
 				ref={ref}

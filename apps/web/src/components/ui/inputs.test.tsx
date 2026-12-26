@@ -85,6 +85,20 @@ describe("currency entry", () => {
 		});
 		expect(screen.getByLabelText("Amount")).toHaveValue("");
 	});
+
+	it("renders the matching currency symbol and widens padding for multi-character symbols", () => {
+		const { rerender } = render(<CurrencyInput aria-label="Amount" />);
+		expect(screen.getByText("$")).toBeVisible();
+		expect(screen.getByLabelText("Amount")).toHaveClass("pl-7");
+
+		rerender(<CurrencyInput aria-label="Amount" currency="INR" />);
+		expect(screen.getByText("₹")).toBeVisible();
+		expect(screen.getByLabelText("Amount")).toHaveClass("pl-7");
+
+		rerender(<CurrencyInput aria-label="Amount" currency="AED" />);
+		expect(screen.getByText("د.إ")).toBeVisible();
+		expect(screen.getByLabelText("Amount")).toHaveClass("pl-11");
+	});
 });
 
 describe("calendar inputs", () => {

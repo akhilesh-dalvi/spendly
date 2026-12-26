@@ -343,12 +343,12 @@ function TypeFormFields({
 	return (
 		<>
 			<div className="space-y-2">
-				<Label htmlFor={nameId}>Type Name</Label>
+				<Label htmlFor={nameId}>Type name</Label>
 				<Input
 					autoFocus
 					id={nameId}
 					onChange={changeName}
-					placeholder="e.g. Fixed Costs, Subscriptions"
+					placeholder="e.g. Fixed costs, subscriptions"
 					required
 					value={name}
 				/>
@@ -674,7 +674,7 @@ export default function CategoryTypesPage() {
 				className: "pl-5",
 				header: ({ column }) => (
 					<SortHeader className="h-8 px-0" column={column}>
-						Type Name
+						Type name
 					</SortHeader>
 				),
 				headerClassName: "pl-5",
@@ -822,12 +822,12 @@ export default function CategoryTypesPage() {
 					<DialogTrigger asChild>
 						<Button size="sm">
 							<Plus className="mr-2 h-4 w-4" />
-							New Type
+							New type
 						</Button>
 					</DialogTrigger>
 					<DialogContent>
 						<DialogHeader>
-							<DialogTitle>Create Category Type</DialogTitle>
+							<DialogTitle>Create category type</DialogTitle>
 							<DialogDescription>
 								Add a new classification for your expense categories.
 							</DialogDescription>
@@ -849,7 +849,7 @@ export default function CategoryTypesPage() {
 									disabled={isSubmitting || !newTypeName.trim()}
 									type="submit"
 								>
-									{isSubmitting ? "Creating..." : "Create Type"}
+									{isSubmitting ? "Creating..." : "Create type"}
 								</Button>
 							</DialogFooter>
 						</form>
@@ -903,7 +903,7 @@ export default function CategoryTypesPage() {
 			<Dialog onOpenChange={changeEditOpen} open={isEditOpen}>
 				<DialogContent>
 					<DialogHeader>
-						<DialogTitle>Edit Category Type</DialogTitle>
+						<DialogTitle>Edit category type</DialogTitle>
 						<DialogDescription>
 							Modify the name or color for this classification.
 						</DialogDescription>

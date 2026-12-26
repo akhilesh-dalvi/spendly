@@ -271,7 +271,7 @@ function CategoryDetailHeader({
 						<div className="flex items-center gap-2">
 							{categoryType !== null && (
 								<span
-									className="font-bold text-[10px] uppercase tracking-widest"
+									className="font-medium text-xs"
 									style={{ color: categoryType.color || undefined }}
 								>
 									{categoryType.name}

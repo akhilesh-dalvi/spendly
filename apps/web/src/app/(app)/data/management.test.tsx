@@ -39,7 +39,7 @@ vi.mock("sonner", () => ({
 
 const resources = [
 	{
-		createButton: "Create Tag",
+		createButton: "Create tag",
 		createError: "Failed to create tag",
 		createSuccess: "Tag created successfully",
 		deleteError: "Failed to delete tag",
@@ -48,15 +48,15 @@ const resources = [
 		heading: "Tags",
 		idKey: "tagId",
 		label: "tags",
-		nameLabel: "Tag Name",
-		newButton: "New Tag",
+		nameLabel: "Tag name",
+		newButton: "New tag",
 		noMatch: "No matching tags",
 		Page: TagsPage,
 		search: "Search tags...",
 		suggestion: "Work",
 	},
 	{
-		createButton: "Create Type",
+		createButton: "Create type",
 		createError: "Failed to create category type",
 		createSuccess: "Category type created successfully",
 		deleteError: "Failed to delete category type",
@@ -65,8 +65,8 @@ const resources = [
 		heading: "Category Types",
 		idKey: "id",
 		label: "types",
-		nameLabel: "Type Name",
-		newButton: "New Type",
+		nameLabel: "Type name",
+		newButton: "New type",
 		noMatch: "No matching types",
 		Page: TypesPage,
 		search: "Search types...",

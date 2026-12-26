@@ -423,10 +423,10 @@ export function CategorySpendingChart({
 														type.typeColor || "hsl(var(--muted-foreground))",
 												}}
 											/>
-											<span className="font-bold text-muted-foreground text-xs uppercase tracking-widest">
+											<span className="font-semibold text-muted-foreground text-xs">
 												{type.typeName}
 											</span>
-											<span className="rounded-full bg-muted px-1.5 py-0.5 font-medium text-[10px] text-muted-foreground">
+											<span className="rounded-full bg-muted px-1.5 py-0.5 font-medium text-[10px] text-muted-foreground tabular-nums">
 												{visibleCategories.length}
 											</span>
 										</div>
@@ -594,7 +594,7 @@ function CategoryStatItem({
 						{item.planned > 0 ? (
 							<span
 								className={cn(
-									"text-[10px] uppercase tracking-wider",
+									"text-[11px] tabular-nums",
 									item.isOver ? "text-destructive" : "text-muted-foreground"
 								)}
 							>
@@ -604,7 +604,7 @@ function CategoryStatItem({
 								<span className="opacity-70">Plan: {format(item.planned)}</span>
 							</span>
 						) : (
-							<span className="text-[10px] text-muted-foreground/50 uppercase tracking-wider">
+							<span className="text-[11px] text-muted-foreground/60">
 								No budget planned
 							</span>
 						)}

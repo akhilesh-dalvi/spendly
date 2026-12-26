@@ -64,6 +64,12 @@ vi.mock("convex/react", async () => {
 vi.mock("sonner", () => ({
 	toast: { error: mocks.error, success: mocks.success },
 }));
+vi.mock("@/hooks/use-currency", () => ({
+	useCurrency: () => ({
+		currency: "USD",
+		format: (amount: number) => `$${amount.toFixed(2)}`,
+	}),
+}));
 function fixture<T extends FunctionReference<"query">>(
 	ref: T,
 	value: FunctionReturnType<T> | undefined
@@ -132,7 +138,7 @@ describe("CycleForm", () => {
 	it("creates a cycle with the current month's defaults and returns the new ID", async () => {
 		const onSuccess = vi.fn();
 		render(<CycleForm onSuccess={onSuccess} />);
-		expect(screen.getByLabelText("Cycle Name")).toHaveValue("July 2026");
+		expect(screen.getByLabelText("Cycle name")).toHaveValue("July 2026");
 		expect(
 			screen.getByRole("button", { name: "Jul 01, 2026 - Jul 31, 2026" })
 		).toBeInTheDocument();
@@ -161,20 +167,20 @@ describe("CycleForm", () => {
 	it("validates a missing name without sending a mutation", async () => {
 		render(<CycleForm />);
 		const interaction = userEvent.setup();
-		await interaction.clear(screen.getByLabelText("Cycle Name"));
+		await interaction.clear(screen.getByLabelText("Cycle name"));
 		await interaction.tab();
 		await interaction.click(
 			screen.getByRole("button", { name: "Create Cycle" })
 		);
-		expect(screen.getByLabelText("Cycle Name")).toHaveValue("");
+		expect(screen.getByLabelText("Cycle name")).toHaveValue("");
 		expect(mocks.create).not.toHaveBeenCalled();
 	});
 
 	it("changes a date range using the real calendar and suggests the start month's name", async () => {
 		render(<CycleForm />);
 		const interaction = userEvent.setup();
-		await interaction.clear(screen.getByLabelText("Cycle Name"));
-		await interaction.type(screen.getByLabelText("Cycle Name"), "My budget");
+		await interaction.clear(screen.getByLabelText("Cycle name"));
+		await interaction.type(screen.getByLabelText("Cycle name"), "My budget");
 		await interaction.click(
 			screen.getByRole("button", { name: "Jul 01, 2026 - Jul 31, 2026" })
 		);
@@ -191,7 +197,7 @@ describe("CycleForm", () => {
 			screen.getByRole("button", { name: AUGUST_20_LABEL })
 		);
 		await interaction.keyboard("{Escape}");
-		expect(screen.getByLabelText("Cycle Name")).toHaveValue("August 2026");
+		expect(screen.getByLabelText("Cycle name")).toHaveValue("August 2026");
 		await interaction.click(
 			screen.getByRole("button", { name: "Create Cycle" })
 		);
@@ -677,7 +683,7 @@ describe("CycleForm", () => {
 			screen.getByRole("button", { name: JULY_18_LABEL })
 		);
 		await interaction.keyboard("{Escape}");
-		expect(screen.getByLabelText("Cycle Name")).toHaveValue("Pay period");
+		expect(screen.getByLabelText("Cycle name")).toHaveValue("Pay period");
 		await interaction.click(
 			screen.getByRole("button", { name: "Save Changes" })
 		);
@@ -709,7 +715,7 @@ describe("CycleForm", () => {
 				)
 			);
 			expect(onSuccess).not.toHaveBeenCalled();
-			expect(screen.getByLabelText("Cycle Name")).toHaveValue("July 2026");
+			expect(screen.getByLabelText("Cycle name")).toHaveValue("July 2026");
 		}
 	);
 

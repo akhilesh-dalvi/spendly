@@ -582,7 +582,7 @@ function ExpensesPageContent() {
 			{
 				accessorKey: "amount",
 				cell: ({ row }) => (
-					<span className="font-medium">
+					<span className="font-medium tabular-nums">
 						{formatCurrency(row.getValue("amount") as number)}
 					</span>
 				),
@@ -594,7 +594,11 @@ function ExpensesPageContent() {
 							(sum: number, row) => sum + (row.getValue("amount") as number),
 							0
 						);
-					return <div className="text-right">{formatCurrency(total)}</div>;
+					return (
+						<div className="text-right tabular-nums">
+							{formatCurrency(total)}
+						</div>
+					);
 				},
 				header: ({ column }) => (
 					<div className="flex justify-end">
@@ -967,7 +971,7 @@ function ExpensesPageContent() {
 							<p className="text-nowrap font-bold text-[10px] text-muted-foreground/60 uppercase leading-none tracking-widest">
 								Loaded total
 							</p>
-							<p className="font-bold text-xl tracking-tight">
+							<p className="font-bold text-xl tabular-nums tracking-tight">
 								{formatCurrency(
 									visibleExpenses.reduce((sum, e) => sum + e.amount, 0)
 								)}
@@ -978,7 +982,7 @@ function ExpensesPageContent() {
 							<p className="text-nowrap font-bold text-[10px] text-muted-foreground/60 uppercase leading-none tracking-widest">
 								Loaded count
 							</p>
-							<p className="font-bold text-xl tracking-tight">
+							<p className="font-bold text-xl tabular-nums tracking-tight">
 								{visibleExpenses.length}
 							</p>
 						</div>
@@ -1039,7 +1043,7 @@ function ExpensesPageContent() {
 
 						{hasActiveFilters && (
 							<Button
-								className="h-7 px-2 font-bold text-[10px] text-muted-foreground uppercase tracking-wider hover:text-foreground"
+								className="h-7 px-2 font-medium text-muted-foreground text-xs hover:text-foreground"
 								onClick={resetFilters}
 								size="sm"
 								variant="ghost"

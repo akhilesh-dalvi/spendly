@@ -2,7 +2,7 @@
 
 import { PieChart, Plus } from "lucide-react";
 import Link from "next/link";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { Cell, Pie, PieChart as RechartsPieChart } from "recharts";
 import {
 	ChartContainer,
@@ -55,6 +55,35 @@ export function CategoryTypeChart({ typeStats }: CategoryTypeChartProps) {
 		[chartData]
 	);
 
+	const formatTooltipValue = useCallback(
+		(
+			value: number | string | ReadonlyArray<number | string>,
+			name: number | string,
+			item: { color?: string; payload?: { fill?: string } }
+		) => {
+			const numericValue = typeof value === "number" ? value : Number(value);
+			const displayValue = Number.isFinite(numericValue)
+				? format(numericValue)
+				: String(value);
+			const indicatorColor = item.payload?.fill || item.color;
+			return (
+				<div className="flex w-full items-center justify-between gap-4 leading-none">
+					<div className="flex items-center gap-2">
+						<span
+							className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
+							style={{ backgroundColor: indicatorColor }}
+						/>
+						<span className="text-muted-foreground">{name}</span>
+					</div>
+					<span className="font-medium text-foreground tabular-nums">
+						{displayValue}
+					</span>
+				</div>
+			);
+		},
+		[format]
+	);
+
 	const chartConfig = useMemo(() => {
 		const config: Record<string, { color: string; label: string }> = {};
 		for (const stat of typeStats) {
@@ -93,7 +122,9 @@ export function CategoryTypeChart({ typeStats }: CategoryTypeChartProps) {
 			>
 				<RechartsPieChart>
 					<ChartTooltip
-						content={<ChartTooltipContent hideLabel />}
+						content={
+							<ChartTooltipContent formatter={formatTooltipValue} hideLabel />
+						}
 						cursor={false}
 					/>
 					<Pie
@@ -121,10 +152,10 @@ export function CategoryTypeChart({ typeStats }: CategoryTypeChartProps) {
 							/>
 							<div className="flex flex-col">
 								<div className="flex items-center gap-1.5">
-									<span className="font-medium text-[10px] text-muted-foreground uppercase tracking-wider">
+									<span className="font-medium text-muted-foreground text-xs">
 										{item.name}
 									</span>
-									<span className="font-bold text-[10px] text-muted-foreground/50">
+									<span className="font-bold text-[10px] text-muted-foreground/50 tabular-nums">
 										{percentage.toFixed(0)}%
 									</span>
 								</div>
@@ -135,7 +166,7 @@ export function CategoryTypeChart({ typeStats }: CategoryTypeChartProps) {
 											<span className="mx-1 font-normal text-muted-foreground/40">
 												/
 											</span>
-											<span className="60 font-medium text-muted-foreground/ text-xs">
+											<span className="font-medium text-muted-foreground/60 text-xs">
 												{format(item.planned)}
 											</span>
 										</>
