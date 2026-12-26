@@ -21,13 +21,13 @@ export function CompareKpiStrip({
 						Cycles Compared
 					</p>
 
-					<h3 className="mt-2 font-medium text-3xl tracking-tight">
+					<h3 className="mt-2 font-medium text-3xl tabular-nums tracking-tight">
 						{totals.cycleCount}
 					</h3>
 				</div>
 				<div className="mt-4 flex items-center gap-1.5">
 					<div className="h-1.5 w-1.5 rounded-full bg-primary" />
-					<p className="font-bold text-[10px] text-muted-foreground/60 uppercase tracking-wider">
+					<p className="text-muted-foreground/70 text-xs">
 						Active side-by-side selection
 					</p>
 				</div>
@@ -39,13 +39,13 @@ export function CompareKpiStrip({
 						Total Spent
 					</p>
 
-					<h3 className="mt-2 font-medium text-3xl tracking-tight">
+					<h3 className="mt-2 font-medium text-3xl tabular-nums tracking-tight">
 						{formatCurrency(totals.totalSpent)}
 					</h3>
 				</div>
 				<div className="mt-4 flex items-center gap-1.5">
 					<div className="h-1.5 w-1.5 rounded-full bg-primary" />
-					<p className="font-bold text-[10px] text-muted-foreground/60 uppercase tracking-wider">
+					<p className="text-muted-foreground/70 text-xs">
 						Across selected cycles
 					</p>
 				</div>
@@ -57,13 +57,13 @@ export function CompareKpiStrip({
 						Total Planned
 					</p>
 
-					<h3 className="mt-2 font-medium text-3xl tracking-tight">
+					<h3 className="mt-2 font-medium text-3xl tabular-nums tracking-tight">
 						{hasPlanned ? formatCurrency(totals.totalPlanned) : "-"}
 					</h3>
 				</div>
 				<div className="mt-4 flex items-center gap-1.5">
 					<div className="h-1.5 w-1.5 rounded-full bg-primary" />
-					<p className="font-bold text-[10px] text-muted-foreground/60 uppercase tracking-wider">
+					<p className="text-muted-foreground/70 text-xs">
 						Sum of planned category amounts
 					</p>
 				</div>
@@ -77,7 +77,7 @@ export function CompareKpiStrip({
 
 					<h3
 						className={cn(
-							"mt-2 font-medium text-3xl tracking-tight",
+							"mt-2 font-medium text-3xl tabular-nums tracking-tight",
 							netNegative && "text-destructive"
 						)}
 					>
@@ -91,7 +91,7 @@ export function CompareKpiStrip({
 							netNegative ? "bg-destructive" : "bg-emerald-500"
 						)}
 					/>
-					<p className="font-bold text-[10px] text-muted-foreground/60 uppercase tracking-wider">
+					<p className="text-muted-foreground/70 text-xs">
 						{hasPlanned
 							? "Planned minus spent"
 							: "No planned values to compare"}

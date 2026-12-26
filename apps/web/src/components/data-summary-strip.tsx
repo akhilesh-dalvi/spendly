@@ -35,7 +35,7 @@ export function DataSummaryStrip({ ariaLabel, items }: DataSummaryStripProps) {
 								aria-hidden="true"
 								className="size-1.5 shrink-0 rounded-full bg-primary"
 							/>
-							<p className="font-bold text-[10px] text-muted-foreground/60 uppercase tracking-wider">
+							<p className="text-muted-foreground/70 text-xs">
 								{item.description}
 							</p>
 						</div>

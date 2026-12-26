@@ -34,7 +34,10 @@ vi.mock("sonner", () => ({
 	toast: { error: mocks.error, success: mocks.success },
 }));
 vi.mock("@/hooks/use-currency", () => ({
-	useCurrency: () => ({ format: (amount: number) => `$${amount.toFixed(2)}` }),
+	useCurrency: () => ({
+		currency: "USD",
+		format: (amount: number) => `$${amount.toFixed(2)}`,
+	}),
 }));
 
 const cycleId = "cycle-march" as Id<"expense_cycles">;
@@ -198,7 +201,7 @@ describe("CategoryForm", () => {
 		expect(names()).toHaveLength(2);
 		expect(names()[1]).toHaveValue("Books");
 		expect(
-			screen.queryByText("Suggestions from Previous Cycle")
+			screen.queryByText("Suggestions from previous cycle")
 		).not.toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "Add Another Row" }));
 		expect(names()).toHaveLength(3);
@@ -274,11 +277,11 @@ describe("CategoryForm", () => {
 			screen.queryByRole("button", { name: "Add Another Row" })
 		).not.toBeInTheDocument();
 		expect(
-			screen.queryByText("Suggestions from Previous Cycle")
+			screen.queryByText("Suggestions from previous cycle")
 		).not.toBeInTheDocument();
 		expect(screen.getByText("You spent $1100.00 in February")).toBeVisible();
 		await user.click(
-			screen.getByRole("button", { name: "Use Last Cycle ($1100.00)" })
+			screen.getByRole("button", { name: "Use last cycle ($1100.00)" })
 		);
 		expect(amounts()[0]).toHaveValue("1100");
 		await user.clear(amounts()[0]);
@@ -387,12 +390,12 @@ describe("CategoryForm", () => {
 		render(<CategoryForm cycleId={cycleId} />);
 		await user.type(names()[0], "Flights");
 		await user.click(typeSelects()[0]);
-		await user.click(screen.getByRole("button", { name: "New Type" }));
+		await user.click(screen.getByRole("button", { name: "New type" }));
 		expect(
-			screen.getByRole("dialog", { name: "Add Category Type" })
+			screen.getByRole("dialog", { name: "Add category type" })
 		).toBeVisible();
-		await user.type(screen.getByLabelText("Type Name"), "Travel");
-		await user.click(screen.getByRole("button", { name: "Add Category Type" }));
+		await user.type(screen.getByLabelText("Type name"), "Travel");
+		await user.click(screen.getByRole("button", { name: "Add category type" }));
 		await waitFor(() =>
 			expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
 		);
@@ -422,7 +425,7 @@ describe("CategoryForm", () => {
 		);
 		render(<CategoryForm cycleId={cycleId} />);
 		expect(
-			screen.queryByText("Suggestions from Previous Cycle")
+			screen.queryByText("Suggestions from previous cycle")
 		).not.toBeInTheDocument();
 		await user.type(names()[0], "Travel");
 		await user.click(screen.getByRole("button", { name: "Add Category" }));

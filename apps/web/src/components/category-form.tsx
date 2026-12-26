@@ -5,7 +5,7 @@ import type { Doc, Id } from "@spendly/backend/convex/_generated/dataModel";
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery } from "convex/react";
 import { AlertCircle, Loader2, Plus, Save, X } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { CategoryTypeModal } from "@/components/category-type-modal";
@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/select";
 
 import { useCurrency } from "@/hooks/use-currency";
+import { getCurrencySymbol } from "@/lib/currencies";
 
 const categorySchema = z.object({
 	categoryTypeId: z.string().optional(),
@@ -112,7 +113,9 @@ function CategoryRowFields({
 	onUpdate,
 	onRemove,
 }: CategoryRowFieldsProps) {
-	const { format: formatCurrency } = useCurrency();
+	const { currency, format: formatCurrency } = useCurrency();
+	const currencySymbol = getCurrencySymbol(currency);
+	const plannedAmountId = useId();
 	const update = useCallback(
 		(updates: Partial<ReturnType<typeof createCategoryRow>>) =>
 			onUpdate(category.clientId, updates),
@@ -222,7 +225,7 @@ function CategoryRowFields({
 								variant="ghost"
 							>
 								<Plus className="h-4 w-4" />
-								<span>New Type</span>
+								<span>New type</span>
 							</Button>
 						</div>
 						<SelectItem value="none">
@@ -247,28 +250,46 @@ function CategoryRowFields({
 
 			<div className="space-y-2">
 				<div className="flex items-center justify-between">
-					<Label>Planned Amount</Label>
+					<Label htmlFor={plannedAmountId}>Planned amount</Label>
 					{historicalSpent && index === 0 && (
 						<button
-							className="font-bold text-[10px] text-primary uppercase tracking-widest transition-all hover:underline"
+							className="font-medium text-primary text-xs transition-all hover:underline"
 							onClick={useHistoricalAmount}
 							type="button"
 						>
-							Use Last Cycle ({formatCurrency(historicalSpent.amount)})
+							Use last cycle ({formatCurrency(historicalSpent.amount)})
 						</button>
 					)}
 				</div>
-				<Input
-					inputMode="decimal"
-					onChange={changeAmount}
-					placeholder="0.00"
-					type="text"
-					value={
-						category.plannedAmount === undefined
-							? ""
-							: category.plannedAmount.toString()
-					}
-				/>
+				<div className="relative">
+					<span
+						aria-hidden="true"
+						className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-foreground text-sm"
+					>
+						{currencySymbol}
+					</span>
+					<span className="sr-only" id={`${plannedAmountId}-currency`}>
+						Planned amount in {currency}
+					</span>
+					<Input
+						aria-describedby={`${plannedAmountId}-currency`}
+						className={
+							currencySymbol.length > 1
+								? "pl-11 tabular-nums"
+								: "pl-7 tabular-nums"
+						}
+						id={plannedAmountId}
+						inputMode="decimal"
+						onChange={changeAmount}
+						placeholder="0.00"
+						type="text"
+						value={
+							category.plannedAmount === undefined
+								? ""
+								: category.plannedAmount.toString()
+						}
+					/>
+				</div>
 				{historicalSpent && index === 0 && (
 					<p className="px-1 text-[10px] text-muted-foreground/60 italic">
 						You spent {formatCurrency(historicalSpent.amount)} in{" "}
@@ -516,8 +537,8 @@ export function CategoryForm({
 											)
 									).length > 0 && (
 										<div className="space-y-3">
-											<Label className="font-bold text-[10px] text-muted-foreground/60 uppercase tracking-widest">
-												Suggestions from Previous Cycle
+											<Label className="font-medium text-muted-foreground text-xs">
+												Suggestions from previous cycle
 											</Label>
 											<div className="flex flex-wrap gap-2">
 												{previousCycleCategories

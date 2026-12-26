@@ -96,8 +96,8 @@ function CyclesSummaryBar({
 				</div>
 				<div className="mt-4 flex items-center gap-1.5">
 					<div className="h-1.5 w-1.5 rounded-full bg-primary" />
-					<p className="font-bold text-[10px] text-muted-foreground/60 uppercase tracking-wider">
-						{currentCycle ? "In Progress" : "Inactive"}
+					<p className="text-muted-foreground/70 text-xs">
+						{currentCycle ? "In progress" : "Inactive"}
 					</p>
 				</div>
 			</div>
@@ -108,7 +108,7 @@ function CyclesSummaryBar({
 						Total Cycles
 					</p>
 					<div className="mt-2 flex items-baseline gap-2">
-						<h3 className="font-medium text-3xl tracking-tight">
+						<h3 className="font-medium text-3xl tabular-nums tracking-tight">
 							{totalCount}
 						</h3>
 						<span className="font-medium text-muted-foreground/60 text-sm">
@@ -118,9 +118,7 @@ function CyclesSummaryBar({
 				</div>
 				<div className="mt-4 flex items-center gap-1.5">
 					<Layers3 className="h-3.5 w-3.5 text-muted-foreground/70" />
-					<p className="font-bold text-[10px] text-muted-foreground/60 uppercase tracking-wider">
-						Portfolio Size
-					</p>
+					<p className="text-muted-foreground/70 text-xs">Portfolio size</p>
 				</div>
 			</div>
 
@@ -129,16 +127,14 @@ function CyclesSummaryBar({
 					<p className="font-bold text-[10px] text-muted-foreground/80 uppercase tracking-widest">
 						Upcoming
 					</p>
-					<h3 className="mt-2 font-medium text-3xl tracking-tight">
+					<h3 className="mt-2 font-medium text-3xl tabular-nums tracking-tight">
 						{upcomingCount}
 					</h3>
 				</div>
 				<div className="mt-4 flex items-center gap-1.5">
 					<Clock3 className="h-3.5 w-3.5 text-muted-foreground/70" />
-					<p className="font-bold text-[10px] text-muted-foreground/60 uppercase tracking-wider">
-						{daysLabel}
-					</p>
-					<span className="font-medium text-muted-foreground/70 text-xs">
+					<p className="text-muted-foreground/70 text-xs">{daysLabel}</p>
+					<span className="font-medium text-muted-foreground/70 text-xs tabular-nums">
 						{daysValue}
 					</span>
 				</div>
@@ -149,18 +145,18 @@ function CyclesSummaryBar({
 					<p className="font-bold text-[10px] text-muted-foreground/80 uppercase tracking-widest">
 						History
 					</p>
-					<h3 className="mt-2 font-medium text-3xl tracking-tight">
+					<h3 className="mt-2 font-medium text-3xl tabular-nums tracking-tight">
 						{historyCount}
 					</h3>
 				</div>
 				<div className="mt-4 flex flex-col gap-2">
 					<div className="flex items-center gap-1.5">
 						<History className="h-3.5 w-3.5 text-muted-foreground/70" />
-						<p className="font-bold text-[10px] text-muted-foreground/60 uppercase tracking-wider">
-							Active Budget Usage
+						<p className="text-muted-foreground/70 text-xs">
+							Active budget usage
 						</p>
 					</div>
-					<p className="font-medium text-muted-foreground/80 text-xs">
+					<p className="font-medium text-muted-foreground/80 text-xs tabular-nums">
 						{formatCurrency(totalSpent)} / {formatCurrency(totalPlanned)}
 					</p>
 					<div className="h-1 w-full overflow-hidden rounded-full bg-primary/10">
@@ -207,7 +203,7 @@ function CyclesSections({
 				</p>
 				<Button className="mt-4" onClick={resetFilters} variant="outline">
 					<RotateCcw className="mr-2 h-4 w-4" />
-					Reset Filters
+					Reset filters
 				</Button>
 			</div>
 		);
@@ -221,11 +217,11 @@ function CyclesSections({
 						action={
 							<div className="flex items-center gap-1 text-muted-foreground text-xs">
 								<ListFilter className="h-3.5 w-3.5" />
-								<span className="uppercase tracking-wider">Active now</span>
+								<span>Active now</span>
 							</div>
 						}
 						headerClassName="pb-3"
-						title="Current Cycle"
+						title="Current cycle"
 					>
 						<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
 							<CycleCard

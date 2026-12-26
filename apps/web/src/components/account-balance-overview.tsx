@@ -16,9 +16,7 @@ function MetricStatus({ children }: { children: string }) {
 	return (
 		<div className="mt-4 flex items-center gap-1.5">
 			<div className="size-1.5 rounded-full bg-primary" />
-			<p className="font-bold text-[10px] text-muted-foreground/60 uppercase tracking-wider">
-				{children}
-			</p>
+			<p className="text-muted-foreground/70 text-xs">{children}</p>
 		</div>
 	);
 }
