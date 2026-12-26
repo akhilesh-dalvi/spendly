@@ -33,7 +33,9 @@
    from `master`, supplying the exact package version.
 5. Retain the tarball, `SHA256SUMS` and `SOURCE_COMMIT` together. Verify the
    automatically created `v<VERSION>` tag identifies that source. Create a GitHub
-   Release with release notes using the existing tag (`--verify-tag`).
+   Release with release notes using the existing tag (`--verify-tag`) and attach
+   all three files from the verified candidate as release assets. Do not rebuild
+   or substitute files from another source.
 6. If `master`, package metadata, source, tag or hash changes or disagrees, stop
    and prepare a new candidate/version. Do not repair a frozen artifact in place.
 
@@ -96,6 +98,8 @@ Rules:
   counts unless they answer a user-visible reliability concern.
 - Record source commit, tag, tarball, SHA-256 and workflow evidence in
   `SHA256SUMS`, `SOURCE_COMMIT` and the workflow summaries.
+- Attach `spendly-<VERSION>.tgz`, `SHA256SUMS` and `SOURCE_COMMIT` from the exact
+  verified candidate to every GitHub Release, including prereleases.
 - On updates, preserve factual historical status. Edit prose and formatting only;
   never move tags or rebuild published packages.
 
