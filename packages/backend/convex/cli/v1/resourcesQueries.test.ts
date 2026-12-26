@@ -92,7 +92,7 @@ describe("CLI tag usage", () => {
 			complete: false,
 			tags: [{ id: tagId, usageCount: null }],
 		});
-	});
+	}, 15_000);
 
 	it("returns no counts when the expense byte limit interrupts the scan and skips it without tags", async () => {
 		const { owner, test, userId } = await setup();

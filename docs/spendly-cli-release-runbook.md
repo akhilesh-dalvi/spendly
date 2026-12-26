@@ -33,9 +33,75 @@
    from `master`, supplying the exact package version.
 5. Retain the tarball, `SHA256SUMS` and `SOURCE_COMMIT` together. Verify the
    automatically created `v<VERSION>` tag identifies that source. Create a GitHub
-   Release with release notes using the existing tag (`--verify-tag`).
+   Release with release notes using the existing tag (`--verify-tag`) and attach
+   all three files from the verified candidate as release assets. Do not rebuild
+   or substitute files from another source.
 6. If `master`, package metadata, source, tag or hash changes or disagrees, stop
    and prepare a new candidate/version. Do not repair a frozen artifact in place.
+
+## GitHub release notes
+
+Use this template for every Spendly CLI GitHub Release. Keep the first screen
+focused on what users can do and whether the package is ready to install.
+Operational evidence belongs in workflow summaries and the candidate artifacts,
+not in the release notes.
+
+```markdown
+# Spendly CLI v<VERSION>
+
+### New
+
+- New user-facing capability.
+
+### Improved
+
+- User-facing improvement or refinement.
+
+### Fixed
+
+- User-visible bug fix.
+
+### Security
+
+- Security change or dependency remediation.
+
+### Breaking changes
+
+- Explain the old behavior, the new behavior and every required action.
+
+### Migration
+
+- Provide copyable commands or configuration changes.
+
+### Install
+
+```bash
+npm install --global spendly
+```
+
+For the staged release: `npm install --global spendly@next`.
+
+Docs: https://spendly.akhileshdalvi.com/docs/cli
+```
+
+Rules:
+
+- Lead with feature and fix summaries; do not lead with workflow, candidate or
+  publication incidents.
+- Use complete sentences and bold feature names only when they aid scanning.
+- Omit sections that do not apply to the release.
+- Use only applicable headings: `New`, `Improved`, `Fixed`, `Security`,
+  `Breaking changes`, `Migration`, `Install`.
+- Prefer `Migration` over `Breaking changes` when users need commands or
+  configuration changes.
+- Include only changes that affect users, operators or contributors. Omit test
+  counts unless they answer a user-visible reliability concern.
+- Record source commit, tag, tarball, SHA-256 and workflow evidence in
+  `SHA256SUMS`, `SOURCE_COMMIT` and the workflow summaries.
+- Attach `spendly-<VERSION>.tgz`, `SHA256SUMS` and `SOURCE_COMMIT` from the exact
+  verified candidate to every GitHub Release, including prereleases.
+- On updates, preserve factual historical status. Edit prose and formatting only;
+  never move tags or rebuild published packages.
 
 ## Remove stored account currency
 

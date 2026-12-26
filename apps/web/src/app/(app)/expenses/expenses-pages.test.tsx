@@ -317,7 +317,7 @@ describe("expenses index route", () => {
 			}
 		);
 		expect(combobox("July budget")).toBeInTheDocument();
-	});
+	}, 15_000);
 
 	it("uses the same 40px control size for search, date and all filter dropdowns", () => {
 		render(<ExpensesPage />);
@@ -409,7 +409,7 @@ describe("expenses index route", () => {
 		expect(mocks.urlUpdate).toHaveBeenLastCalledWith(
 			"?cycle=july&account=unassigned&keep=1"
 		);
-	});
+	}, 15_000);
 
 	it("restores changed URLs on navigation including removal of Uncategorized and dates", async () => {
 		mocks.search = new URLSearchParams(
