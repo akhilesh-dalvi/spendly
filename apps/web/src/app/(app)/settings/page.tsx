@@ -137,7 +137,7 @@ export default function SettingsPage() {
 								</div>
 							</div>
 							<Button onClick={manageProfile} variant="outline">
-								Manage Profile
+								Manage profile
 							</Button>
 						</div>
 					</CardContent>

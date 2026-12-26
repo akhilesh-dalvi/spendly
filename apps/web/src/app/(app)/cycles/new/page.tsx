@@ -37,7 +37,7 @@ export default function NewCyclePage() {
 
 			<Card className="border-none bg-card/50 shadow-sm">
 				<CardHeader>
-					<CardTitle>Cycle Details</CardTitle>
+					<CardTitle>Cycle details</CardTitle>
 				</CardHeader>
 				<CardContent>
 					<CycleForm onSuccess={handleSuccess} />

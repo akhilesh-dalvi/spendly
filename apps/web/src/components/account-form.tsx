@@ -37,9 +37,13 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { getAccountActionErrorMessage } from "@/lib/accounts";
+import { getCurrencySymbol } from "@/lib/currencies";
 import { reportError } from "@/lib/report-error";
 
 const getLocalToday = () => format(new Date(), "yyyy-MM-dd");
+
+const getBalanceInputClassName = (symbol: string) =>
+	symbol.length > 1 ? "pl-11 tabular-nums" : "pl-7 tabular-nums";
 
 function getOpeningEntryErrors(balance: number, date: string) {
 	let openingDateError: string | undefined;
@@ -429,15 +433,26 @@ export function AccountForm({
 							<FieldLabel htmlFor="starting-balance">
 								Opening balance ({defaultCurrency})
 							</FieldLabel>
-							<Input
-								aria-invalid={Boolean(balanceError)}
-								id="starting-balance"
-								inputMode="decimal"
-								onChange={changeBalance}
-								step="0.01"
-								type="number"
-								value={startingBalance}
-							/>
+							<div className="relative">
+								<span
+									aria-hidden="true"
+									className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-foreground text-sm"
+								>
+									{getCurrencySymbol(defaultCurrency)}
+								</span>
+								<Input
+									aria-invalid={Boolean(balanceError)}
+									className={getBalanceInputClassName(
+										getCurrencySymbol(defaultCurrency)
+									)}
+									id="starting-balance"
+									inputMode="decimal"
+									onChange={changeBalance}
+									step="0.01"
+									type="number"
+									value={startingBalance}
+								/>
+							</div>
 							<FieldDescription>
 								Zero and negative balances are supported. This opening snapshot
 								cannot be edited later.

@@ -53,6 +53,7 @@ import {
 	getAccountActionErrorMessage,
 	type ResolvedAccount,
 } from "@/lib/accounts";
+import { getCurrencySymbol } from "@/lib/currencies";
 import { reportError } from "@/lib/report-error";
 
 type Account = ResolvedAccount;
@@ -213,16 +214,29 @@ function BalanceAdjustmentDialog({
 							<FieldLabel htmlFor="adjusted-balance">
 								Actual balance ({currency})
 							</FieldLabel>
-							<Input
-								aria-invalid={Boolean(balanceError)}
-								autoFocus
-								id="adjusted-balance"
-								inputMode="decimal"
-								onChange={changeBalance}
-								step="0.01"
-								type="number"
-								value={newBalance}
-							/>
+							<div className="relative">
+								<span
+									aria-hidden="true"
+									className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-foreground text-sm"
+								>
+									{getCurrencySymbol(currency)}
+								</span>
+								<Input
+									aria-invalid={Boolean(balanceError)}
+									autoFocus
+									className={
+										getCurrencySymbol(currency).length > 1
+											? "pl-11 tabular-nums"
+											: "pl-7 tabular-nums"
+									}
+									id="adjusted-balance"
+									inputMode="decimal"
+									onChange={changeBalance}
+									step="0.01"
+									type="number"
+									value={newBalance}
+								/>
+							</div>
 							<FieldDescription>
 								Current Spendly balance:{" "}
 								{formatAccountMoney(account.currentBalance, currency)}
@@ -481,16 +495,29 @@ function TransferDialog({
 							<FieldLabel htmlFor="transfer-amount">
 								Amount ({currency})
 							</FieldLabel>
-							<Input
-								aria-invalid={Boolean(amountError)}
-								id="transfer-amount"
-								inputMode="decimal"
-								min="0.01"
-								onChange={changeAmount}
-								step="0.01"
-								type="number"
-								value={amount}
-							/>
+							<div className="relative">
+								<span
+									aria-hidden="true"
+									className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-foreground text-sm"
+								>
+									{getCurrencySymbol(currency)}
+								</span>
+								<Input
+									aria-invalid={Boolean(amountError)}
+									className={
+										getCurrencySymbol(currency).length > 1
+											? "pl-11 tabular-nums"
+											: "pl-7 tabular-nums"
+									}
+									id="transfer-amount"
+									inputMode="decimal"
+									min="0.01"
+									onChange={changeAmount}
+									step="0.01"
+									type="number"
+									value={amount}
+								/>
+							</div>
 							<FieldDescription>
 								Available balance:{" "}
 								{formatAccountMoney(account.currentBalance, currency)}

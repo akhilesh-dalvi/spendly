@@ -224,7 +224,7 @@ export function DashboardSummary({
 
 				<div className="mt-6 max-w-2xl">
 					<div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm">
-						<p className="text-muted-foreground">
+						<p className="text-muted-foreground tabular-nums">
 							<span className="font-medium text-foreground">
 								{formatCurrency(totalSpent)}
 							</span>{" "}

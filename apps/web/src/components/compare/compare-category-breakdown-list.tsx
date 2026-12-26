@@ -141,9 +141,11 @@ function CategoryBreakdownRow({
 									</div>
 
 									<div className="mt-3 space-y-1">
-										<div className="flex items-center justify-between text-[10px] text-muted-foreground uppercase tracking-widest">
+										<div className="flex items-center justify-between text-[11px] text-muted-foreground">
 											<span>Budget utilization</span>
-											<span>{Math.round(progress)}%</span>
+											<span className="tabular-nums">
+												{Math.round(progress)}%
+											</span>
 										</div>
 										<Progress className="h-1" value={progress} />
 									</div>

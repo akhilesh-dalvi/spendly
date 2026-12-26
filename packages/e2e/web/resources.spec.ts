@@ -22,7 +22,7 @@ test("creates and edits a cycle and category with persisted planned totals throu
 		startDate: "2019-01-01",
 	});
 	await page.goto("/cycles/new");
-	await page.getByLabel("Cycle Name", { exact: true }).fill("Resource cycle");
+	await page.getByLabel("Cycle name", { exact: true }).fill("Resource cycle");
 	await page.getByRole("button", { exact: true, name: "Create Cycle" }).click();
 	await expect(page).toHaveURL(CYCLE_DETAIL_URL);
 	await expect(
@@ -43,11 +43,11 @@ test("creates and edits a cycle and category with persisted planned totals throu
 		startDate: `${month}-01`,
 	});
 	await page.goto(`/cycles/${cycle._id}/edit`);
-	await expect(page.getByLabel("Cycle Name", { exact: true })).toHaveValue(
+	await expect(page.getByLabel("Cycle name", { exact: true })).toHaveValue(
 		"Resource cycle"
 	);
 	await page
-		.getByLabel("Cycle Name", { exact: true })
+		.getByLabel("Cycle name", { exact: true })
 		.fill("Resource cycle revised");
 	await page.getByRole("button", { exact: true, name: "Save Changes" }).click();
 	await expect(page).toHaveURL(CYCLE_DETAIL_URL);
@@ -135,13 +135,13 @@ test("creates, renames and removes an unused global tag through Web", async ({
 	// the desktop management path once; preferences cover narrow keyboard use.
 	await page.setViewportSize({ height: 900, width: 1280 });
 	await page.goto("/data/tags");
-	await page.getByRole("button", { exact: true, name: "New Tag" }).click();
-	const creator = page.getByRole("dialog", { exact: true, name: "Create Tag" });
+	await page.getByRole("button", { exact: true, name: "New tag" }).click();
+	const creator = page.getByRole("dialog", { exact: true, name: "Create tag" });
 	await creator
-		.getByLabel("Tag Name", { exact: true })
+		.getByLabel("Tag name", { exact: true })
 		.fill("Resource errands");
 	await creator
-		.getByRole("button", { exact: true, name: "Create Tag" })
+		.getByRole("button", { exact: true, name: "Create tag" })
 		.click();
 	await expect(creator).toBeHidden();
 	const row = page
@@ -150,9 +150,9 @@ test("creates, renames and removes an unused global tag through Web", async ({
 	await expect(row.getByText("0 expenses", { exact: true })).toBeVisible();
 	await row.getByRole("button").click();
 	await page.getByRole("menuitem", { exact: true, name: "Edit" }).click();
-	const editor = page.getByRole("dialog", { exact: true, name: "Edit Tag" });
+	const editor = page.getByRole("dialog", { exact: true, name: "Edit tag" });
 	await editor
-		.getByLabel("Tag Name", { exact: true })
+		.getByLabel("Tag name", { exact: true })
 		.fill("Resource errands revised");
 	await editor
 		.getByRole("button", { exact: true, name: "Save Changes" })
