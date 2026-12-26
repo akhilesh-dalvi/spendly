@@ -47,31 +47,31 @@ not in the release notes.
 ```markdown
 # Spendly CLI v<VERSION>
 
-## New
+### New
 
 - New user-facing capability.
 
-## Improved
+### Improved
 
 - User-facing improvement or refinement.
 
-## Fixed
+### Fixed
 
 - User-visible bug fix.
 
-## Security
+### Security
 
 - Security change or dependency remediation.
 
-## Breaking changes
+### Breaking changes
 
 - Explain the old behavior, the new behavior and every required action.
 
-## Migration
+### Migration
 
 - Provide copyable commands or configuration changes.
 
-## Install
+### Install
 
 ```bash
 npm install --global spendly
