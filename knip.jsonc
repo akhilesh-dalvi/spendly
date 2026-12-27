@@ -2,10 +2,16 @@
   "$schema": "https://unpkg.com/knip@6.39.0/schema-jsonc.json",
   "workspaces": {
     ".": {
-      // Standalone evaluation scripts are also invoked directly by contributors.
-      "entry": ["skills/spendly/evals/*.mjs"],
-      // CI resolves workspace-qualified commands here; their dependencies belong
-      // to apps/web (Next.js) and packages/e2e (Playwright).
+      // Standalone MCP checks are executed by the release runner, not imports.
+      "entry": [
+        "skills/spendly/evals/*.mjs",
+        "scripts/check-mcp-coverage.mjs",
+        "scripts/check-mcp-directory.mjs",
+        "scripts/check-mcp-runtime-bundle.mjs"
+      ],
+      // Runtime bundle checks resolve these from the backend workspace.
+      "ignoreDependencies": ["convex", "esbuild"],
+      // CI resolves workspace-qualified Next.js and Playwright commands here.
       "ignoreBinaries": ["next", "playwright"]
     },
     "apps/cli": {

@@ -46,6 +46,13 @@ OIDC-injected secrets instead. Lint and unit tests need no Infisical login.
 
 Keep workspace `.env.example` files synchronized with configuration changes.
 
+The local MCP integration additionally uses `SPENDLY_MCP_RESOURCE_URL` and
+`SPENDLY_WEB_URL`; missing configuration leaves it disabled. Its opaque OAuth
+credentials are separate from Clerk Web/CLI sessions. Read the
+[MCP connection guide](docs/mcp/connecting.md) and
+[operator safeguards](docs/mcp/operations.md) before authorized rollout.
+`pnpm mcp:check` is local verification, not deployment or actual-host acceptance.
+
 ```bash
 pnpm dev          # All development tasks; web at http://localhost:3001
 pnpm dev:web      # Web only

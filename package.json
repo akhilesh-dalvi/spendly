@@ -17,6 +17,7 @@
     "dev:web": "node scripts/with-secrets.mjs dev turbo -F web dev",
     "hooks:install": "node scripts/install-hooks.mjs",
     "hooks:test": "node --test scripts/install-hooks.test.mjs",
+    "mcp:check": "node scripts/check-mcp-release.mjs",
     "knip": "knip",
     "knip:check": "knip --treat-config-hints-as-errors",
     "knip:production": "knip --production",
