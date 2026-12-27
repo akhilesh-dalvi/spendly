@@ -58,6 +58,18 @@ Deferred: 49 · —: 51.** These count affected feature rows, not unique tasks;
 summary gap/release rows are not added again. Validation is still required after
 code changes; the nine 🧪 rows are specifically validation-only work.
 
+**Original P1 sequence: 2/23 locally complete — F001 (`0aa6ec2`), F002 (`b43a3da`); 21 remaining.**
+A **✅ Local complete** marker means the agreed feature slice is implemented,
+reviewed and committed. It does not complete shared gaps such as G01 or claim
+rollout, unrestricted legacy-data compatibility, or actual-host acceptance.
+
+**P1 working convention:** all 23 items use one continuing branch/worktree,
+sequentially. Any item-specific thread must reuse that existing P1 checkout,
+not create another worktree. Explain the next user flow first, wait for approval
+before implementation, and commit only the current item's changes when asked.
+Update the local-completion markers without treating host validation as complete.
+Next in the original sequence: **P1 3/23 — F003**.
+
 Historical Web/CLI deferrals remain documented. These are proposed planning
 decisions, not permission to implement, deploy, publish or change live records.
 
@@ -218,7 +230,7 @@ G01/G06 where stored evidence or metadata is absent.
 
 | ID | Work | Feature | Web | CLI | MCP | Gap / equivalence note |
 | --- | --- | --- | --- | --- | --- | --- |
-| F001 | P1 | View current or selected cycle totals: spent, planned, remaining, days remaining | ✅ | ✅ | Code† | Existing bounded cycle report now has local, signed-in owner currency review for up to 100 unlabelled expense/plan records (also response-size bounded). Separately labelled owner evidence applies only to the exact reviewed cycle snapshot; recorded currencies stay separate. Unknown history still withholds money totals while returning dates/days and a review link. G01 remains for other reports/operations; no rollout/host acceptance claimed. Sources R. |
+| F001 | P1 · ✅ Local complete | View current or selected cycle totals: spent, planned, remaining, days remaining | ✅ | ✅ | Code† | Completed in `0aa6ec2`, Astra-reviewed; 3,360 tests passed. Existing bounded cycle report has signed-in owner currency review for up to 100 unlabelled expense/plan records (also response-size bounded). Separately labelled evidence applies only to the exact reviewed cycle snapshot; recorded currencies stay separate. Unknown money is withheld while dates/days remain available; over-limit selections receive no review link. Shared G01 and rollout/host acceptance remain open. Sources R. |
 | F002 | P1 · ✅ local scope | View category spending, plans, and remaining amounts | ✅ | ✅ | Code† | Existing cycle category breakdown covers this outcome, including F001's snapshot-bound owner review. Tests in `b43a3da` verify native Web/CLI amounts, category-level review/update behavior, currency separation and unset/zero plans; standalone category reads/reports retain their original evidence requirements. No new financial logic. G01 and actual-host rollout/acceptance remain open. Sources K/R. |
 | F003 | P1 | View spending and plans grouped by category type | ✅ | ✅ | Code† | Complete bounded reports/comparison, grouped by recorded currency; G01. Sources R. |
 | F004 | P1 | View current account balances and default account | ✅ | ✅ | Partial | Owned account/default data exists; unknown units and page-only balance totals differ; G01, G07. Sources A/P. |
