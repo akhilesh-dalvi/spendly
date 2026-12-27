@@ -5,6 +5,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { validateActiveAccountType } from "../accountTypeHelpers";
 import {
 	applyAccountBalanceChange,
+	getVerifiedCurrencySnapshot,
 	validateAccountOwnership,
 } from "../helpers";
 import type { ActionSource } from "./actionSource";
@@ -99,6 +100,9 @@ export const commitAccountCreate = async (
 	openingTransaction: Doc<"account_transactions">;
 }> => {
 	const now = options.now ?? Date.now();
+	const currencySnapshot = getVerifiedCurrencySnapshot(options.user.currency, [
+		options.prepared.startingBalance,
+	]);
 	const accountId = await ctx.db.insert("accounts", {
 		accountTypeId: options.prepared.accountType._id,
 		createdAt: now,
@@ -117,6 +121,7 @@ export const commitAccountCreate = async (
 		amount: options.prepared.startingBalance,
 		balanceAfter: options.prepared.startingBalance,
 		createdAt: now,
+		currencySnapshot,
 		date: options.prepared.date,
 		note: "Opening balance",
 		source: options.source,

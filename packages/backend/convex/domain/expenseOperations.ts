@@ -6,6 +6,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
 	applyAccountBalanceChange,
 	findCycleForDate,
+	getVerifiedCurrencySnapshot,
 	validateAccountOwnership,
 	validateCategoryOwnership,
 } from "../helpers";
@@ -36,6 +37,7 @@ export interface PreparedExpenseCreate {
 	categoryId?: Id<"categories">;
 	categorySource: CategorySource;
 	currency: string;
+	currencySnapshot?: string;
 	cycleId?: Id<"expense_cycles">;
 	date: string;
 	spentOn?: string;
@@ -289,6 +291,10 @@ export const prepareExpenseCreate = async (
 		...category,
 		...account,
 		amount: normalizeAmount(options.input.amount),
+		// Record only an explicit, supported unit; never the display USD fallback.
+		currencySnapshot: getVerifiedCurrencySnapshot(options.user.currency, [
+			options.input.amount,
+		]),
 		date,
 		spentOn,
 		tagIds,
@@ -311,6 +317,7 @@ export const commitExpenseCreate = async (
 		categoryId: options.prepared.categoryId,
 		createdAt: now,
 		createdSource: options.source,
+		currencySnapshot: options.prepared.currencySnapshot,
 		cycleId: options.prepared.cycleId,
 		date: options.prepared.date,
 		lastModifiedSource: options.source,
@@ -392,15 +399,25 @@ export const prepareExpenseUpdate = async (
 			? Promise.resolve(expense.tagIds ?? [])
 			: validateTagOwnership(ctx, options.user._id, options.input.tagIds),
 	]);
+	const amount =
+		options.input.amount === undefined
+			? expense.amount
+			: normalizeAmount(options.input.amount);
+	// Resending an unchanged amount never backfills legacy units. A correction
+	// under different preferences cannot relabel the original recorded amount.
+	const currencySnapshot =
+		amount === expense.amount ||
+		expense.currencySnapshot ===
+			getVerifiedCurrencySnapshot(options.user.currency, [amount])
+			? expense.currencySnapshot
+			: undefined;
 	return {
 		after: {
 			...expense,
 			accountId: account.accountId,
-			amount:
-				options.input.amount === undefined
-					? expense.amount
-					: normalizeAmount(options.input.amount),
+			amount,
 			categoryId: category.categoryId,
+			currencySnapshot,
 			cycleId: category.cycleId,
 			date,
 			normalizedSpentOn: normalizeSpentOnForSearch(spentOn),

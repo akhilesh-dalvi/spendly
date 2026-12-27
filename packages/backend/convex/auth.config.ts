@@ -26,9 +26,14 @@ if (!clerkDomain) {
 const cliOAuthClientId = readCliOAuthClientId();
 
 const webProvider = {
+	algorithm: "RS256" as const,
 	applicationID: "convex",
-	// See https://docs.convex.dev/auth/clerk#configuring-dev-and-prod-instances
-	domain: clerkDomain,
+	issuer: clerkDomain,
+	jwks: `${clerkDomain}/.well-known/jwks.json`,
+	// OIDC consumes azp without exposing it in UserIdentity. Explicit JWT
+	// verification preserves that signed claim for MCP's browser-origin check,
+	// while retaining the same Clerk issuer, signing keys and web audience.
+	type: "customJwt" as const,
 };
 
 export default {

@@ -2,13 +2,37 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { accountTypeBalanceNatureValidator } from "./accountTypeValidators";
 import { actionSourceValidator } from "./domain/actionSource";
+import { accountWriteTables } from "./mcp/accountWriteSchema";
+import { categoryWriteTables } from "./mcp/categoryWriteSchema";
+import { cycleCopyTables } from "./mcp/cycleCopySchema";
+import { cycleWriteTables } from "./mcp/cycleWriteSchema";
+import { expenseEditTables } from "./mcp/expenseEditSchema";
+import { expenseWriteTables } from "./mcp/expenseWriteSchema";
+import { foundationTables } from "./mcp/foundationSchema";
+import { highImpactTables } from "./mcp/highImpactSchema";
+import { oauthTables } from "./mcp/oauthSchema";
+import { preferenceTables } from "./mcp/preferenceSchema";
+import { tagWriteTables } from "./mcp/tagWriteSchema";
 
 export default defineSchema({
+	...accountWriteTables,
+	...categoryWriteTables,
+	...cycleCopyTables,
+	...cycleWriteTables,
+	...expenseEditTables,
+	...expenseWriteTables,
+	...foundationTables,
+	...highImpactTables,
+	...oauthTables,
+	...preferenceTables,
+	...tagWriteTables,
 	account_transactions: defineTable({
 		accountId: v.id("accounts"),
 		amount: v.number(),
 		balanceAfter: v.number(),
 		createdAt: v.number(),
+		// Missing legacy ledger units remain unknown to MCP.
+		currencySnapshot: v.optional(v.string()),
 		date: v.string(),
 		expenseId: v.optional(v.id("expenses")),
 		note: v.optional(v.string()),
@@ -47,11 +71,14 @@ export default defineSchema({
 		balanceNature: accountTypeBalanceNatureValidator,
 		color: v.optional(v.string()),
 		createdAt: v.number(),
+		createdSource: v.optional(actionSourceValidator),
 		icon: v.optional(v.string()),
 		isArchived: v.optional(v.boolean()),
+		lastModifiedSource: v.optional(actionSourceValidator),
 		name: v.string(),
 		normalizedName: v.string(),
 		order: v.number(),
+		revision: v.optional(v.number()),
 		updatedAt: v.optional(v.number()),
 		userId: v.id("users"),
 	})
@@ -63,6 +90,8 @@ export default defineSchema({
 		accountTypeId: v.id("account_types"),
 		createdAt: v.number(),
 		createdSource: v.optional(actionSourceValidator),
+		// MCP records an explicit unit; Web/CLI display still uses user preferences.
+		currency: v.optional(v.string()),
 		currentBalance: v.number(),
 		isArchived: v.optional(v.boolean()),
 		lastModifiedSource: v.optional(actionSourceValidator),
@@ -74,28 +103,39 @@ export default defineSchema({
 	})
 		.index("by_userId", ["userId"])
 		.index("by_userId_archived", ["userId", "isArchived"])
+		.index("by_userId_createdAt", ["userId", "createdAt"])
 		.index("by_accountTypeId", ["accountTypeId"]),
 
 	categories: defineTable({
 		categoryTypeId: v.optional(v.id("category_types")),
 		createdAt: v.number(),
+		createdSource: v.optional(actionSourceValidator),
 		cycleId: v.id("expense_cycles"),
 		icon: v.optional(v.string()),
 		isHidden: v.optional(v.boolean()),
+		lastModifiedSource: v.optional(actionSourceValidator),
 		name: v.string(),
 		order: v.number(),
+		planCurrencySnapshot: v.optional(v.string()),
 		plannedAmount: v.optional(v.number()),
+		revision: v.optional(v.number()),
+		updatedAt: v.optional(v.number()),
 		userId: v.id("users"), // Denormalized for querying.
 	})
 		.index("by_categoryTypeId", ["categoryTypeId"])
 		.index("by_cycleId", ["cycleId"])
+		.index("by_cycleId_order", ["cycleId", "order"])
 		.index("by_userId", ["userId"]),
 
 	category_types: defineTable({
 		color: v.optional(v.string()),
 		createdAt: v.number(),
+		createdSource: v.optional(actionSourceValidator),
+		lastModifiedSource: v.optional(actionSourceValidator),
 		name: v.string(),
 		order: v.optional(v.number()),
+		revision: v.optional(v.number()),
+		updatedAt: v.optional(v.number()),
 		userId: v.id("users"),
 	})
 		.index("by_userId", ["userId"])
@@ -195,6 +235,7 @@ export default defineSchema({
 		categoryId: v.optional(v.id("categories")),
 		createdAt: v.number(),
 		createdSource: v.optional(actionSourceValidator),
+		currencySnapshot: v.optional(v.string()),
 		cycleId: v.optional(v.id("expense_cycles")),
 		date: v.string(), // YYYY-MM-DD
 		lastModifiedSource: v.optional(actionSourceValidator),
@@ -213,13 +254,26 @@ export default defineSchema({
 			"normalizedSpentOn",
 			"date",
 		])
-		.index("by_userId_date_createdAt", ["userId", "date", "createdAt"]),
+		.index("by_userId_date_createdAt", ["userId", "date", "createdAt"])
+		.index("by_userId_currencySnapshot_amount", [
+			"userId",
+			"currencySnapshot",
+			"amount",
+			"date",
+		]),
 
 	tags: defineTable({
 		createdAt: v.number(),
+		createdSource: v.optional(actionSourceValidator),
+		lastModifiedSource: v.optional(actionSourceValidator),
 		name: v.string(),
+		revision: v.optional(v.number()),
+		updatedAt: v.optional(v.number()),
 		userId: v.id("users"),
-	}).index("by_userId", ["userId"]),
+	})
+		.index("by_userId", ["userId"])
+		.index("by_userId_name", ["userId", "name"])
+		.index("by_userId_createdAt", ["userId", "createdAt"]),
 	users: defineTable({
 		accountsOnboardingStatus: v.optional(
 			v.union(
@@ -234,6 +288,7 @@ export default defineSchema({
 		dashboardViewMode: v.optional(v.string()),
 		defaultAccountId: v.optional(v.id("accounts")),
 		email: v.string(),
+		mcpPreferencesRevision: v.optional(v.number()),
 		name: v.optional(v.string()),
 		onboardingCompletedAt: v.optional(v.number()),
 		onboardingCycleId: v.optional(v.id("expense_cycles")),
@@ -247,5 +302,6 @@ export default defineSchema({
 				v.literal("complete")
 			)
 		),
+		timezone: v.optional(v.string()),
 	}).index("by_clerkId", ["clerkId"]),
 });

@@ -27,6 +27,7 @@ const expenseDocumentFields = {
 	categoryId: v.optional(v.id("categories")),
 	createdAt: v.number(),
 	createdSource: v.optional(actionSourceValidator),
+	currencySnapshot: v.optional(v.string()),
 	cycleId: v.optional(v.id("expense_cycles")),
 	date: v.string(),
 	lastModifiedSource: v.optional(actionSourceValidator),

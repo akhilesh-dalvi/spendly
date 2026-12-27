@@ -24,6 +24,7 @@ export const cycleDetailValidator = v.object({
 
 export const copiedCategoryProposalValidator = v.object({
 	name: v.string(),
+	planCurrencySnapshot: v.optional(v.string()),
 	plannedAmount: v.union(v.number(), v.null()),
 	sourceCategoryId: v.string(),
 });
@@ -52,6 +53,7 @@ export const categorySummaryValidator = v.object({
 	isHidden: v.boolean(),
 	name: v.string(),
 	order: v.number(),
+	planCurrencySnapshot: v.optional(v.string()),
 	plannedAmount: v.union(v.number(), v.null()),
 });
 
@@ -171,6 +173,7 @@ export const expenseSummaryValidator = v.object({
 	),
 	createdAt: v.string(),
 	currency: v.string(),
+	currencySnapshot: v.optional(v.string()),
 	cycle: v.union(
 		v.null(),
 		v.object({
@@ -227,6 +230,7 @@ export const expenseProposalValidator = v.object({
 	categoryId: v.union(v.id("categories"), v.null()),
 	categorySource: categorySourceValidator,
 	currency: v.string(),
+	currencySnapshot: v.optional(v.string()),
 	cycleId: v.union(v.id("expense_cycles"), v.null()),
 	date: v.string(),
 	newTagNames: v.optional(v.array(v.string())),

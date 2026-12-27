@@ -444,7 +444,7 @@ describe("authenticated CLI cycle CRUD", () => {
 				expectedCopySnapshot: preview.copySnapshot,
 				idempotencyKey: `copy-${mode}-cycle`,
 			});
-			expect(result.copiedCategories).toEqual(expected);
+			expect(result.copiedCategories).toMatchObject(expected);
 			const categories = await client.query(
 				api.cli.v1.resources.listCategories,
 				{

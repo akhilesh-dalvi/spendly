@@ -1,0 +1,247 @@
+// biome-ignore-all lint/style/useFilenamingConvention: Convex module filenames use camelCase.
+
+import { convexTest } from "convex-test";
+import { describe, expect, it } from "vitest";
+import { api } from "./_generated/api";
+import schema from "./schema";
+import { modules } from "./test.setup";
+
+const setup = async (recordedIdentity = true) => {
+	const test = convexTest(schema, modules);
+	const owner = test.withIdentity({ subject: "account-currency-owner" });
+	const userId = await owner.mutation(api.users.create, {
+		email: "account-currency@example.com",
+	});
+	const [type] = await owner.query(api.accountTypes.list, {});
+	if (!type) {
+		throw new Error("Expected account type");
+	}
+	const account = await owner.mutation(api.accounts.create, {
+		accountTypeId: type._id,
+		date: "2026-09-01",
+		name: "Recorded USD account",
+		startingBalance: 100,
+	});
+	if (recordedIdentity) {
+		// Represent the explicit identity owned by an MCP-created account, not a
+		// per-account currency setting on the preference-based Web/CLI surface.
+		await test.run(
+			async (ctx) => await ctx.db.patch(account._id, { currency: "USD" })
+		);
+	}
+	return { account, owner, test, type, userId };
+};
+
+describe("legacy writers and MCP recorded account currency", () => {
+	it("keeps Web-created accounts preference-based without inventing MCP account identity", async () => {
+		const { account, test } = await setup(false);
+		expect(
+			(await test.run(async (ctx) => await ctx.db.get(account._id)))?.currency
+		).toBeUndefined();
+	});
+
+	it("preserves explicit MCP account identity without changing Web account projection", async () => {
+		const { account, owner, test } = await setup();
+		expect(account).not.toHaveProperty("currency");
+		expect(
+			await test.run(async (ctx) => await ctx.db.get(account._id))
+		).toMatchObject({
+			currency: "USD",
+			currentBalance: 100,
+		});
+		expect(
+			await owner.query(api.accounts.listTransactions, {
+				accountId: account._id,
+			})
+		).toEqual([
+			expect.objectContaining({ balanceAfter: 100, currencySnapshot: "USD" }),
+		]);
+		await owner.mutation(api.accounts.updateBalance, {
+			accountId: account._id,
+			date: "2026-09-02",
+			newBalance: 90,
+		});
+		expect(
+			await test.run(async (ctx) => await ctx.db.get(account._id))
+		).toMatchObject({ currency: "USD" });
+		expect(
+			await owner.query(api.accounts.listTransactions, {
+				accountId: account._id,
+			})
+		).toContainEqual(
+			expect.objectContaining({
+				amount: -10,
+				currencySnapshot: "USD",
+				type: "manual_adjustment",
+			})
+		);
+	});
+
+	it.each(["web", "cli"] as const)(
+		"%s balance correction invalidates mismatched identity without changing arithmetic",
+		async (source) => {
+			const { account, owner, test } = await setup();
+			await owner.mutation(api.users.updateCurrency, { currency: "EUR" });
+			if (source === "web") {
+				await owner.mutation(api.accounts.updateBalance, {
+					accountId: account._id,
+					date: "2026-09-02",
+					newBalance: 75,
+				});
+			} else {
+				const result = await owner.mutation(api.cli.v1.accounts.adjustBalance, {
+					accountId: account._id,
+					date: "2026-09-02",
+					expectedRevision: 1,
+					idempotencyKey: "currency-adjustment",
+					newBalance: 75,
+				});
+				expect(result.account).toMatchObject({
+					currency: "EUR",
+					currentBalance: 75,
+				});
+			}
+			const stored = await test.run(
+				async (ctx) => await ctx.db.get(account._id)
+			);
+			expect(stored).toMatchObject({
+				currentBalance: 75,
+				lastModifiedSource: source,
+				revision: 2,
+			});
+			expect(stored?.currency).toBeUndefined();
+			const ledger = await owner.query(api.accounts.listTransactions, {
+				accountId: account._id,
+			});
+			expect(
+				ledger.find((row) => row.type === "opening_balance")?.currencySnapshot
+			).toBe("USD");
+			const adjustment = ledger.find((row) => row.type === "manual_adjustment");
+			expect(adjustment).toMatchObject({ amount: -25, balanceAfter: 75 });
+			expect(adjustment?.currencySnapshot).toBeUndefined();
+		}
+	);
+
+	it("invalidates only the mismatched transfer side and preserves old ledger snapshots", async () => {
+		const { account, owner, test, type } = await setup();
+		await owner.mutation(api.users.updateCurrency, { currency: "EUR" });
+		const destination = await owner.mutation(api.accounts.create, {
+			accountTypeId: type._id,
+			date: "2026-09-01",
+			name: "Recorded EUR account",
+			startingBalance: 20,
+		});
+		await test.run(
+			async (ctx) => await ctx.db.patch(destination._id, { currency: "EUR" })
+		);
+		await owner.mutation(api.accounts.transfer, {
+			amount: 10,
+			date: "2026-09-02",
+			fromAccountId: account._id,
+			toAccountId: destination._id,
+		});
+		const [from, to] = await test.run(
+			async (ctx) =>
+				await Promise.all([
+					ctx.db.get(account._id),
+					ctx.db.get(destination._id),
+				])
+		);
+		expect(from?.currency).toBeUndefined();
+		expect(from?.currentBalance).toBe(90);
+		expect(to).toMatchObject({ currency: "EUR", currentBalance: 30 });
+		const ledger = await owner.query(api.accounts.listTransactions, {});
+		expect(
+			ledger.find((row) => row.type === "transfer_out")?.currencySnapshot
+		).toBeUndefined();
+		expect(
+			ledger.find((row) => row.type === "transfer_in")?.currencySnapshot
+		).toBe("EUR");
+		expect(
+			ledger.find(
+				(row) => row.type === "opening_balance" && row.accountId === account._id
+			)?.currencySnapshot
+		).toBe("USD");
+	});
+
+	it("retains legacy expense refund behavior but does not infer its currency", async () => {
+		const { account, owner, test, userId } = await setup();
+		const expenseId = await test.run(
+			async (ctx) =>
+				await ctx.db.insert("expenses", {
+					accountId: account._id,
+					amount: 10,
+					createdAt: 1,
+					date: "2026-09-01",
+					userId,
+				})
+		);
+		await owner.mutation(api.expenses.remove, { id: expenseId });
+		const stored = await test.run(async (ctx) => await ctx.db.get(account._id));
+		expect(stored?.currentBalance).toBe(110);
+		expect(stored?.currency).toBeUndefined();
+		const ledger = await owner.query(api.accounts.listTransactions, {
+			accountId: account._id,
+		});
+		expect(
+			ledger.find((row) => row.expenseId === expenseId)?.currencySnapshot
+		).toBeUndefined();
+		expect(
+			ledger.find((row) => row.type === "opening_balance")?.currencySnapshot
+		).toBe("USD");
+	});
+
+	it("does not relabel an expense correction after preferences change", async () => {
+		const { account, owner, test } = await setup();
+		const expense = await owner.mutation(api.expenses.create, {
+			accountId: account._id,
+			amount: 10,
+			date: "2026-09-01",
+		});
+		expect(expense.currencySnapshot).toBe("USD");
+		await owner.mutation(api.users.updateCurrency, { currency: "EUR" });
+		const metadata = await owner.mutation(api.expenses.update, {
+			id: expense._id,
+			spentOn: "New note",
+		});
+		expect(metadata.currencySnapshot).toBe("USD");
+		const correction = await owner.mutation(api.expenses.update, {
+			amount: 12,
+			id: expense._id,
+		});
+		expect(correction.amount).toBe(12);
+		expect(correction.currencySnapshot).toBeUndefined();
+		const stored = await test.run(async (ctx) => await ctx.db.get(account._id));
+		expect(stored?.currentBalance).toBe(88);
+		expect(stored?.currency).toBeUndefined();
+	});
+
+	it.each([undefined, "ZZZ", "USD"])(
+		"does not invent units or reject legacy precision for preference %s",
+		async (currency) => {
+			const { owner, test, type, userId } = await setup();
+			await test.run(async (ctx) => await ctx.db.patch(userId, { currency }));
+			const account = await owner.mutation(api.accounts.create, {
+				accountTypeId: type._id,
+				date: "2026-09-01",
+				name: "Legacy precision",
+				startingBalance: 1.234,
+			});
+			const stored = await test.run(
+				async (ctx) => await ctx.db.get(account._id)
+			);
+			expect(stored?.currentBalance).toBe(1.234);
+			expect(stored?.currency).toBeUndefined();
+			const ledger = await owner.query(api.accounts.listTransactions, {
+				accountId: account._id,
+			});
+			expect(ledger[0]?.currencySnapshot).toBeUndefined();
+			const expense = await owner.mutation(api.expenses.create, {
+				accountId: null,
+				amount: 0.123,
+				date: "2026-09-01",
+			});
+			expect(expense.currencySnapshot).toBeUndefined();
+		}
+	);
+});

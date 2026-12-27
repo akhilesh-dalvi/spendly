@@ -34,6 +34,7 @@ const accountTransactionValidator = v.object({
 	amount: v.number(),
 	balanceAfter: v.number(),
 	createdAt: v.number(),
+	currencySnapshot: v.optional(v.string()),
 	date: v.string(),
 	expenseId: v.optional(v.id("expenses")),
 	note: v.optional(v.string()),

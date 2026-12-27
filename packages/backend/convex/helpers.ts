@@ -2,6 +2,11 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { ActionSource } from "./domain/actionSource";
+import {
+	type SupportedCurrency,
+	verifyCurrency,
+	verifyMoney,
+} from "./domain/money";
 import { nextRevision } from "./domain/revisions";
 
 export async function getCurrentUser(ctx: QueryCtx | MutationCtx) {
@@ -87,6 +92,27 @@ export async function validateAccountOwnership(
 	return account;
 }
 
+/** Optional evidence for legacy writers: unsupported/unknown money stays unknown. */
+export function getVerifiedCurrencySnapshot(
+	currency: string | undefined,
+	amounts: readonly number[]
+): SupportedCurrency | undefined {
+	try {
+		const verified = verifyCurrency(
+			currency?.trim().toUpperCase() || undefined
+		);
+		for (const amount of amounts) {
+			verifyMoney({ amount, currency: verified });
+		}
+		return verified;
+	} catch (error) {
+		if (error instanceof ConvexError) {
+			return undefined;
+		}
+		throw error;
+	}
+}
+
 export async function applyAccountBalanceChange(
 	ctx: MutationCtx,
 	args: {
@@ -113,7 +139,29 @@ export async function applyAccountBalanceChange(
 	}
 
 	const balanceAfter = account.currentBalance + args.amount;
+	const user = await ctx.db.get(args.userId);
+	const expense = args.expenseId ? await ctx.db.get(args.expenseId) : null;
+	const recordedCurrency = getVerifiedCurrencySnapshot(account.currency, [
+		account.currentBalance,
+		args.amount,
+		balanceAfter,
+	]);
+	const preferredCurrency = getVerifiedCurrencySnapshot(user?.currency, [
+		args.amount,
+	]);
+	// Web/CLI keep their current preference-based arithmetic. If its units no
+	// longer match recorded evidence, invalidate the MCP identity, never relabel
+	// the balance or infer an unknown legacy expense's original debit currency.
+	const currencySnapshot =
+		account.currency === recordedCurrency &&
+		recordedCurrency === preferredCurrency &&
+		(!args.expenseId ||
+			(expense?.userId === args.userId &&
+				expense.currencySnapshot === recordedCurrency))
+			? recordedCurrency
+			: undefined;
 	await ctx.db.patch(args.accountId, {
+		currency: currencySnapshot,
 		currentBalance: balanceAfter,
 		lastModifiedSource: args.source,
 		revision: nextRevision(account.revision),
@@ -125,6 +173,7 @@ export async function applyAccountBalanceChange(
 		amount: args.amount,
 		balanceAfter,
 		createdAt: Date.now(),
+		currencySnapshot,
 		date: args.date,
 		expenseId: args.expenseId,
 		note: args.note,

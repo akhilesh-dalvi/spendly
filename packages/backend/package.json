@@ -13,10 +13,13 @@
     "test:once": "vitest run"
   },
   "dependencies": {
-    "convex": "catalog:"
+    "@modelcontextprotocol/server": "2.4.0",
+    "convex": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@edge-runtime/vm": "^5.0.0",
+    "@modelcontextprotocol/client": "2.4.0",
     "@types/node": "^24.3.0",
     "@vitest/coverage-v8": "4.1.12",
     "convex-test": "^0.0.76",

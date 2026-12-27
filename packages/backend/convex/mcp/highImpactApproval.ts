@@ -1,0 +1,86 @@
+import { v } from "convex/values";
+import { mutation, query } from "../_generated/server";
+import { fail } from "./errors";
+import {
+	highImpactApprovalDecision,
+	highImpactApprovalView,
+} from "./highImpact";
+import {
+	highImpactApprovalViewSchema,
+	highImpactOperationIdSchema,
+	highImpactSnapshotHashSchema,
+} from "./highImpactContracts";
+import { requireExistingWebUser } from "./oauth";
+
+const decisionArgs = { operationId: v.string(), snapshotHash: v.string() };
+
+/** Only a verified, existing Clerk web user may cross this browser boundary. */
+export const get = query({
+	args: { operationId: v.string() },
+	handler: async (ctx, args) => {
+		const user = await requireExistingWebUser(ctx);
+		if (!highImpactOperationIdSchema.safeParse(args.operationId).success) {
+			return fail("INVALID_INPUT");
+		}
+		return highImpactApprovalViewSchema.parse(
+			await highImpactApprovalView(ctx, user._id, args.operationId)
+		);
+	},
+});
+
+export const approve = mutation({
+	args: decisionArgs,
+	handler: async (ctx, args) => {
+		const user = await requireExistingWebUser(ctx);
+		if (
+			!(
+				highImpactOperationIdSchema.safeParse(args.operationId).success &&
+				highImpactSnapshotHashSchema.safeParse(args.snapshotHash).success
+			)
+		) {
+			return fail("INVALID_INPUT");
+		}
+		const receipt = await highImpactApprovalDecision(
+			ctx,
+			user._id,
+			args.operationId,
+			args.snapshotHash,
+			"approve"
+		);
+		// Do not throw on a terminal failure receipt: that would undo its persistence.
+		return {
+			accepted:
+				receipt.state === "prepared" &&
+				receipt.approvalExpiresAt !== null &&
+				receipt.approvalExpiresAt > Date.now(),
+		};
+	},
+	returns: v.object({ accepted: v.boolean() }),
+});
+
+export const deny = mutation({
+	args: decisionArgs,
+	handler: async (ctx, args) => {
+		const user = await requireExistingWebUser(ctx);
+		if (
+			!(
+				highImpactOperationIdSchema.safeParse(args.operationId).success &&
+				highImpactSnapshotHashSchema.safeParse(args.snapshotHash).success
+			)
+		) {
+			return fail("INVALID_INPUT");
+		}
+		const receipt = await highImpactApprovalDecision(
+			ctx,
+			user._id,
+			args.operationId,
+			args.snapshotHash,
+			"deny"
+		);
+		return {
+			accepted:
+				receipt.state === "failed" && receipt.errorCode === "APPROVAL_DENIED",
+		};
+	},
+	returns: v.object({ accepted: v.boolean() }),
+});

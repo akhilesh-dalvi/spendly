@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const clerkDomain = "https://clerk.example.com";
+const expectedWebProvider = {
+	algorithm: "RS256",
+	applicationID: "convex",
+	issuer: clerkDomain,
+	jwks: `${clerkDomain}/.well-known/jwks.json`,
+	type: "customJwt",
+};
 const originalProcess = process;
 
 const setEnvironment = (
@@ -35,9 +42,7 @@ describe("Clerk authentication configuration", () => {
 	it("keeps Web authentication when CLI OAuth is unset", async () => {
 		setEnvironment(undefined);
 		const { default: config } = await import("./auth.config");
-		expect(config.providers).toEqual([
-			{ applicationID: "convex", domain: clerkDomain },
-		]);
+		expect(config.providers).toEqual([expectedWebProvider]);
 	});
 
 	it("handles Convex's missing optional environment-variable error", async () => {
@@ -47,9 +52,7 @@ describe("Clerk authentication configuration", () => {
 			),
 		});
 		const { default: config } = await import("./auth.config");
-		expect(config.providers).toEqual([
-			{ applicationID: "convex", domain: clerkDomain },
-		]);
+		expect(config.providers).toEqual([expectedWebProvider]);
 	});
 
 	it("keeps CLI OAuth disabled for an empty client ID", async () => {
@@ -62,7 +65,7 @@ describe("Clerk authentication configuration", () => {
 		setEnvironment("approved-public-client-id");
 		const { default: config } = await import("./auth.config");
 		expect(config.providers).toEqual([
-			{ applicationID: "convex", domain: clerkDomain },
+			expectedWebProvider,
 			{
 				algorithm: "RS256",
 				applicationID: "approved-public-client-id",

@@ -15,6 +15,8 @@ const userValidator = v.object({
 	clerkId: v.string(),
 	createdAt: v.number(),
 	currency: v.optional(v.string()),
+	timezone: v.optional(v.string()),
+	mcpPreferencesRevision: v.optional(v.number()),
 	dashboardViewMode: v.optional(v.string()),
 	defaultAccountId: v.optional(v.id("accounts")),
 	email: v.string(),
