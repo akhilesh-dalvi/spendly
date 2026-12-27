@@ -446,6 +446,122 @@ it("exposes a reviewed category budget through the cycle report without upgradin
 	).rejects.toThrow("MONEY_CURRENCY_UNKNOWN");
 });
 
+it("groups owner-reviewed and recorded money by type without mixing their evidence or currencies", async () => {
+	const f = await fixture();
+	const typeId = await f.t.run(async ({ db }) => {
+		const id = await db.insert("category_types", {
+			createdAt: 1,
+			name: "Essentials",
+			userId: f.userId,
+		});
+		await db.patch(f.categoryId, { categoryTypeId: id });
+		const recorded = await db.insert("categories", {
+			categoryTypeId: id,
+			createdAt: 1,
+			cycleId: f.cycleId,
+			name: "Recorded",
+			order: 1,
+			planCurrencySnapshot: "INR",
+			plannedAmount: 5000,
+			userId: f.userId,
+		});
+		await forEachSequential(["INR", "EUR"], async (currencySnapshot) => {
+			await db.insert("expenses", {
+				amount: 100,
+				categoryId: recorded,
+				createdAt: 1,
+				currencySnapshot,
+				cycleId: f.cycleId,
+				date: "2026-04-21",
+				userId: f.userId,
+			});
+		});
+		return id;
+	});
+	const args = { ...f.args, breakdown: "type" };
+	await expect(readAvailableCycle(f, args)).rejects.toThrow(
+		"MONEY_CURRENCY_UNKNOWN"
+	);
+	await confirm(f);
+	const report = await readAvailableCycle(f, args);
+	expect(report.rows).toMatchObject([
+		{
+			key: typeId,
+			metrics: {
+				groups: [
+					{ currency: "EUR", planned: null, remaining: null, spent: 100 },
+					{
+						currency: "INR",
+						planned: 15_000,
+						remaining: 12_900,
+						spent: 2100,
+					},
+				],
+			},
+		},
+	]);
+	expect(report.moneySource).toBe("persisted_snapshots_and_owner_confirmation");
+	expect(report.ownerConfirmation).toMatchObject({
+		currency: "INR",
+		expenseCount: 1,
+		planCount: 1,
+	});
+});
+
+it.each([
+	{ change: "assign", renew: true, spent: { Essentials: 2000 } },
+	{ change: "remove", renew: true, spent: { "No type": 2000 } },
+	// A label is not money evidence: the reviewed records are byte-for-byte the same.
+	{ change: "rename", renew: false, spent: { Basics: 2000 } },
+])(
+	"keeps reviewed type totals bound to the exact records after a type $change",
+	async ({ change, renew, spent }) => {
+		const f = await fixture();
+		const type = await f.web.mutation(api.categories.createType, {
+			name: "Essentials",
+		});
+		if (!type) {
+			throw new Error("Type creation returned no type");
+		}
+		const assign = async () =>
+			await f.web.mutation(api.categories.update, {
+				categoryTypeId: type._id,
+				id: f.categoryId,
+			});
+		if (change !== "assign") {
+			await assign();
+		}
+		const { request } = await confirm(f);
+		if (change === "assign") {
+			await assign();
+		} else if (change === "remove") {
+			await f.web.mutation(api.categories.deleteType, { id: type._id });
+		} else {
+			await f.web.mutation(api.categories.updateType, {
+				id: type._id,
+				name: "Basics",
+			});
+		}
+		const args = { ...f.args, breakdown: "type" };
+		if (renew) {
+			await expect(readAvailableCycle(f, args)).rejects.toThrow(
+				"MONEY_CURRENCY_UNKNOWN"
+			);
+			await expect(f.web.mutation(confirmReview, request)).rejects.toThrow(
+				"REVISION_CONFLICT"
+			);
+			await confirm(f);
+		}
+		const report = await readAvailableCycle(f, args);
+		expect(
+			Object.fromEntries(
+				report.rows.map((row) => [row.name, row.metrics.groups[0]?.spent])
+			)
+		).toEqual(spent);
+		expect(report.ownerConfirmation?.currency).toBe("INR");
+	}
+);
+
 it("recovers a repeated confirmation and rejects stale conflicting pages, including after a correction", async () => {
 	const f = await fixture();
 	const { receipt, request } = await confirm(f);

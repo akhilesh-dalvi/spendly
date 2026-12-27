@@ -403,6 +403,136 @@ describe("Phase 9 report and preference SDK integration", () => {
 			}
 		}
 	);
+	it.each(["web", "cli"] as const)(
+		"answers INR 12000 of 15000 spent on Essentials created through %s, matching native type summaries",
+		async (surface) => {
+			const f = await fixture();
+			vi.stubEnv("CLERK_JWT_ISSUER_DOMAIN", "https://clerk.test");
+			const owner = f.t.withIdentity({
+				azp: "https://spendly.test",
+				issuer: "https://clerk.test",
+				subject: "report-sdk-owner",
+			});
+			await owner.mutation(api.users.updateCurrency, { currency: "INR" });
+			const createType = async () => {
+				if (surface === "cli") {
+					const type = await owner.mutation(
+						api.cli.v1.resources.createCategoryType,
+						{ idempotencyKey: "f003-type", name: "Essentials" }
+					);
+					return type.id;
+				}
+				const type = await owner.mutation(api.categories.createType, {
+					name: "Essentials",
+				});
+				if (!type) {
+					throw new Error("Type creation returned no type");
+				}
+				return type._id;
+			};
+			const typeId = await createType();
+			const createCategory = async (name: string, plannedAmount: number) => {
+				const input = {
+					categoryTypeId: typeId,
+					cycleId: f.cycleId,
+					name,
+					plannedAmount,
+				};
+				if (surface === "cli") {
+					const category = await owner.mutation(
+						api.cli.v1.resources.createCategory,
+						{ ...input, idempotencyKey: `f003-category-${name}` }
+					);
+					return category.id;
+				}
+				const category = await owner.mutation(api.categories.create, input);
+				if (!category) {
+					throw new Error("Category creation returned no category");
+				}
+				return category._id;
+			};
+			const categoryIds: string[] = [];
+			await forEachSequential(
+				[
+					{ name: "Groceries", planned: 5000, spent: 2000 },
+					{ name: "Rent", planned: 10_000, spent: 10_000 },
+				],
+				async ({ name, planned, spent }) => {
+					const categoryId = await createCategory(name, planned);
+					categoryIds.push(categoryId);
+					const expense = {
+						accountId: null,
+						amount: spent,
+						categoryId,
+						date: "2026-01-15",
+					};
+					if (surface === "cli") {
+						await owner.mutation(api.cli.v1.expenses.create, {
+							...expense,
+							idempotencyKey: `f003-expense-${name}`,
+						});
+					} else {
+						await owner.mutation(api.expenses.create, expense);
+					}
+				}
+			);
+			const client = await f.connect("read");
+			try {
+				const report = cycleReportSchema.parse(
+					(
+						await client.callTool({
+							arguments: {
+								breakdown: "type",
+								cycleId: f.cycleId,
+								query: "Essentials",
+								referenceDate: "2026-01-15",
+							},
+							name: "spendly_cycle_report",
+						})
+					).structuredContent
+				);
+				expect(report.rows).toEqual([
+					expect.objectContaining({
+						key: typeId,
+						kind: "type",
+						metrics: expect.objectContaining({
+							groups: [
+								expect.objectContaining({
+									currency: "INR",
+									planned: 15_000,
+									remaining: 3000,
+									spent: 12_000,
+								}),
+							],
+							planState: "complete",
+						}),
+						name: "Essentials",
+						sourceCategoryIds: categoryIds,
+					}),
+				]);
+				expect(report.coverage.full).toBe(true);
+				expect(report.moneySource).toBe(
+					"persisted_expense_and_plan_snapshots_only"
+				);
+			} finally {
+				await client.close();
+			}
+			const native = { totalPlanned: 15_000, totalSpent: 12_000 };
+			const web = await owner.query(api.aggregations.getCycleSummary, {
+				cycleId: f.cycleId,
+			});
+			expect(web.typeStats.find((row) => row.typeId === typeId)).toMatchObject(
+				native
+			);
+			const cli = await owner.query(api.cli.v1.resources.getSummary, {
+				cycleId: f.cycleId,
+				today: "2026-01-15",
+			});
+			expect(cli.types.find((row) => row.typeId === typeId)).toMatchObject(
+				native
+			);
+		}
+	);
 	it("reports exact full-source totals including hidden, uncategorized and category-only spending without clipping", async () => {
 		const f = await fixture();
 		const client = await f.connect("read");

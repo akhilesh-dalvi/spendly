@@ -684,6 +684,378 @@ describe("whole-source money and cycle metrics", () => {
 	});
 });
 
+describe("category-type spending and plans", () => {
+	const typeFixture = async () => {
+		const f = await fixture();
+		const type = async (name: string, userId = f.userId) =>
+			await f.t.run(
+				async (ctx) =>
+					await ctx.db.insert("category_types", { createdAt: 1, name, userId })
+			);
+		const essentials = await type("Essentials");
+		const groceries = await f.category({
+			categoryTypeId: essentials,
+			name: "Groceries",
+			planCurrencySnapshot: "INR",
+			plannedAmount: 5000,
+		});
+		const rent = await f.category({
+			categoryTypeId: essentials,
+			name: "Rent",
+			planCurrencySnapshot: "INR",
+			plannedAmount: 10_000,
+		});
+		await f.add({
+			amount: 2000,
+			categoryId: groceries,
+			currencySnapshot: "INR",
+		});
+		await f.add({ amount: 10_000, categoryId: rent, currencySnapshot: "INR" });
+		return {
+			...f,
+			essentials,
+			groceries,
+			rent,
+			type,
+			typeArgs: { ...f.cycleArgs, breakdown: "type" },
+		};
+	};
+	it("groups by type ID, keeping same-label types, untyped categories and uncategorized spending apart", async () => {
+		const f = await typeFixture();
+		const sameLabel = await f.type(" essentials ");
+		const namedNoType = await f.type("No type");
+		const hidden = await f.category({
+			categoryTypeId: sameLabel,
+			isHidden: true,
+			name: "Insurance",
+			planCurrencySnapshot: "INR",
+			plannedAmount: 700,
+		});
+		const labelled = await f.category({
+			categoryTypeId: namedNoType,
+			name: "Misc",
+		});
+		const untyped = await f.category({
+			name: "Gifts",
+			planCurrencySnapshot: "INR",
+			plannedAmount: 300,
+		});
+		await f.add({ amount: 900, categoryId: hidden, currencySnapshot: "INR" });
+		await f.add({ amount: 40, categoryId: labelled, currencySnapshot: "INR" });
+		await f.add({ amount: 50, categoryId: untyped, currencySnapshot: "INR" });
+		await f.add({ amount: 60, categoryId: undefined, currencySnapshot: "INR" });
+		// Same type and category labels in another cycle or account never leak in.
+		const priorGroceries = await f.category({
+			categoryTypeId: f.essentials,
+			cycleId: f.priorCycleId,
+			name: "Groceries",
+			planCurrencySnapshot: "INR",
+			plannedAmount: 8000,
+		});
+		await f.add({
+			amount: 8000,
+			categoryId: priorGroceries,
+			currencySnapshot: "INR",
+			cycleId: f.priorCycleId,
+			date: "2026-02-10",
+		});
+		const foreignCycle = await f.cycle({ userId: f.foreignUserId });
+		const foreignCategory = await f.category({
+			categoryTypeId: await f.type("Essentials", f.foreignUserId),
+			cycleId: foreignCycle,
+			name: "Groceries",
+			planCurrencySnapshot: "INR",
+			plannedAmount: 1,
+			userId: f.foreignUserId,
+		});
+		await f.add({
+			amount: 9999,
+			categoryId: foreignCategory,
+			currencySnapshot: "INR",
+			cycleId: foreignCycle,
+			userId: f.foreignUserId,
+		});
+
+		const report = await readAvailableCycle(f, f.typeArgs);
+		const inr = (key: string) => {
+			const row = report.rows.find((item) => item.key === key);
+			const money = row?.metrics.groups.find((item) => item.currency === "INR");
+			return {
+				ids: row?.sourceCategoryIds,
+				kind: row?.kind,
+				planned: money?.planned,
+				remaining: money?.remaining,
+				spent: money?.spent,
+			};
+		};
+		expect(report.rows).toHaveLength(6);
+		expect(inr(f.essentials)).toEqual({
+			ids: [f.groceries, f.rent],
+			kind: "type",
+			planned: 15_000,
+			remaining: 3000,
+			spent: 12_000,
+		});
+		expect(inr(sameLabel)).toEqual({
+			ids: [hidden],
+			kind: "type",
+			planned: 700,
+			remaining: -200,
+			spent: 900,
+		});
+		expect(inr(namedNoType)).toEqual({
+			ids: [labelled],
+			kind: "type",
+			planned: null,
+			remaining: null,
+			spent: 40,
+		});
+		expect(inr("no_type")).toEqual({
+			ids: [untyped],
+			kind: "no_type",
+			planned: 300,
+			remaining: 250,
+			spent: 50,
+		});
+		expect(inr("uncategorized")).toEqual({
+			ids: [],
+			kind: "uncategorized",
+			planned: null,
+			remaining: null,
+			spent: 60,
+		});
+		expect(report.totals.groups[0]).toMatchObject({
+			currency: "INR",
+			planned: 16_000,
+			spent: 13_050,
+		});
+		// An ambiguous label returns both types rather than one merged answer.
+		const named = await readAvailableCycle(f, {
+			...f.typeArgs,
+			query: "Essentials",
+		});
+		expect(named.rows.map((row) => row.key).sort()).toEqual(
+			[f.essentials, sameLabel].sort()
+		);
+		expect(named.totals).toEqual(report.totals);
+	});
+	it.each([
+		{ label: "unset", planned: null, plans: 0, remaining: null, state: "none" },
+		{ label: "zero", planned: 0, plans: 2, remaining: -150, state: "complete" },
+		{
+			label: "partial",
+			planned: 100,
+			plans: 1,
+			remaining: -50,
+			state: "partial",
+		},
+	])(
+		"distinguishes $label plans within one type",
+		async ({ label, planned, plans, remaining, state }) => {
+			const f = await fixture();
+			const plan = (plannedAmount: number) => ({
+				planCurrencySnapshot: "USD",
+				plannedAmount,
+			});
+			const unset = {
+				planCurrencySnapshot: undefined,
+				plannedAmount: undefined,
+			};
+			const [first, second] = {
+				partial: [plan(100), unset],
+				unset: [unset, unset],
+				zero: [plan(0), plan(0)],
+			}[label] ?? [unset, unset];
+			await f.t.run(
+				async (ctx) => await ctx.db.patch(f.categoryId, first ?? unset)
+			);
+			const other = await f.category({
+				categoryTypeId: f.categoryTypeId,
+				...second,
+			});
+			await f.add({ amount: 120 });
+			await f.add({ amount: 30, categoryId: other });
+			const report = await readAvailableCycle(f, {
+				...f.cycleArgs,
+				breakdown: "type",
+			});
+			expect(report.rows).toMatchObject([
+				{
+					key: f.categoryTypeId,
+					metrics: {
+						categoryCount: 2,
+						groups: [{ currency: "USD", planned, remaining, spent: 150 }],
+						plannedCategoryCount: plans,
+						planState: state,
+						unplannedCategoryCount: 2 - plans,
+					},
+				},
+			]);
+		}
+	);
+	it("never nets a type's plan against spending recorded in another currency", async () => {
+		const f = await typeFixture();
+		await f.add({
+			amount: 25,
+			categoryId: f.groceries,
+			currencySnapshot: "USD",
+		});
+		const report = await readAvailableCycle(f, {
+			...f.typeArgs,
+			query: "Essentials",
+		});
+		expect(report.rows).toMatchObject([
+			{
+				metrics: {
+					groups: [
+						{
+							currency: "INR",
+							planned: 15_000,
+							remaining: 3000,
+							spent: 12_000,
+						},
+						{ currency: "USD", planned: null, remaining: null, spent: 25 },
+					],
+				},
+			},
+		]);
+		await expect(
+			readAvailableCycle(f, { ...f.typeArgs, sort: "spent_desc" })
+		).rejects.toThrow("CURRENCY_REQUIRED");
+		const ranked = await readAvailableCycle(f, {
+			...f.typeArgs,
+			sort: "spent_desc",
+			sortCurrency: "INR",
+		});
+		expect(ranked.rows[0]?.key).toBe(f.essentials);
+	});
+	it("withholds a fully recorded type when unrelated money in the same cycle is unlabelled", async () => {
+		const f = await typeFixture();
+		await f.add({ currencySnapshot: undefined });
+		const result = await f.t.query(reportRefs.cycle, {
+			...f.typeArgs,
+			query: "Essentials",
+		});
+		expect(result).toMatchObject({
+			code: "MONEY_CURRENCY_UNKNOWN",
+			cycleCurrencyReview: { missingExpenseCount: 1, missingPlanCount: 0 },
+		});
+		expect(result).not.toHaveProperty("rows");
+		expect(result).not.toHaveProperty("totals");
+	});
+	it("totals every expense in a type and pages complete type rows without changing the totals", async () => {
+		const f = await typeFixture();
+		await f.t.run(async (ctx) => {
+			await forEachSequential(
+				Array.from({ length: 600 }).keys(),
+				async (index) => {
+					await ctx.db.insert("expenses", {
+						amount: 1,
+						categoryId: f.groceries,
+						createdAt: index,
+						currencySnapshot: "INR",
+						cycleId: f.cycleId,
+						date: DATE,
+						userId: f.userId,
+					});
+				}
+			);
+		});
+		await f.add({ amount: 5, categoryId: undefined });
+		const full = await readAvailableCycle(f, f.typeArgs);
+		expect(
+			full.rows.find((row) => row.key === f.essentials)?.metrics
+		).toMatchObject({
+			expenseCount: 602,
+			groups: [{ planned: 15_000, remaining: 2400, spent: 12_600 }],
+		});
+		const rows: typeof full.rows = [];
+		let cursor: string | null = null;
+		await forEachSequential(full.rows, async () => {
+			const page: typeof full = await readAvailableCycle(f, {
+				...f.typeArgs,
+				cursor,
+				limit: 1,
+			});
+			expect(page.totals).toEqual(full.totals);
+			expect(page.page.totalRows).toBe(3);
+			rows.push(...page.rows);
+			cursor = page.page.nextCursor;
+		});
+		expect(cursor).toBeNull();
+		expect(rows).toEqual(full.rows);
+	});
+	it.each(["membership", "type name", "type removal", "expense category"])(
+		"rejects a stale type page after a %s change and then reports the new grouping",
+		async (change) => {
+			const f = await typeFixture();
+			const input = { ...f.typeArgs, limit: 1 };
+			const { nextCursor } = (await readAvailableCycle(f, input)).page;
+			expect(nextCursor).not.toBeNull();
+			// A cursor for type rows is not interchangeable with category rows.
+			await expect(
+				readAvailableCycle(f, {
+					...input,
+					breakdown: "category",
+					cursor: nextCursor,
+				})
+			).rejects.toThrow("INVALID_INPUT");
+			await f.t.run(async (ctx) => {
+				if (change === "membership") {
+					await ctx.db.patch(f.rent, { categoryTypeId: f.categoryTypeId });
+				} else if (change === "type name") {
+					await ctx.db.patch(f.essentials, { name: "Basics" });
+				} else if (change === "type removal") {
+					await ctx.db.patch(f.groceries, { categoryTypeId: undefined });
+					await ctx.db.patch(f.rent, { categoryTypeId: undefined });
+					await ctx.db.delete(f.essentials);
+				} else {
+					const expense = await ctx.db
+						.query("expenses")
+						.withIndex("by_categoryId", (q) => q.eq("categoryId", f.groceries))
+						.unique();
+					if (!expense) {
+						throw new Error("Missing expense fixture");
+					}
+					await ctx.db.patch(expense._id, { categoryId: f.categoryId });
+				}
+			});
+			await expect(
+				readAvailableCycle(f, { ...input, cursor: nextCursor })
+			).rejects.toThrow("REVISION_CONFLICT");
+			const fresh = await readAvailableCycle(f, f.typeArgs);
+			const spentByName = Object.fromEntries(
+				fresh.rows.map((row) => [
+					row.name,
+					row.metrics.groups.find((group) => group.currency === "INR")?.spent,
+				])
+			);
+			expect(spentByName).toEqual(
+				{
+					"expense category": { Essentials: 10_000, Needs: 2000 },
+					membership: { Essentials: 2000, Needs: 10_000 },
+					"type name": { Basics: 12_000, Needs: undefined },
+					"type removal": { Needs: undefined, "No type": 12_000 },
+				}[change]
+			);
+		}
+	);
+	it("refuses a category that points at another owner's type or a missing type", async () => {
+		const f = await typeFixture();
+		const foreignType = await f.type("Private type", f.foreignUserId);
+		await f.t.run(
+			async (ctx) => await ctx.db.patch(f.rent, { categoryTypeId: foreignType })
+		);
+		await expect(readAvailableCycle(f, f.typeArgs)).rejects.toThrow(
+			"DATA_INTEGRITY_ERROR"
+		);
+		await f.t.run(async (ctx) => await ctx.db.delete(foreignType));
+		await expect(readAvailableCycle(f, f.typeArgs)).rejects.toThrow(
+			"DATA_INTEGRITY_ERROR"
+		);
+	});
+});
+
 describe("category prior actuals and filtered expense reports", () => {
 	it("uses nearest strictly earlier start, merges prior names with source IDs and never copies plans into actuals", async () => {
 		const f = await fixture();
