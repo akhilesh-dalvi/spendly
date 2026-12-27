@@ -6,6 +6,7 @@ import { api } from "../_generated/api";
 import { forEachSequential } from "../lib/async";
 import schema from "../schema";
 import { modules } from "../test.setup";
+import { categoryReadRefs } from "./categoryReads";
 import type { CycleMoneyReview } from "./cycleMoneyReviewContracts";
 import { highImpactRefs } from "./highImpact";
 import type { HighImpactApprovalView } from "./highImpactContracts";
@@ -357,9 +358,26 @@ it.each(["web-expense", "cli-expense", "web-plan", "cli-plan", "new-expense"])(
 			...request,
 			snapshotHash: fresh.snapshotHash,
 		});
-		expect(
-			(await readAvailableCycle(f, f.args)).ownerConfirmation?.currency
-		).toBe("INR");
+		const reviewed = await readAvailableCycle(f, f.args);
+		expect(reviewed.ownerConfirmation?.currency).toBe("INR");
+		const expenseBudget =
+			change === "new-expense"
+				? { planned: 10_000, remaining: 8000, spent: 2000 }
+				: { planned: 10_000, remaining: 7900, spent: 2100 };
+		// A replacement plan records today's USD for the NEW amount. The old
+		// expense remains owner-reviewed INR: there is no cross-currency remainder.
+		const groups = change.endsWith("-plan")
+			? [
+					{ currency: "INR", planned: null, remaining: null, spent: 2000 },
+					{ currency: "USD", planned: 11_000, remaining: 11_000, spent: 0 },
+				]
+			: [{ currency: "INR", ...expenseBudget }];
+		expect(reviewed.rows.find((row) => row.key === f.categoryId)).toMatchObject(
+			{
+				metrics: { groups },
+				sourceCategoryIds: [f.categoryId],
+			}
+		);
 	}
 );
 
@@ -376,6 +394,57 @@ const confirm = async (
 	const receipt = await f.web.mutation(confirmReview, request);
 	return { receipt, request };
 };
+
+it("exposes a reviewed category budget through the cycle report without upgrading standalone category evidence", async () => {
+	const f = await fixture();
+	const { resource, tokenHash, referenceDate } = f.args;
+	const credential = { resource, tokenHash };
+	await confirm(f);
+	const cycle = await readAvailableCycle(f, { ...f.args, query: "Plan" });
+	expect(cycle.rows).toMatchObject([
+		{
+			key: f.categoryId,
+			metrics: {
+				groups: [
+					{
+						currency: "INR",
+						planned: 10_000,
+						remaining: 8000,
+						spent: 2000,
+					},
+				],
+			},
+			sourceCategoryIds: [f.categoryId],
+		},
+	]);
+	expect(cycle.moneySource).toBe("persisted_snapshots_and_owner_confirmation");
+	expect(cycle.ownerConfirmation).toMatchObject({
+		currency: "INR",
+		expenseCount: 1,
+		planCount: 1,
+	});
+	const detail = await f.t.query(categoryReadRefs.get, {
+		...credential,
+		categoryId: f.categoryId,
+	});
+	expect(detail.category).toMatchObject({
+		plan: { available: false, currency: null, currencySource: "unknown" },
+		planCurrencySnapshot: null,
+		usage: { available: false, error: "MONEY_CURRENCY_UNKNOWN", totals: null },
+	});
+	const list = await f.t.query(categoryReadRefs.list, {
+		...credential,
+		cycleId: f.cycleId,
+	});
+	expect(list.categories).toEqual([detail.category]);
+	await expect(
+		f.t.query(reportRefs.category, {
+			...credential,
+			categoryId: f.categoryId,
+			referenceDate,
+		})
+	).rejects.toThrow("MONEY_CURRENCY_UNKNOWN");
+});
 
 it("recovers a repeated confirmation and rejects stale conflicting pages, including after a correction", async () => {
 	const f = await fixture();
@@ -484,6 +553,19 @@ it.each([undefined, 0])(
 			planned: plannedAmount ?? null,
 			remaining: plannedAmount === undefined ? null : -2000,
 			spent: 2000,
+		});
+		expect(report.rows.find((row) => row.key === f.categoryId)).toMatchObject({
+			metrics: {
+				groups: [
+					{
+						budgetStatus: plannedAmount === undefined ? "no_plan" : "overspent",
+						currency: "INR",
+						planned: plannedAmount ?? null,
+						remaining: plannedAmount === undefined ? null : -2000,
+						spent: 2000,
+					},
+				],
+			},
 		});
 	}
 );

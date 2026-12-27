@@ -6,6 +6,7 @@ import { makeFunctionReference } from "convex/server";
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { api } from "../_generated/api";
 import { forEachSequential } from "../lib/async";
 import schema from "../schema";
 import { modules } from "../test.setup";
@@ -312,6 +313,96 @@ describe("Phase 9 report and preference SDK integration", () => {
 			await all.close();
 		}
 	});
+	it.each(["web", "cli"] as const)(
+		"reads INR 1800 remaining for Groceries created through %s, not the whole-cycle remainder",
+		async (surface) => {
+			const f = await fixture();
+			vi.stubEnv("CLERK_JWT_ISSUER_DOMAIN", "https://clerk.test");
+			const owner = f.t.withIdentity({
+				azp: "https://spendly.test",
+				issuer: "https://clerk.test",
+				subject: "report-sdk-owner",
+			});
+			await owner.mutation(api.users.updateCurrency, { currency: "INR" });
+			const input = {
+				cycleId: f.cycleId,
+				name: "Groceries",
+				plannedAmount: 3000,
+			};
+			const categoryId = await (async () => {
+				if (surface === "web") {
+					const category = await owner.mutation(api.categories.create, input);
+					if (!category) {
+						throw new Error("Category creation returned no category");
+					}
+					await owner.mutation(api.expenses.create, {
+						accountId: null,
+						amount: 1200,
+						categoryId: category._id,
+						date: "2026-01-15",
+					});
+					return category._id;
+				}
+				const category = await owner.mutation(
+					api.cli.v1.resources.createCategory,
+					{ ...input, idempotencyKey: "f002-groceries-plan" }
+				);
+				await owner.mutation(api.cli.v1.expenses.create, {
+					accountId: null,
+					amount: 1200,
+					categoryId: category.id,
+					date: "2026-01-15",
+					idempotencyKey: "f002-groceries-expense",
+				});
+				return category.id;
+			})();
+			const client = await f.connect("read");
+			try {
+				const category = categoryReportSchema.parse(
+					(
+						await client.callTool({
+							arguments: { categoryId, referenceDate: "2026-01-15" },
+							name: "spendly_category_report",
+						})
+					).structuredContent
+				);
+				expect(category.actualAndPlan.groups).toEqual([
+					expect.objectContaining({
+						currency: "INR",
+						planned: 3000,
+						remaining: 1800,
+						spent: 1200,
+					}),
+				]);
+				const cycle = cycleReportSchema.parse(
+					(
+						await client.callTool({
+							arguments: {
+								cycleId: f.cycleId,
+								query: "Groceries",
+								referenceDate: "2026-01-15",
+							},
+							name: "spendly_cycle_report",
+						})
+					).structuredContent
+				);
+				expect(cycle.rows).toEqual([
+					expect.objectContaining({
+						key: categoryId,
+						metrics: category.actualAndPlan,
+						sourceCategoryIds: [categoryId],
+					}),
+				]);
+				expect(cycle.totals.groups).toHaveLength(2);
+				expect(cycle.moneySource).toBe(
+					"persisted_expense_and_plan_snapshots_only"
+				);
+				expect(cycle.ownerConfirmation).toBeUndefined();
+			} finally {
+				await client.close();
+			}
+		}
+	);
 	it("reports exact full-source totals including hidden, uncategorized and category-only spending without clipping", async () => {
 		const f = await fixture();
 		const client = await f.connect("read");
@@ -498,6 +589,60 @@ describe("Phase 9 report and preference SDK integration", () => {
 			expect(category.actualAndPlan.groups).toEqual([
 				expect.objectContaining({ planned: 0.5, spent: 0.3 }),
 			]);
+		} finally {
+			await client.close();
+		}
+	});
+	it("can read a known current category through its cycle when unknown prior actuals block the category report", async () => {
+		const f = await fixture();
+		await f.t.run(async ({ db }) => {
+			await db.insert("expenses", {
+				amount: 1,
+				categoryId: f.categoryId,
+				createdAt: 1,
+				cycleId: f.cycleId,
+				date: "2026-01-20",
+				userId: f.userId,
+			});
+		});
+		const client = await f.connect("read");
+		try {
+			const category = await client.callTool({
+				arguments: {
+					categoryId: f.nextCategoryId,
+					referenceDate: "2026-02-15",
+				},
+				name: "spendly_category_report",
+			});
+			expect(category.isError).toBe(true);
+			expect(category.structuredContent).toMatchObject({
+				code: "MONEY_CURRENCY_UNKNOWN",
+			});
+			expect(category.structuredContent).not.toHaveProperty("actualAndPlan");
+			const cycle = cycleReportSchema.parse(
+				(
+					await client.callTool({
+						arguments: {
+							cycleId: f.nextCycleId,
+							query: "Food",
+							referenceDate: "2026-02-15",
+						},
+						name: "spendly_cycle_report",
+					})
+				).structuredContent
+			);
+			expect(cycle.rows).toMatchObject([
+				{
+					key: f.nextCategoryId,
+					metrics: {
+						groups: [
+							{ currency: "USD", planned: 0.5, remaining: 0.2, spent: 0.3 },
+						],
+					},
+					sourceCategoryIds: [f.nextCategoryId],
+				},
+			]);
+			expect(cycle.ownerConfirmation).toBeUndefined();
 		} finally {
 			await client.close();
 		}
