@@ -1,6 +1,8 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 
+const LEADING_SLASHES = /^\/+/;
+
 const isPublicRoute = createRouteMatcher([
 	"/",
 	"/features(.*)",
@@ -8,6 +10,7 @@ const isPublicRoute = createRouteMatcher([
 	"/about(.*)",
 	"/faqs(.*)",
 	"/docs(.*)",
+	"/terms",
 	"/sign-in(.*)",
 	"/sign-up(.*)",
 	"/api(.*)",
@@ -22,7 +25,9 @@ export default clerkMiddleware(async (auth, request) => {
 
 	if (!userId) {
 		const signInUrl = new URL("/sign-in", request.url);
-		signInUrl.searchParams.set("redirect_url", request.url);
+		// A relative return path retains the browser origin behind HTTPS proxies.
+		const returnPath = `/${request.nextUrl.pathname.replace(LEADING_SLASHES, "")}${request.nextUrl.search}`;
+		signInUrl.searchParams.set("redirect_url", returnPath);
 		return NextResponse.redirect(signInUrl);
 	}
 

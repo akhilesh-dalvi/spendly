@@ -27,6 +27,7 @@ import {
 
 const USER_MENU = /Primary User/;
 const MORE_DESTINATION_NAMES = new Map([
+	["/mcp", "Connect AI"],
 	["/settings", "Settings"],
 	["/data/tags", "Tags"],
 ]);
@@ -127,6 +128,19 @@ describe("desktop and mobile navigation", () => {
 				"href",
 				"/docs/cli"
 			);
+			expect(screen.getByRole("link", { name: "Connect AI" })).toHaveAttribute(
+				"href",
+				"/mcp"
+			);
+			expect(
+				screen
+					.getAllByRole("link")
+					.slice(-2)
+					.map((link) => link.textContent)
+			).toEqual(["Connect AI", "CLI Docs"]);
+			expect(
+				screen.queryByRole("link", { name: "Settings" })
+			).not.toBeInTheDocument();
 			expect(screen.getByText("Manage")).toBeVisible();
 		}
 	);
@@ -174,6 +188,7 @@ describe("desktop and mobile navigation", () => {
 		"/accounts/one",
 		"/settings",
 		"/data/tags",
+		"/mcp",
 		"/docs/cli/install",
 	])(
 		"highlights the appropriate mobile destination for %s",
@@ -204,6 +219,22 @@ describe("desktop and mobile navigation", () => {
 			}
 		}
 	);
+
+	it("places Connect AI immediately above CLI Docs in mobile More without duplicate Settings", async () => {
+		const user = userEvent.setup();
+		render(<MobileNav />);
+		await user.click(screen.getByRole("button", { name: "More" }));
+		expect(
+			screen.getByRole("menuitem", { name: "Connect AI" })
+		).toHaveAttribute("href", "/mcp");
+		expect(
+			screen
+				.getAllByRole("menuitem")
+				.slice(-2)
+				.map((item) => item.textContent)
+		).toEqual(["Connect AI", "CLI Docs"]);
+		expect(screen.getAllByRole("menuitem", { name: "Settings" })).toHaveLength(1);
+	});
 
 	it.each([1024, 400])(
 		"opens account actions in a %spx viewport",

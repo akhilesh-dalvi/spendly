@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { withSentryConfig } from "@sentry/nextjs/config";
 import { createMDX } from "fumadocs-mdx/next";
 import type { NextConfig } from "next";
+import { mcpSecurityHeaders } from "./src/lib/mcp-security";
 import { getSentryEnvironment } from "./src/lib/sentry-environment";
 
 const withMDX = createMDX();
@@ -30,6 +31,9 @@ const release = getRelease();
 const environment = getSentryEnvironment();
 
 const nextConfig: NextConfig = {
+	allowedDevOrigins: process.env.SPENDLY_DEV_ORIGIN
+		? [new URL(process.env.SPENDLY_DEV_ORIGIN).hostname]
+		: undefined,
 	env: {
 		NEXT_PUBLIC_SENTRY_DSN:
 			process.env.NEXT_PUBLIC_SENTRY_DSN ||
@@ -42,6 +46,14 @@ const nextConfig: NextConfig = {
 	experimental: {
 		webpackBuildWorker: true,
 		webpackMemoryOptimizations: true,
+	},
+	headers() {
+		return [
+			{
+				source: "/mcp/:path*",
+				headers: mcpSecurityHeaders.map((header) => ({ ...header })),
+			},
+		];
 	},
 	images: {
 		remotePatterns: [

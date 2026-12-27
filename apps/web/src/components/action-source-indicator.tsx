@@ -7,7 +7,7 @@ import {
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 
-export type ActionSource = "web" | "cli" | "cli_agent";
+export type ActionSource = "web" | "cli" | "cli_agent" | "mcp";
 
 interface ActionSourceIndicatorProps {
 	action: "added" | "changed" | "recorded" | "updated";
@@ -24,6 +24,7 @@ const ACTION_LABELS = {
 const SOURCE_COLORS = {
 	cli: "var(--action-source-cli, #3b82f6)",
 	cli_agent: "var(--action-source-agent, #8b5cf6)",
+	mcp: "var(--action-source-agent, #8b5cf6)",
 } as const;
 
 function isolateClick(event: React.MouseEvent<HTMLSpanElement>) {
@@ -46,10 +47,14 @@ export function ActionSourceIndicator({
 		return null;
 	}
 
-	const isAgent = source === "cli_agent";
-	const label = isAgent
-		? `${ACTION_LABELS[action]} by an AI agent via Spendly CLI`
-		: `${ACTION_LABELS[action]} via Spendly CLI`;
+	const isAgent = source === "cli_agent" || source === "mcp";
+	let label = `${ACTION_LABELS[action]} via Spendly CLI`;
+	if (isAgent) {
+		label = `${ACTION_LABELS[action]} by an AI agent via Spendly CLI`;
+	}
+	if (source === "mcp") {
+		label = `${ACTION_LABELS[action]} via Spendly MCP`;
+	}
 	const Icon = isAgent ? Bot : SquareTerminal;
 
 	return (

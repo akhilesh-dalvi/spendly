@@ -9,13 +9,13 @@ import { useMemo } from "react";
 import { NavMain } from "@/components/nav-main";
 import { NavUser } from "@/components/nav-user";
 import {
-	CLI_DOCS_NAV_ITEM,
 	CORE_NAV_ITEMS,
 	isNavItemActive,
 	isSubNavItemActive,
 	MANAGEMENT_NAV_ITEMS,
 	type NavItem,
 	type NavSubItem,
+	SIDEBAR_FOOTER_NAV_ITEMS,
 } from "@/components/navigation-config";
 import {
 	Sidebar,
@@ -56,7 +56,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 	const navigation = useMemo(
 		() => ({
 			core: addActiveState(pathname, CORE_NAV_ITEMS),
-			docs: addActiveState(pathname, [CLI_DOCS_NAV_ITEM]),
+			footer: addActiveState(pathname, SIDEBAR_FOOTER_NAV_ITEMS),
 			management: addActiveState(pathname, MANAGEMENT_NAV_ITEMS),
 		}),
 		[pathname]
@@ -82,7 +82,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 				<NavMain items={navigation.management} label="Manage" />
 			</SidebarContent>
 			<SidebarFooter>
-				<NavMain className="p-0" items={navigation.docs} />
+				<NavMain className="p-0" items={navigation.footer} />
 				<NavUser user={user} />
 			</SidebarFooter>
 		</Sidebar>

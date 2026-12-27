@@ -154,6 +154,10 @@
 	html {
 		@apply font-sans;
 	}
+	/* Short and long pages in the app should use the same content width. */
+	html:has([data-slot="sidebar-wrapper"]) {
+		scrollbar-gutter: stable;
+	}
 }
 
 @layer base {
