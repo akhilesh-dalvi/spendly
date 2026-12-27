@@ -8,7 +8,9 @@ import { v } from "convex/values";
 import type { QueryCtx } from "../_generated/server";
 import { internalQuery } from "../_generated/server";
 import { type McpCredential, requireAccess } from "./access";
-import { READ_SCOPE, reportsEnabled } from "./config";
+import { READ_SCOPE, reportsEnabled, requireMcpConfig } from "./config";
+import { resolveCycleMoney } from "./cycleMoneyEvidence";
+import { CYCLE_MONEY_REVIEW_LIMIT } from "./cycleMoneyReviewContracts";
 import { fail } from "./errors";
 import { boundExpenseResult, parseExpenseInput } from "./expenseReadHelpers";
 import {
@@ -16,8 +18,10 @@ import {
 	categoryReportSchema,
 	compareCyclesInputSchema,
 	cycleComparisonSchema,
+	cycleCurrencyReviewSchema,
 	cycleReportInputSchema,
 	cycleReportSchema,
+	cycleReportUnavailableSchema,
 	expenseReportInputSchema,
 	expenseReportSchema,
 } from "./reportContracts";
@@ -97,16 +101,50 @@ export const cycleReport = internalQuery({
 			cycleReportInputSchema,
 			stripCredential(args)
 		);
-		const source = await loadReportSource(ctx, user._id);
-		const cycle = ownedSourceCycle(source, input.cycleId);
+		const rawSource = await loadReportSource(ctx, user._id);
+		const cycle = ownedSourceCycle(rawSource, input.cycleId);
+		const money = await resolveCycleMoney(ctx, user._id, rawSource, cycle);
+		const { source, gaps } = money;
 		const date = await reportPageContext(
 			"reports.cycle",
 			input,
 			user,
 			args,
-			source
+			source,
+			money.confirmation
 		);
 		const { categories, expenses } = cycleSources(source, cycle._id);
+		if (
+			!money.confirmation &&
+			gaps.missingExpenses.length + gaps.missingPlans.length > 0
+		) {
+			const withinRecordLimit =
+				gaps.missingExpenses.length + gaps.missingPlans.length <=
+				CYCLE_MONEY_REVIEW_LIMIT;
+			return boundExpenseResult(cycleReportUnavailableSchema, {
+				code: "MONEY_CURRENCY_UNKNOWN",
+				cycleCurrencyReview: boundExpenseResult(cycleCurrencyReviewSchema, {
+					coverage: sourceCoverage(source),
+					cycle: reportCycle(cycle, date.referenceDate),
+					dateSource: date.dateSource,
+					missingExpenseCount: gaps.missingExpenses.length,
+					missingPlanCount: gaps.missingPlans.length,
+					referenceDate: date.referenceDate,
+					reviewLimit: CYCLE_MONEY_REVIEW_LIMIT,
+					reviewState: withinRecordLimit
+						? "within_record_limit"
+						: "record_limit_exceeded",
+					reviewUrl: withinRecordLimit
+						? `${requireMcpConfig().webOrigin}/mcp/cycle-money/${encodeURIComponent(cycle._id)}`
+						: null,
+					text: withinRecordLimit
+						? "Money totals are unavailable. Review the missing currencies in signed-in Spendly only if you know their historical units. This selection meets the 100-record limit; review eligibility also requires fitting the response-size limit, including saved declaration metadata. Never use today's preference, guess currency, or sum only known records."
+						: "Money totals are unavailable. This cycle exceeds the 100-unlabelled-record review limit, so no review link is available. A broader reviewed compatibility path is not implemented. Historical units remain unresolved; never guess their currency or sum only known records.",
+					timezone: date.timezone,
+				}),
+				retryable: false,
+			});
+		}
 		// Verify the WHOLE monetary selection before breakdown filters/pagination.
 		const totals = reportMetrics(expenses, categories);
 		const rows = selectBreakdownRows(
@@ -124,17 +162,24 @@ export const cycleReport = internalQuery({
 			coverage: sourceCoverage(source),
 			cycle: reportCycle(cycle, date.referenceDate),
 			dateSource: date.dateSource,
-			moneySource,
+			moneySource: money.confirmation
+				? "persisted_snapshots_and_owner_confirmation"
+				: moneySource,
+			...(money.confirmation ? { ownerConfirmation: money.confirmation } : {}),
 			page: page.page,
 			recentActivity: reportRecent(
 				source,
 				sortedReportExpenses(expenses),
 				input.recentLimit
+			).map((row) =>
+				gaps.missingExpenses.some((expense) => expense._id === row.id)
+					? { ...row, currencySource: "cycle_owner_confirmation" }
+					: row
 			),
 			recentScope: "whole_cycle_latest_by_date",
 			referenceDate: date.referenceDate,
 			rows: page.selected,
-			text: `Whole-cycle metrics: ${reportMoneyText(totals)}${scopeText}`,
+			text: `Whole-cycle metrics: ${reportMoneyText(totals)}${money.confirmation ? " Owner-confirmed currency for this cycle's unlabelled records; not original recorded evidence. Original snapshots are unchanged. This confirmation never authorizes financial writes or other reports." : ""}${scopeText}`,
 			timezone: date.timezone,
 			totals,
 			totalsScope: "whole_cycle_including_hidden_and_uncategorized",

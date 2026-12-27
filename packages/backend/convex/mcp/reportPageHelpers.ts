@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Doc } from "../_generated/dataModel";
 import type { McpCredential } from "./access";
 import { cycleDateSchema } from "./cycleContracts";
+import type { CycleMoneyReview } from "./cycleMoneyReviewContracts";
 import { resolveDate } from "./dates";
 import { fail } from "./errors";
 import {
@@ -59,11 +60,14 @@ export const reportPageContext = async (
 	input: PageSelector,
 	user: Doc<"users">,
 	credential: McpCredential,
-	source: ReportSource
+	source: ReportSource,
+	ownerConfirmation: CycleMoneyReview["confirmation"] = null
 ) => {
 	// Peek only to select the effective date. Nothing is trusted until MAC validation.
 	const previous =
-		input.cursor == null ? null : readUntrustedContinuation(input.cursor);
+		input.cursor === null || input.cursor === undefined
+			? null
+			: readUntrustedContinuation(input.cursor);
 	const referenceDate = resolveDate(input.referenceDate, user.timezone);
 	if (previous && referenceDate !== previous.referenceDate) {
 		return fail("INVALID_INPUT");
@@ -87,7 +91,11 @@ export const reportPageContext = async (
 	) {
 		return fail("INVALID_INPUT");
 	}
-	const snapshot = await reportSnapshotDigest(source);
+	const sourceSnapshot = await reportSnapshotDigest(source);
+	const snapshot =
+		ownerConfirmation === null
+			? sourceSnapshot
+			: await expenseCursorBinding([sourceSnapshot, ownerConfirmation]);
 	if (previous && previous.snapshot !== snapshot) {
 		return fail("REVISION_CONFLICT");
 	}

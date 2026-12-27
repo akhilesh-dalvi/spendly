@@ -2,11 +2,14 @@ import {
 	Client,
 	StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import { makeFunctionReference } from "convex/server";
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { forEachSequential } from "../lib/async";
 import schema from "../schema";
 import { modules } from "../test.setup";
+import type { CycleMoneyReview } from "./cycleMoneyReviewContracts";
 import { sha256 } from "./oauth";
 import {
 	preferenceReceiptSchema,
@@ -15,6 +18,7 @@ import {
 import {
 	categoryReportSchema,
 	cycleComparisonSchema,
+	cycleCurrencyReviewSchema,
 	cycleReportSchema,
 	expenseReportSchema,
 } from "./reportContracts";
@@ -55,7 +59,7 @@ const fixture = async (reports = true, preferences = true) => {
 			name: "Fixture",
 			redirectUris: ["https://client.test/callback"],
 		});
-		for (const role of ["read", "write"] as const) {
+		await forEachSequential(["read", "write"] as const, async (role) => {
 			const scopes =
 				role === "read"
 					? ["spendly:read" as const]
@@ -77,7 +81,7 @@ const fixture = async (reports = true, preferences = true) => {
 				scopes,
 				tokenHash: await sha256(tokens[role]),
 			});
-		}
+		});
 		const cycleId = await ctx.db.insert("expense_cycles", {
 			createdAt: Date.now(),
 			endDate: "2026-02-01",
@@ -498,7 +502,7 @@ describe("Phase 9 report and preference SDK integration", () => {
 			await client.close();
 		}
 	});
-	it("rejects unknown historical currency and never compares unlike units as one sorted amount", async () => {
+	it("offers owner review for unknown history and never compares unlike units as one sorted amount", async () => {
 		const f = await fixture();
 		const client = await f.connect("read");
 		try {
@@ -512,14 +516,57 @@ describe("Phase 9 report and preference SDK integration", () => {
 						userId: f.userId,
 					})
 			);
-			expect(
+			const unavailable = await client.callTool({
+				arguments: { cycleId: f.cycleId, referenceDate: "2026-01-15" },
+				name: "spendly_cycle_report",
+			});
+			expect(unavailable.isError).toBe(true);
+			expect(unavailable.structuredContent).not.toHaveProperty("totals");
+			const { cycleCurrencyReview: recovery } = z
+				.object({ cycleCurrencyReview: cycleCurrencyReviewSchema })
+				.parse(unavailable.structuredContent);
+			expect(recovery.cycle.daysRemaining).toBe(17);
+			expect(recovery.reviewUrl).toBe(
+				`https://spendly.test/mcp/cycle-money/${f.cycleId}`
+			);
+			vi.stubEnv("CLERK_JWT_ISSUER_DOMAIN", "https://clerk.test");
+			const web = f.t.withIdentity({
+				azp: "https://spendly.test",
+				issuer: "https://clerk.test",
+				subject: "report-sdk-owner",
+			});
+			const getReview = makeFunctionReference<
+				"query",
+				{ cycleId: string },
+				CycleMoneyReview
+			>("mcp/cycleMoneyReview:get");
+			const confirm = makeFunctionReference<
+				"mutation",
+				{ cycleId: string; currency: string; snapshotHash: string },
+				{ currency: string; confirmedAt: number }
+			>("mcp/cycleMoneyReview:confirm");
+			const view = await web.query(getReview, { cycleId: f.cycleId });
+			await web.mutation(confirm, {
+				currency: "INR",
+				cycleId: f.cycleId,
+				snapshotHash: view.snapshotHash,
+			});
+			const reviewed = cycleReportSchema.parse(
 				(
 					await client.callTool({
 						arguments: { cycleId: f.cycleId, referenceDate: "2026-01-15" },
 						name: "spendly_cycle_report",
 					})
-				).isError
-			).toBe(true);
+				).structuredContent
+			);
+			expect(reviewed.ownerConfirmation).toMatchObject({
+				currency: "INR",
+				expenseCount: 1,
+			});
+			expect(
+				reviewed.recentActivity.find((row) => row.id === unknownId)
+					?.currencySource
+			).toBe("cycle_owner_confirmation");
 			await f.t.run(async (ctx) => {
 				await ctx.db.patch(unknownId, { currencySnapshot: "EUR" });
 			});

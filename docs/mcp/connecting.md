@@ -168,6 +168,35 @@ restore permissions within that original grant without token expansion.
   notice before consent. Do not put passwords, tokens, consent/approval URLs,
   notes, financial payloads or CLI state in support requests.
 
+## Cycle totals with unlabelled history (local implementation)
+
+The existing cycle-report tool can return days remaining and a **currency review
+needed** error instead of money totals. Its review link opens signed-in Spendly;
+opening it does not confirm anything. The owner must know that every displayed
+unlabelled expense/plan uses the selected currency. No choice is prefilled from
+today's preference. If the records use different currencies or their history is
+uncertain, cancel: this slice has no per-record migration or currency inference.
+
+A review covers one exact cycle snapshot, at most **100 unlabelled records**, and
+must fit the bounded response size, including room for saved declaration metadata.
+A selection already exceeding the record limit returns `record_limit_exceeded`
+and no review link. `within_record_limit` links still require byte-size eligibility;
+neither status supplies money totals. It stores separate **owner-confirmed** report
+evidence, not original recorded currency, and changes no amounts, expense/plan
+snapshots, accounts, ledger history or native Web/CLI labels/calculations. Known
+currencies remain separate without FX. Source or declaration changes invalidate
+stale reviews/report continuations; new spending can require renewed review.
+Reopen the page to inspect a saved declaration after an uncertain response, or
+to explicitly correct it with a fresh review. Then ask the AI app to reread the
+same cycle. Missing plans remain absent, not zero. Deleting the cycle through
+Web, CLI or MCP removes its confirmation in the same transaction; confirmations
+for other cycles remain unchanged.
+
+Only the cycle report uses this evidence. Category/expense/comparison reports and
+financial writes retain their original evidence requirements; G01 is not fully
+resolved. The existing report rollout gates also guard Web review and saving.
+This is local code, not authorization to enable it or proof of host acceptance.
+
 ## Recovering writes safely
 
 1. Keep the **server-issued operation ID** from prepare and the tool's namespace.

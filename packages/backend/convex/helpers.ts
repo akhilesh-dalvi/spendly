@@ -68,6 +68,22 @@ export async function validateCycleOwnership(
 	return cycle;
 }
 
+/** Remove report-only evidence in the same transaction as an owned cycle deletion. */
+export async function deleteCycleMoneyConfirmation(
+	ctx: MutationCtx,
+	cycle: Doc<"expense_cycles">
+) {
+	const confirmation = await ctx.db
+		.query("mcp_cycle_money_confirmations")
+		.withIndex("by_userId_cycleId", (q) =>
+			q.eq("userId", cycle.userId).eq("cycleId", cycle._id)
+		)
+		.unique();
+	if (confirmation) {
+		await ctx.db.delete(confirmation._id);
+	}
+}
+
 export async function validateCategoryOwnership(
 	ctx: QueryCtx | MutationCtx,
 	categoryId: Id<"categories">,

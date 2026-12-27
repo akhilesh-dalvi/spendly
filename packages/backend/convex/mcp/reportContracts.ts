@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { trustedHttpsUrl } from "./config";
 import { cycleDateSchema } from "./cycleContracts";
+import {
+	CYCLE_MONEY_REVIEW_LIMIT,
+	cycleMoneyCurrencySchema,
+	ownerCycleConfirmationSchema,
+} from "./cycleMoneyReviewContracts";
 import { listExpensesSchema } from "./expenseReadContracts";
 
 const id = z.string().min(1).max(200);
@@ -9,16 +14,7 @@ const name = z
 	.min(1)
 	.max(200)
 	.refine((value) => value.trim().length > 0);
-const currency = z.enum([
-	"USD",
-	"EUR",
-	"GBP",
-	"INR",
-	"CAD",
-	"AUD",
-	"JPY",
-	"AED",
-]);
+const currency = cycleMoneyCurrencySchema;
 const pageInput = {
 	cursor: z.string().min(1).max(8192).nullable().optional(),
 	limit: z.number().int().min(1).max(50).default(20),
@@ -99,7 +95,10 @@ export const expenseReportInputSchema = z
 	})
 	.refine(validRange, "fromDate must precede exclusive toDate")
 	.refine(
-		(input) => input.includeRecent || input.cursor == null,
+		(input) =>
+			input.includeRecent ||
+			input.cursor === null ||
+			input.cursor === undefined,
 		"A cursor requires includeRecent"
 	)
 	.refine(
@@ -208,18 +207,80 @@ const breakdownRow = z.strictObject({
 	sourceCategoryIds: z.array(id).max(1000),
 	url: recordUrl.nullable(),
 });
-export const cycleReportSchema = z.strictObject({
-	...context,
-	breakdown: z.enum(["category", "type"]),
-	breakdownScope: z.literal("filters_affect_breakdown_only_not_global_totals"),
-	cycle,
-	page,
-	recentActivity: z.array(recent).max(10),
-	recentScope: z.literal("whole_cycle_latest_by_date"),
-	rows: z.array(breakdownRow).max(50),
-	totals: metrics,
-	totalsScope: z.literal("whole_cycle_including_hidden_and_uncategorized"),
+/** An error recovery view, not a partial financial report. No money totals. */
+export const cycleCurrencyReviewSchema = z
+	.strictObject({
+		coverage,
+		cycle,
+		dateSource: context.dateSource,
+		missingExpenseCount: count,
+		missingPlanCount: count,
+		referenceDate: cycleDateSchema,
+		reviewLimit: z.literal(CYCLE_MONEY_REVIEW_LIMIT),
+		reviewState: z.enum(["within_record_limit", "record_limit_exceeded"]),
+		reviewUrl: recordUrl.nullable(),
+		text: z.string().max(2000),
+		timezone: context.timezone,
+	})
+	.refine((review) => {
+		const withinRecordLimit =
+			review.missingExpenseCount + review.missingPlanCount <=
+			review.reviewLimit;
+		return (
+			(review.reviewState === "within_record_limit") === withinRecordLimit &&
+			(withinRecordLimit
+				? review.reviewUrl !== null
+				: review.reviewUrl === null)
+		);
+	}, "Over-limit reviews must not advertise an actionable review link");
+export const cycleReportSchema = z
+	.strictObject({
+		...context,
+		breakdown: z.enum(["category", "type"]),
+		breakdownScope: z.literal(
+			"filters_affect_breakdown_only_not_global_totals"
+		),
+		cycle,
+		moneySource: z.enum([
+			"persisted_expense_and_plan_snapshots_only",
+			"persisted_snapshots_and_owner_confirmation",
+		]),
+		ownerConfirmation: ownerCycleConfirmationSchema.optional(),
+		page,
+		recentActivity: z
+			.array(
+				recent.extend({
+					currencySource: z.enum([
+						"expense_snapshot",
+						"cycle_owner_confirmation",
+					]),
+				})
+			)
+			.max(10),
+		recentScope: z.literal("whole_cycle_latest_by_date"),
+		rows: z.array(breakdownRow).max(50),
+		totals: metrics,
+		totalsScope: z.literal("whole_cycle_including_hidden_and_uncategorized"),
+	})
+	.refine(
+		(report) =>
+			(report.moneySource === "persisted_snapshots_and_owner_confirmation") ===
+				(report.ownerConfirmation !== undefined) &&
+			(report.ownerConfirmation !== undefined ||
+				report.recentActivity.every(
+					(row) => row.currencySource === "expense_snapshot"
+				)),
+		"Owner-confirmed money must be disclosed with its confirmation"
+	);
+export const cycleReportUnavailableSchema = z.strictObject({
+	code: z.literal("MONEY_CURRENCY_UNKNOWN"),
+	cycleCurrencyReview: cycleCurrencyReviewSchema,
+	retryable: z.literal(false),
 });
+export const cycleReportResultSchema = z.union([
+	cycleReportSchema,
+	cycleReportUnavailableSchema,
+]);
 const prior = z.strictObject({
 	actual: metrics.nullable(),
 	cycle: cycle.nullable(),
@@ -291,6 +352,7 @@ export type CategoryReportInput = z.input<typeof categoryReportInputSchema>;
 export type ExpenseReportInput = z.input<typeof expenseReportInputSchema>;
 export type CompareCyclesInput = z.input<typeof compareCyclesInputSchema>;
 export type CycleReport = z.output<typeof cycleReportSchema>;
+export type CycleReportResult = z.output<typeof cycleReportResultSchema>;
 export type CategoryReport = z.output<typeof categoryReportSchema>;
 export type ExpenseReport = z.output<typeof expenseReportSchema>;
 export type CycleComparison = z.output<typeof cycleComparisonSchema>;
@@ -299,6 +361,6 @@ export type ReportRow = z.output<typeof breakdownRow>;
 export interface ReportBackend {
 	categoryReport: (input: CategoryReportInput) => Promise<CategoryReport>;
 	compareCycles: (input: CompareCyclesInput) => Promise<CycleComparison>;
-	cycleReport: (input: CycleReportInput) => Promise<CycleReport>;
+	cycleReport: (input: CycleReportInput) => Promise<CycleReportResult>;
 	expenseReport: (input: ExpenseReportInput) => Promise<ExpenseReport>;
 }

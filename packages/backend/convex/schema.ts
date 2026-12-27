@@ -5,6 +5,7 @@ import { actionSourceValidator } from "./domain/actionSource";
 import { accountWriteTables } from "./mcp/accountWriteSchema";
 import { categoryWriteTables } from "./mcp/categoryWriteSchema";
 import { cycleCopyTables } from "./mcp/cycleCopySchema";
+import { cycleMoneyReviewTables } from "./mcp/cycleMoneyReviewSchema";
 import { cycleWriteTables } from "./mcp/cycleWriteSchema";
 import { expenseEditTables } from "./mcp/expenseEditSchema";
 import { expenseWriteTables } from "./mcp/expenseWriteSchema";
@@ -18,6 +19,7 @@ export default defineSchema({
 	...accountWriteTables,
 	...categoryWriteTables,
 	...cycleCopyTables,
+	...cycleMoneyReviewTables,
 	...cycleWriteTables,
 	...expenseEditTables,
 	...expenseWriteTables,

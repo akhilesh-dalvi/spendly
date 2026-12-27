@@ -5,6 +5,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
 	checkCycleOverlap,
+	deleteCycleMoneyConfirmation,
 	getVerifiedCurrencySnapshot,
 	validateCycleOwnership,
 } from "../helpers";
@@ -327,6 +328,7 @@ export const commitCycleDelete = async (
 	user: Doc<"users">,
 	prepared: Awaited<ReturnType<typeof prepareCycleDelete>>
 ): Promise<void> => {
+	await deleteCycleMoneyConfirmation(ctx, prepared.cycle);
 	await forEachSequential(prepared.categories, async (category) => {
 		await ctx.db.delete(category._id);
 	});

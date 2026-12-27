@@ -1,5 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { deleteCycleMoneyConfirmation } from "../helpers";
+import { forEachSequential } from "../lib/async";
 import type {
 	HighImpactCommand,
 	HighImpactResult,
@@ -28,7 +30,7 @@ const ledgerEffects = (resolved: HighImpactResolution) =>
 			const account = [resolved.account, resolved.toAccount].find(
 				(candidate) => candidate?._id === balance.accountId
 			);
-			const date = resolved.proposal.date;
+			const { date } = resolved.proposal;
 			if (!account || date === null) {
 				throw new Error("High-impact effect plan is incomplete");
 			}
@@ -60,7 +62,7 @@ const applyMoney = async (
 		});
 		result.transferId = transferId;
 	}
-	for (const { balance, accountId, date } of effects) {
+	await forEachSequential(effects, async ({ balance, accountId, date }) => {
 		await ctx.db.patch(accountId, {
 			currentBalance: balance.after,
 			revision: balance.resultingRevision,
@@ -83,14 +85,14 @@ const applyMoney = async (
 				userId: user._id,
 			})
 		);
-	}
+	});
 };
 const applyExpenseAssignments = async (
 	ctx: MutationCtx,
 	input: HighImpactCommand,
 	resolved: HighImpactResolution
 ) => {
-	for (const expense of resolved.expenses) {
+	await forEachSequential(resolved.expenses, async (expense) => {
 		const revision = nextHighImpactRevision(expense.revision);
 		if (input.operation === "delete_category") {
 			await ctx.db.patch(expense._id, {
@@ -106,14 +108,14 @@ const applyExpenseAssignments = async (
 				...stamp,
 			});
 		}
-	}
+	});
 };
 const applyCategoryAssignments = async (
 	ctx: MutationCtx,
 	input: HighImpactCommand,
 	resolved: HighImpactResolution
 ) => {
-	for (const category of resolved.categories) {
+	await forEachSequential(resolved.categories, async (category) => {
 		if (input.operation === "delete_cycle") {
 			await ctx.db.delete(category._id);
 		}
@@ -124,7 +126,7 @@ const applyCategoryAssignments = async (
 				...stamp,
 			});
 		}
-	}
+	});
 };
 const deleteTarget = async (
 	ctx: MutationCtx,
@@ -212,6 +214,9 @@ export const applyHighImpact = async (
 	};
 	if (!proposal.changed) {
 		return result;
+	}
+	if (input.operation === "delete_cycle" && resolved.cycle) {
+		await deleteCycleMoneyConfirmation(ctx, resolved.cycle);
 	}
 	await applyMoney(ctx, user, input, resolved, result, now);
 	if (proposal.defaultAccount.cleared) {

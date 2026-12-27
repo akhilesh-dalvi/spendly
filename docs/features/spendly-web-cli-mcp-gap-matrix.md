@@ -218,7 +218,7 @@ G01/G06 where stored evidence or metadata is absent.
 
 | ID | Work | Feature | Web | CLI | MCP | Gap / equivalence note |
 | --- | --- | --- | --- | --- | --- | --- |
-| F001 | P1 | View current or selected cycle totals: spent, planned, remaining, days remaining | ✅ | ✅ | Code† | Complete bounded reports/comparison, grouped by recorded currency; G01. Sources R. |
+| F001 | P1 | View current or selected cycle totals: spent, planned, remaining, days remaining | ✅ | ✅ | Code† | Existing bounded cycle report now has local, signed-in owner currency review for up to 100 unlabelled expense/plan records (also response-size bounded). Separately labelled owner evidence applies only to the exact reviewed cycle snapshot; recorded currencies stay separate. Unknown history still withholds money totals while returning dates/days and a review link. G01 remains for other reports/operations; no rollout/host acceptance claimed. Sources R. |
 | F002 | P1 | View category spending, plans, and remaining amounts | ✅ | ✅ | Code† | Complete bounded reports/comparison, grouped by recorded currency; G01. Sources R. |
 | F003 | P1 | View spending and plans grouped by category type | ✅ | ✅ | Code† | Complete bounded reports/comparison, grouped by recorded currency; G01. Sources R. |
 | F004 | P1 | View current account balances and default account | ✅ | ✅ | Partial | Owned account/default data exists; unknown units and page-only balance totals differ; G01, G07. Sources A/P. |
