@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	assertCompatibleCurrency,
 	snapshotPlan,
+	sumDerivedAmounts,
 	sumMoney,
 	sumMoneyByCurrency,
 	verifyCurrency,
@@ -72,6 +73,29 @@ describe("verified money", () => {
 		).toThrow("MONEY_AMOUNT_UNSAFE");
 	});
 
+	it("permits empty or individually zero derived amounts without inventing a currency", () => {
+		expect(sumDerivedAmounts([], undefined)).toBe(0);
+		expect(sumDerivedAmounts([0, 0], undefined)).toBe(0);
+		expect(sumDerivedAmounts([], "USD")).toBe(0);
+	});
+
+	it("rejects unknown nonzero derived amounts even when they would cancel out", () => {
+		expect(() => sumDerivedAmounts([1], undefined)).toThrow(
+			"MONEY_CURRENCY_UNKNOWN"
+		);
+		expect(() => sumDerivedAmounts([1, -1], undefined)).toThrow(
+			"MONEY_CURRENCY_UNKNOWN"
+		);
+	});
+
+	it("derives exact signed amounts only within the verified currency precision", () => {
+		expect(sumDerivedAmounts([0.1, 0.2], "USD")).toBe(0.3);
+		expect(sumDerivedAmounts([1, -1.25], "USD")).toBe(-0.25);
+		expect(() => sumDerivedAmounts([0.001], "USD")).toThrow(
+			"MONEY_PRECISION_INVALID"
+		);
+	});
+
 	it("requires verified compatible plans for scalar monetary derivation", () => {
 		expect(snapshotPlan(undefined, undefined)).toBeUndefined();
 		expect(snapshotPlan(0, "USD")).toBe("USD");
@@ -85,7 +109,7 @@ describe("verified money", () => {
 		expect(() =>
 			verifyMonetaryDerivation(
 				[{ amount: 1, currencySnapshot: "USD" }],
-				[{ plannedAmount: 1, planCurrencySnapshot: "EUR" }]
+				[{ planCurrencySnapshot: "EUR", plannedAmount: 1 }]
 			)
 		).toThrow("MONEY_CURRENCY_MISMATCH");
 		expect(() => verifyMonetaryDerivation([], [{ plannedAmount: 0 }])).toThrow(
