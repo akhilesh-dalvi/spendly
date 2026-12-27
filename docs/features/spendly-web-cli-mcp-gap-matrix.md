@@ -58,7 +58,7 @@ Deferred: 49 · —: 51.** These count affected feature rows, not unique tasks;
 summary gap/release rows are not added again. Validation is still required after
 code changes; the nine 🧪 rows are specifically validation-only work.
 
-**Original P1 sequence: 3/23 locally complete — F001 (`0aa6ec2`), F002 (`b43a3da`), F003 (`af9bf56`); 20 remaining.**
+**Original P1 sequence: 4/23 locally complete — F001 (`0aa6ec2`), F002 (`b43a3da`), F003 (`af9bf56`), F004 (read-only scope); 19 remaining.**
 A **✅ Local complete** marker means the agreed feature slice is implemented,
 reviewed and committed. It does not complete shared gaps such as G01 or claim
 rollout, unrestricted legacy-data compatibility, or actual-host acceptance.
@@ -68,7 +68,7 @@ sequentially. Any item-specific thread must reuse that existing P1 checkout,
 not create another worktree. Explain the next user flow first, wait for approval
 before implementation, and commit only the current item's changes when asked.
 Update the local-completion markers without treating host validation as complete.
-Next in the original sequence: **P1 4/23 — F004**.
+Next in the original sequence: **P1 5/23 — F005**.
 
 Historical Web/CLI deferrals remain documented. These are proposed planning
 decisions, not permission to implement, deploy, publish or change live records.
@@ -233,7 +233,7 @@ G01/G06 where stored evidence or metadata is absent.
 | F001 | P1 · ✅ Local complete | View current or selected cycle totals: spent, planned, remaining, days remaining | ✅ | ✅ | Code† | Completed in `0aa6ec2`, Astra-reviewed; 3,360 tests passed. Existing bounded cycle report has signed-in owner currency review for up to 100 unlabelled expense/plan records (also response-size bounded). Separately labelled evidence applies only to the exact reviewed cycle snapshot; recorded currencies stay separate. Unknown money is withheld while dates/days remain available; over-limit selections receive no review link. Shared G01 and rollout/host acceptance remain open. Sources R. |
 | F002 | P1 · ✅ local scope | View category spending, plans, and remaining amounts | ✅ | ✅ | Code† | Existing cycle category breakdown covers this outcome, including F001's snapshot-bound owner review. Tests in `b43a3da` verify native Web/CLI amounts, category-level review/update behavior, currency separation and unset/zero plans; standalone category reads/reports retain their original evidence requirements. No new financial logic. G01 and actual-host rollout/acceptance remain open. Sources K/R. |
 | F003 | P1 · ✅ local scope | View spending and plans grouped by category type | ✅ | ✅ | Code† | Existing cycle type breakdown covers this outcome, including F001's snapshot-bound owner review. Tests in `af9bf56` verify native Web/CLI type totals, same-label types, hidden/untyped categories, currency separation, unset/zero/partial plans, and stale-page rejection. MCP lists untyped categories separately from uncategorized spending; Web/CLI combine them under "Uncategorized". No new financial logic. G01 and actual-host rollout/acceptance remain open. Sources R. |
-| F004 | P1 | View current account balances and default account | ✅ | ✅ | Partial | Owned account/default data exists; unknown units and page-only balance totals differ; G01, G07. Sources A/P. |
+| F004 | P1 · ✅ local scope | View current account balances and default account | ✅ | ✅ | Partial | Accepted read-only slice verifies existing individual current signed balances, recorded/unknown units and fresh-context default resolution. [F004 tests](../../packages/backend/convex/mcp/account-overview.test.ts) cover the fictional Cash/Savings flow, missing/archived/inaccessible defaults, filtered pages, native default/lifecycle changes and native balance/evidence changes; no new financial logic or account-currency resolution. All 3,397 tests pass with bounded workers; existing lint errors and the reproduced baseline domain-function coverage shortfall still block the full gate. Unknown legacy units remain explicit (G01); page summaries are not global totals (G07/F080). Local verification is not actual-host acceptance or rollout. Sources A/P. |
 | F005 | P1 | Browse recent expenses across cycles | ✅ | ✅ | Code† | Expense listing and recent-activity reports; not a full-history total from one page. Sources E/R. |
 | F006 | Deferred | Save grouped-by-type vs simple-list view preference | ✅ | ❌ | N/A | Web display preference; MCP preference writes do not expose it. Presentation difference, not a financial tool gap. CLI previously deferred. |
 | F007 | Deferred | Expand/collapse category groups and sort dashboard categories | ✅ | ❌ | Partial | Structured report sorting/grouping exists; no expand/collapse widget or saved dashboard view. Sources R. CLI previously deferred. |
