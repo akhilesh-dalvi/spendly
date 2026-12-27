@@ -3,6 +3,10 @@
 > **Snapshot:** source-level comparison from November 2026. Verify against current
 > code before relying on it.
 
+For the combined **Web / CLI / MCP** comparison and current known gaps, see the
+[three-surface gap matrix](../features/spendly-web-cli-mcp-gap-matrix.md).
+The historical counts and priorities below remain Web/CLI-only.
+
 Based on a November 2026 Web source review, with CLI availability checked against current command registrations, interactive flows, response schemas, and backend handlers.
 
 **Legend:** ✅ = supported; ❌ = no built-in action on that surface. Compare user outcomes, not identical interfaces. CLI support means a Spendly command, not custom scripts, direct backend calls, or opening the web app. Existing limitations in the web inventory still apply. Availability is a source-level snapshot, not live verification. Priorities below are proposed implementation sequencing, not delivery commitments.
