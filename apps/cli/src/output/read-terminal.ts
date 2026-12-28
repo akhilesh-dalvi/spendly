@@ -70,11 +70,12 @@ export const renderContext = (
 const actionOriginLabels = {
 	cli: "Spendly CLI",
 	cli_agent: "Spendly CLI (agent-marked)",
+	mcp: "Spendly MCP",
 	web: "Web",
 } as const;
 
 const formatActionSource = (
-	source: ExpenseActionSource | TransactionRead["actionSource"]
+	source: AccountRead["actionSource"] | TransactionRead["actionSource"]
 ): string => {
 	if (!source) {
 		return "Unknown (not recorded)";

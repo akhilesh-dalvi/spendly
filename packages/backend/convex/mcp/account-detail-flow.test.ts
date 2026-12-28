@@ -344,6 +344,89 @@ describe("read-only account detail over MCP HTTP", () => {
 		});
 	});
 
+	it("keeps an MCP opening entry's origin after newer CLI and Web account changes", async () => {
+		const f = await fixture();
+		const accountId = await recordCash(f);
+		const withSource = { accountId, withSource: true };
+		const cli = api.cli.v1.accounts;
+		const created = await f.native.query(cli.get, withSource);
+		expect(created).toMatchObject({
+			actionSource: { basis: "last_modified", origin: "mcp" },
+			revision: 1,
+		});
+		const opening = await f.native.query(cli.listTransactions, withSource);
+		expect(opening).toMatchObject({
+			hasMore: false,
+			items: [
+				{
+					actionSource: { basis: "recorded", origin: "mcp" },
+					amount: 800,
+					balanceAfter: 800,
+					type: "opening_balance",
+				},
+			],
+		});
+
+		await f.native.mutation(cli.adjustBalance, {
+			accountId,
+			agent: true,
+			date: ADJUSTED,
+			expectedRevision: 1,
+			idempotencyKey: "provenance-balance-adjustment",
+			newBalance: 850,
+		});
+		expect(await f.native.query(cli.get, withSource)).toMatchObject({
+			actionSource: { basis: "last_modified", origin: "cli_agent" },
+			revision: 2,
+		});
+		await f.native.mutation(api.accounts.update, {
+			accountId,
+			name: "Cash box",
+		});
+		const beforeReads = await accountState(f);
+		expect(await f.native.query(cli.get, withSource)).toMatchObject({
+			actionSource: { basis: "last_modified", origin: "web" },
+			currentBalance: 850,
+			revision: 3,
+		});
+		expect(await f.native.query(cli.get, { accountId })).not.toHaveProperty(
+			"actionSource"
+		);
+		const first = await f.native.query(cli.listTransactions, {
+			...withSource,
+			limit: 1,
+		});
+		expect(first).toMatchObject({
+			hasMore: true,
+			items: [
+				{
+					actionSource: { basis: "recorded", origin: "cli_agent" },
+					amount: 50,
+					balanceAfter: 850,
+					type: "manual_adjustment",
+				},
+			],
+		});
+		if (!first.nextCursor) {
+			throw new Error("Expected a continuation to the opening entry");
+		}
+		expect(
+			await f.native.query(cli.listTransactions, {
+				...withSource,
+				cursor: first.nextCursor,
+				limit: 1,
+			})
+		).toEqual(opening);
+		await f.withClient(async (client) => {
+			expect(await getAccount(client, accountId)).toMatchObject({
+				createdSource: "mcp",
+				lastModifiedSource: "web",
+				revision: 3,
+			});
+		});
+		expect(await accountState(f)).toEqual(beforeReads);
+	});
+
 	it.each(["web", "cli"] as const)(
 		"rereads %s account and type edits without changing saved money",
 		async (source) => {
