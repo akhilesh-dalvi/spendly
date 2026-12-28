@@ -29,6 +29,7 @@ import { ItemActions, ItemContent } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
 import { SearchInput } from "@/components/ui/search-input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useSavedSearch } from "@/hooks/use-saved-search";
 import {
 	matchesUsage,
 	UsageFilter,
@@ -242,7 +243,7 @@ export default function TagsPage() {
 		name: string;
 	} | null>(null);
 	const [newTagName, setNewTagName] = useState("");
-	const [searchValue, setSearchValue] = useState("");
+	const [searchValue, setSearchValue] = useSavedSearch("tags");
 	const [filterMode, setFilterMode] = useState<UsageFilterValue>("all");
 	const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -380,7 +381,7 @@ export default function TagsPage() {
 	const clearFilters = useCallback(() => {
 		setSearchValue("");
 		setFilterMode("all");
-	}, []);
+	}, [setSearchValue]);
 	const hasNoTags = tags?.length === 0;
 
 	let content: React.ReactNode = (

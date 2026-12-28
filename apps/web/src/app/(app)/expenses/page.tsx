@@ -7,18 +7,13 @@ import type { FunctionArgs } from "convex/server";
 import { Calendar, ChevronLeft, Plus } from "lucide-react";
 import Link from "next/link";
 import { parseAsNativeArrayOf, parseAsString, useQueryStates } from "nuqs";
-import {
-	type ReactNode,
-	Suspense,
-	useCallback,
-	useMemo,
-	useState,
-} from "react";
+import { type ReactNode, Suspense, useCallback, useMemo } from "react";
 import { ExpenseTable } from "@/components/expense-table";
 import { Loader } from "@/components/loader";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SearchInput } from "@/components/ui/search-input";
+import { useSavedSearch } from "@/hooks/use-saved-search";
 import { exclusiveExpenseEndDate, expenseDateRangeError } from "./date-range";
 import {
 	type AccountFilterOption,
@@ -196,7 +191,7 @@ function ExpensesPageContent() {
 		}),
 		[urlFilters]
 	);
-	const [globalSearch, setGlobalSearch] = useState("");
+	const [globalSearch, setGlobalSearch] = useSavedSearch("expenses");
 
 	const cycles = useQuery(api.cycles.list);
 	const accounts = useQuery(api.accounts.list, { includeArchived: true });
@@ -255,8 +250,8 @@ function ExpensesPageContent() {
 	const resetFilters = useCallback(() => {
 		setFilters(null);
 		setGlobalSearch("");
-	}, [setFilters]);
-	const clearSearch = useCallback(() => setGlobalSearch(""), []);
+	}, [setFilters, setGlobalSearch]);
+	const clearSearch = useCallback(() => setGlobalSearch(""), [setGlobalSearch]);
 	const clearAccount = useCallback(
 		() => changeFilters({ accountId: "" }),
 		[changeFilters]

@@ -49,6 +49,7 @@ import {
 } from "@/components/ui/popover";
 import { SearchInput } from "@/components/ui/search-input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useSavedSearch } from "@/hooks/use-saved-search";
 import { cn } from "@/lib/utils";
 import {
 	matchesUsage,
@@ -437,7 +438,7 @@ export default function CategoryTypesPage() {
 	} | null>(null);
 	const [newTypeName, setNewTypeName] = useState("");
 	const [newTypeColor, setNewTypeColor] = useState(DEFAULT_TYPE_COLOR);
-	const [searchValue, setSearchValue] = useState("");
+	const [searchValue, setSearchValue] = useSavedSearch("category-types");
 	const [filterMode, setFilterMode] = useState<UsageFilterValue>("all");
 	const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -595,7 +596,7 @@ export default function CategoryTypesPage() {
 	const clearFilters = useCallback(() => {
 		setSearchValue("");
 		setFilterMode("all");
-	}, []);
+	}, [setSearchValue]);
 	const hasNoTypes = types?.length === 0;
 
 	let content: React.ReactNode = (

@@ -42,6 +42,7 @@ import {
 import { EmptyState } from "@/components/ui/empty-state";
 import { SearchInput } from "@/components/ui/search-input";
 import { useCurrency } from "@/hooks/use-currency";
+import { useSavedSearch } from "@/hooks/use-saved-search";
 import { cn } from "@/lib/utils";
 
 interface CategoryStatsSummary {
@@ -507,14 +508,16 @@ function CategorySummaryCards({
 }
 
 function CategoryTransactionsSection({
+	categoryId,
 	expenses,
 	onAddExpense,
 }: {
+	categoryId: string;
 	expenses: CategoryExpenses;
 	onAddExpense: () => void;
 }) {
-	const [search, setSearch] = useState("");
-	const clearSearch = useCallback(() => setSearch(""), []);
+	const [search, setSearch] = useSavedSearch(`category:${categoryId}`);
+	const clearSearch = useCallback(() => setSearch(""), [setSearch]);
 	return (
 		<div className="space-y-4">
 			<h2 className="font-bold text-xl tracking-tight">Transactions</h2>
@@ -667,6 +670,7 @@ export default function CategoryDetailPage({
 			/>
 
 			<CategoryTransactionsSection
+				categoryId={categoryId}
 				expenses={expenses}
 				onAddExpense={addExpense}
 			/>

@@ -536,6 +536,26 @@ describe("expenses index route", () => {
 		expect(mocks.urlUpdate).toHaveBeenLastCalledWith("?keep=1");
 	});
 
+	it("keeps the search after a refresh but not after leaving, and never in the URL", async () => {
+		window.sessionStorage.setItem("spendly:search:expenses", "taxi");
+		const { unmount } = render(<ExpensesPage />);
+		const search = () => screen.getByPlaceholderText("Search expenses...");
+		expect(search()).toHaveValue("taxi");
+		expect(screen.queryByText("Lunch lunch")).not.toBeInTheDocument();
+		await userEvent.setup().type(search(), "s");
+		expect(window.sessionStorage.getItem("spendly:search:expenses")).toBe(
+			"taxis"
+		);
+		await userEvent
+			.setup()
+			.click(screen.getByRole("button", { name: "Clear search" }));
+		expect(search()).toHaveValue("");
+		expect(screen.getByText("Lunch lunch")).toBeInTheDocument();
+		expect(mocks.urlUpdate).not.toHaveBeenCalled();
+		unmount();
+		expect(window.sessionStorage.getItem("spendly:search:expenses")).toBeNull();
+	});
+
 	it("waits for queries and offers expense creation when the list is empty", () => {
 		fixture(api.expenses.list, undefined);
 		const view = render(<ExpensesPage />);
