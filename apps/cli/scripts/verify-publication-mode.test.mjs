@@ -1,81 +1,76 @@
 import { describe, expect, it, vi } from "vitest";
 import { verifyPublicationMode } from "./verify-publication-mode.mjs";
 
-const environment = (version, bootstrap) => ({
-	BOOTSTRAP: bootstrap,
+const environment = (version = "0.3.1") => ({
 	RELEASE_VERSION: version,
 	SOURCE_COMMIT: "a".repeat(40),
 });
 
-describe("publication mode", () => {
-	it("bootstraps 0.1.2 only when no public package exists", async () => {
-		const request = vi.fn(async () => ({ status: 404 }));
+const packageMetadata = {
+	"dist-tags": { latest: "0.3.0", next: "0.3.0" },
+	name: "spendly",
+	versions: { "0.3.0": {} },
+};
+
+describe("staged publication state", () => {
+	it("accepts a new version of the existing public package", async () => {
 		await expect(
-			verifyPublicationMode(environment("0.1.2", "true"), request)
+			verifyPublicationMode(environment(), async () =>
+				Response.json(packageMetadata)
+			)
 		).resolves.toBeUndefined();
-		expect(request).toHaveBeenCalledWith("https://registry.npmjs.org/spendly");
 	});
-	it.each([
-		["0.1.0", "true"],
-		["0.1.0", "false"],
-		["0.1.1", "true"],
-		["0.1.1", "false"],
-	])(
-		"rejects superseded %s with bootstrap=%s before registry access",
-		async (version, bootstrap) => {
+
+	it("refuses to stage an existing version again", async () => {
+		await expect(
+			verifyPublicationMode(environment("0.3.0"), async () =>
+				Response.json(packageMetadata)
+			)
+		).rejects.toThrow("already published");
+	});
+
+	it.each(["0.1.0", "0.1.1", "0.1.2"])(
+		"does not touch the registry for %s",
+		async (version) => {
 			const request = vi.fn();
 			await expect(
-				verifyPublicationMode(environment(version, bootstrap), request)
-			).rejects.toThrow(`superseded ${version}`);
+				verifyPublicationMode(environment(version), request)
+			).rejects.toThrow("Historical bootstrap");
 			expect(request).not.toHaveBeenCalled();
 		}
 	);
-	it.each([
-		["0.1.2", "false"],
-		["0.1.3", "true"],
-		["0.2.0", "true"],
-	])("rejects version %s in bootstrap mode %s", async (version, bootstrap) => {
-		const request = vi.fn();
-		await expect(
-			verifyPublicationMode(environment(version, bootstrap), request)
-		).rejects.toThrow("Only the initial 0.1.2");
-		expect(request).not.toHaveBeenCalled();
-	});
-	it.each(["0.1.3", "0.2.0"])(
-		"allows OIDC staging for %s when the package exists",
-		async (version) => {
+
+	it.each(["latest", "next"])(
+		"refuses to stage an older version than %s",
+		async (tag) => {
 			await expect(
-				verifyPublicationMode(environment(version, "false"), async () => ({
-					status: 200,
-				}))
-			).resolves.toBeUndefined();
+				verifyPublicationMode(environment(), async () =>
+					Response.json({
+						...packageMetadata,
+						"dist-tags": { ...packageMetadata["dist-tags"], [tag]: "0.3.10" },
+					})
+				)
+			).rejects.toThrow(`newer than the current npm ${tag} tag`);
 		}
 	);
-	it.each([200, 401, 429, 500])(
-		"refuses bootstrap on registry status %s",
+
+	it.each([404, 429, 500])(
+		"fails closed on registry status %d",
 		async (status) => {
 			await expect(
-				verifyPublicationMode(environment("0.1.2", "true"), async () => ({
-					status,
-				}))
+				verifyPublicationMode(
+					environment(),
+					async () => new Response(null, { status })
+				)
 			).rejects.toThrow("Unexpected npm package state");
 		}
 	);
-	it("refuses OIDC staging before the package exists", async () => {
+
+	it("does not mistake a malformed registry response for a new version", async () => {
 		await expect(
-			verifyPublicationMode(environment("0.1.3", "false"), async () => ({
-				status: 404,
-			}))
-		).rejects.toThrow("Unexpected npm package state");
+			verifyPublicationMode(environment(), async () =>
+				Response.json({ name: "spendly" })
+			)
+		).rejects.toThrow("Unexpected npm package metadata");
 	});
-	it.each([undefined, "", "yes"])(
-		"rejects ambiguous bootstrap input %s",
-		async (bootstrap) => {
-			const request = vi.fn();
-			await expect(
-				verifyPublicationMode(environment("0.1.2", bootstrap), request)
-			).rejects.toThrow("explicitly true or false");
-			expect(request).not.toHaveBeenCalled();
-		}
-	);
 });

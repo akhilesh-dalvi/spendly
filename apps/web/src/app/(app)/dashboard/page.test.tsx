@@ -337,7 +337,7 @@ describe("dashboard page", () => {
 		);
 		await user.click(screen.getByRole("button", { name: "Create Cycle" }));
 		const dialog = screen.getByRole("dialog", { name: "Create First Cycle" });
-		expect(within(dialog).getByLabelText("Cycle Name")).toHaveValue(
+		expect(within(dialog).getByLabelText("Cycle name")).toHaveValue(
 			"June 2026"
 		);
 		await user.click(
@@ -404,10 +404,10 @@ describe("dashboard page", () => {
 			throw new Error("Missing allocation section");
 		}
 		await user.click(within(section).getByRole("button"));
-		const dialog = screen.getByRole("dialog", { name: "Add Category Type" });
-		await user.type(within(dialog).getByLabelText("Type Name"), "Travel");
+		const dialog = screen.getByRole("dialog", { name: "Add category type" });
+		await user.type(within(dialog).getByLabelText("Type name"), "Travel");
 		await user.click(
-			within(dialog).getByRole("button", { name: "Add Category Type" })
+			within(dialog).getByRole("button", { name: "Add category type" })
 		);
 		await waitFor(() =>
 			expect(screen.queryByRole("dialog")).not.toBeInTheDocument()

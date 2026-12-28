@@ -118,7 +118,7 @@ function CategoryBreakdownRow({
 												Planned
 											</p>
 											<p className="font-medium text-sm tabular-nums">
-												{hasPlan ? formatCurrency(plannedAmount) : "—"}
+												{hasPlan ? formatCurrency(plannedAmount) : "-"}
 											</p>
 										</div>
 										<div>
@@ -135,15 +135,17 @@ function CategoryBreakdownRow({
 											>
 												{typeof difference === "number"
 													? formatCurrency(difference)
-													: "—"}
+													: "-"}
 											</p>
 										</div>
 									</div>
 
 									<div className="mt-3 space-y-1">
-										<div className="flex items-center justify-between text-[10px] text-muted-foreground uppercase tracking-widest">
+										<div className="flex items-center justify-between text-[11px] text-muted-foreground">
 											<span>Budget utilization</span>
-											<span>{Math.round(progress)}%</span>
+											<span className="tabular-nums">
+												{Math.round(progress)}%
+											</span>
 										</div>
 										<Progress className="h-1" value={progress} />
 									</div>
@@ -203,7 +205,7 @@ export function CompareCategoryBreakdownList({
 		(categoryName: string, cycle: CompareCycleRow) => {
 			const cell = cycleCategoryStats.get(cycle.cycleId)?.get(categoryName);
 			if (!cell) {
-				return <p className="text-muted-foreground text-xs">—</p>;
+				return <p className="text-muted-foreground text-xs"> - </p>;
 			}
 
 			const hasPlan = typeof cell.planned === "number" && cell.planned > 0;
@@ -218,7 +220,7 @@ export function CompareCategoryBreakdownList({
 						{formatCurrency(cell.spent)}
 						<span className="text-muted-foreground">
 							{" "}
-							/ {hasPlan ? formatCurrency(plannedAmount) : "—"}
+							/ {hasPlan ? formatCurrency(plannedAmount) : "-"}
 						</span>
 					</p>
 					<Progress className="h-1" value={progress} />

@@ -1,6 +1,6 @@
 ---
 title: Cycles
-description: Create, inspect, edit, and safely delete spending periods.
+description: Create, inspect, compare, edit, and safely delete spending periods.
 ---
 
 A cycle groups spending into a period, such as one month. It has its own
@@ -28,6 +28,30 @@ these examples.
 ```bash
 spendly cycles list
 ```
+
+## Compare existing cycles
+
+Find stable IDs with `spendly cycles list`. Provide 2–5 distinct IDs in the
+order you want them displayed:
+
+```bash
+spendly cycles compare --cycle-id OCT_ID --cycle-id SEP_ID
+```
+
+The comparison displays all amounts in your preferred currency without
+conversion.
+
+Categories line up by exact current name. Same-name categories in the same
+cycle are added together; a rename appears as a separate row. Hidden
+categories still count, and expenses with no category have a separate row.
+A dash means no category with that name; it does not mean zero spent.
+An explicit zero plan is different from no plan.
+
+For scripts and agents, add `--json --non-interactive`. In JSON, category
+`cells` follow the order of `data.cycles`: a null cell is unmatched, while
+`planned: null` means no plan. `meta.currencyBasis` is `preferred`.
+The command fails rather than returning partial totals above 5,000 expenses or
+1,000 categories across the selection.
 
 ## Try creating a cycle
 

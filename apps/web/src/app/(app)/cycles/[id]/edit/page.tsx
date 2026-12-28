@@ -93,7 +93,7 @@ export default function EditCyclePage({
 
 			<Card className="border-none bg-card/50 shadow-sm">
 				<CardHeader>
-					<CardTitle>Cycle Details</CardTitle>
+					<CardTitle>Cycle details</CardTitle>
 					<CardDescription>
 						Changes to dates will affect which expenses are assigned to this
 						cycle.
@@ -114,7 +114,7 @@ export default function EditCyclePage({
 
 			<Card className="border-destructive/20 bg-destructive/5">
 				<CardHeader>
-					<CardTitle className="text-destructive">Danger Zone</CardTitle>
+					<CardTitle className="text-destructive">Danger zone</CardTitle>
 					<CardDescription>
 						Once deleted, you cannot recover this cycle and its category
 						configuration.

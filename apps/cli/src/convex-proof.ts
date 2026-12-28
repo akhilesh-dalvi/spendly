@@ -1,5 +1,4 @@
-import { ConvexHttpClient } from "convex/browser";
-import { makeFunctionReference } from "convex/server";
+import { createConvexHttpSession } from "./convex-http.js";
 import { CliError } from "./errors.js";
 
 export interface ConvexIdentityProof {
@@ -10,20 +9,13 @@ export interface ConvexIdentityProof {
 	subjectMatchesBackendUser: boolean;
 }
 
-const identityProofQuery = makeFunctionReference<
-	"query",
-	Record<string, never>,
-	ConvexIdentityProof
->("cli/v1/auth:identity");
-
 export const proveConvexIdentity = async (options: {
 	convexUrl: string;
 	idToken: string;
 }): Promise<ConvexIdentityProof> => {
-	const client = new ConvexHttpClient(options.convexUrl);
-	client.setAuth(options.idToken);
+	const session = createConvexHttpSession(options.convexUrl, options.idToken);
 	try {
-		return await client.query(identityProofQuery, {});
+		return await session.query<ConvexIdentityProof>("cli/v1/auth:identity", {});
 	} catch (error) {
 		throw CliError.fromCause(
 			error,
@@ -34,6 +26,6 @@ export const proveConvexIdentity = async (options: {
 			}
 		);
 	} finally {
-		client.clearAuth();
+		session.dispose();
 	}
 };

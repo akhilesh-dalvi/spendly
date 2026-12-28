@@ -2,7 +2,8 @@
 
 ## Release invariants
 
-- Release only reviewed `master` commits with successful CLI release readiness CI.
+- Release only reviewed `master` commits with successful CLI release readiness and
+  CLI macOS readiness runs.
 - Keep the package version, shrinkwrap, `v<VERSION>` tag, GitHub Release and
   `spendly-<VERSION>.tgz` consistent. Continue using `0.x` versions until a
   separate stability decision approves `1.0.0`.
@@ -28,14 +29,104 @@
    required migrations using reviewed maintenance functions and their returned
    cursors; record aggregate results, not row contents. Verify production OAuth
    configuration and the expired-capability cleanup cron when affected.
-4. Merge the reviewed source and wait for its successful `master` readiness run.
+4. Merge the reviewed source and wait for its successful `master` runs of
+   [CLI release readiness](../.github/workflows/cli-ci.yml) and
+   [CLI macOS readiness](../.github/workflows/cli-macos.yml). If GitHub has no Mac
+   available, the macOS job is retried up to three times; after that, re-run the
+   failed job on the same run. A manually dispatched run does not count.
    Dispatch [CLI release candidate](../.github/workflows/cli-release-candidate.yml)
    from `master`, supplying the exact package version.
 5. Retain the tarball, `SHA256SUMS` and `SOURCE_COMMIT` together. Verify the
    automatically created `v<VERSION>` tag identifies that source. Create a GitHub
-   Release with release notes using the existing tag (`--verify-tag`).
+   Release with release notes using the existing tag (`--verify-tag`) and attach
+   all three files from the verified candidate as release assets. Do not rebuild
+   or substitute files from another source.
 6. If `master`, package metadata, source, tag or hash changes or disagrees, stop
    and prepare a new candidate/version. Do not repair a frozen artifact in place.
+
+## GitHub release notes
+
+Use this template for every Spendly CLI GitHub Release. Keep the first screen
+focused on what users can do and whether the package is ready to install.
+Operational evidence belongs in workflow summaries and the candidate artifacts,
+not in the release notes.
+
+```markdown
+# Spendly CLI v<VERSION>
+
+### New
+
+- New user-facing capability.
+
+### Improved
+
+- User-facing improvement or refinement.
+
+### Fixed
+
+- User-visible bug fix.
+
+### Security
+
+- Security change or dependency remediation.
+
+### Breaking changes
+
+- Explain the old behavior, the new behavior and every required action.
+
+### Migration
+
+- Provide copyable commands or configuration changes.
+
+### Install
+
+```bash
+npm install --global spendly
+```
+
+For the staged release: `npm install --global spendly@next`.
+
+Docs: https://spendly.akhileshdalvi.com/docs/cli
+```
+
+Rules:
+
+- Lead with feature and fix summaries; do not lead with workflow, candidate or
+  publication incidents.
+- Use complete sentences and bold feature names only when they aid scanning.
+- Omit sections that do not apply to the release.
+- Use only applicable headings: `New`, `Improved`, `Fixed`, `Security`,
+  `Breaking changes`, `Migration`, `Install`.
+- Prefer `Migration` over `Breaking changes` when users need commands or
+  configuration changes.
+- Include only changes that affect users, operators or contributors. Omit test
+  counts unless they answer a user-visible reliability concern.
+- Record source commit, tag, tarball, SHA-256 and workflow evidence in
+  `SHA256SUMS`, `SOURCE_COMMIT` and the workflow summaries.
+- Attach `spendly-<VERSION>.tgz`, `SHA256SUMS` and `SOURCE_COMMIT` from the exact
+  verified candidate to every GitHub Release, including prereleases.
+- On updates, preserve factual historical status. Edit prose and formatting only;
+  never move tags or rebuild published packages.
+
+## Remove stored account currency
+
+Do not deploy the strict account schema until the cleanup has completed in the
+same Convex deployment. Rehearse with synthetic data before any live rollout.
+
+1. Deploy a bridge build of the reviewed change with only
+   `currency: v.optional(v.string())` restored in the `accounts` table schema.
+   Keep schema validation on. The new backend reads the user's preference and
+   no longer accepts or writes an account currency.
+2. On that deployment, run the internal mutation
+   `cli/v1/maintenance:removeAccountCurrencies` with `{}`. Pass each returned
+   `continueCursor` as `cursor` to the next call until `isDone` is true. Record
+   aggregate `updated` counts only. The migration removes just the field; it
+   does not update balances, amounts, ledger entries or the preference.
+3. Repeat the scan from `{}` and verify every page reports `updated: 0`. If it
+   does not, stop rollout and check for stale code still writing account currency.
+4. Deploy the reviewed strict schema without the legacy field, then roll out
+   Web and CLI. Do not roll back to a backend that writes account currency.
+   Clients using removed per-account currency options must be updated.
 
 ## Publish and promote
 

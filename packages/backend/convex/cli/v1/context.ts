@@ -101,13 +101,11 @@ export const get = query({
 					.sort((left, right) => left.name.localeCompare(right.name))
 					.map((account) => presentAccount(ctx, account, user))
 			);
-			const totalsByCurrency = new Map<string, number>();
-			for (const account of accounts) {
-				totalsByCurrency.set(
-					account.currency,
-					(totalsByCurrency.get(account.currency) ?? 0) + account.currentBalance
-				);
-			}
+			const currency = user.currency?.trim().toUpperCase() || "USD";
+			const total = accounts.reduce(
+				(sum, account) => sum + account.currentBalance,
+				0
+			);
 			return {
 				accounts,
 				accountsOnboardingStatus: user.accountsOnboardingStatus ?? "pending",
@@ -129,7 +127,7 @@ export const get = query({
 						name: category.name,
 						order: category.order,
 					})),
-				currency: user.currency?.trim().toUpperCase() || "USD",
+				currency,
 				currentCycle: currentCycle
 					? {
 							endDateExclusive: currentCycle.endDate,
@@ -144,10 +142,7 @@ export const get = query({
 					.sort((left, right) => left.name.localeCompare(right.name))
 					.map((tag) => ({ id: tag._id, name: tag.name })),
 				timezone: args.timezone ?? null,
-				totals: Array.from(totalsByCurrency, ([currency, total]) => ({
-					currency,
-					total,
-				})).sort((left, right) => left.currency.localeCompare(right.currency)),
+				totals: accounts.length ? [{ currency, total }] : [],
 				userId: user._id,
 				warnings: [],
 			};

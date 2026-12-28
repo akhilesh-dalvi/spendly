@@ -49,15 +49,13 @@ const savings: ResolvedAccount = {
 	_id: "savings" as Id<"accounts">,
 	accountTypeColor: "#14B8A6",
 	accountTypeIcon: null,
-	currency: "USD",
 	currentBalance: 40,
 	name: "Savings",
 };
-const otherCurrency: ResolvedAccount = {
+const wallet: ResolvedAccount = {
 	...savings,
-	_id: "euro" as Id<"accounts">,
-	currency: "EUR",
-	name: "Euro wallet",
+	_id: "wallet" as Id<"accounts">,
+	name: "Wallet",
 };
 const archived: ResolvedAccount = {
 	...savings,
@@ -65,10 +63,10 @@ const archived: ResolvedAccount = {
 	isArchived: true,
 	name: "Old savings",
 };
-const accounts = [source, savings, otherCurrency, archived];
+const accounts = [source, savings, wallet, archived];
 const CURRENT_BALANCE = /Current Spendly balance/;
 const RESULTING_BALANCE = /The resulting balance will be/;
-const INELIGIBLE_DESTINATIONS = /Checking|Euro wallet|Old savings/;
+const INELIGIBLE_DESTINATIONS = /Checking|Old savings/;
 const renderActions = (
 	account = source,
 	presentation: "buttons" | "menu" = "buttons",
@@ -223,7 +221,10 @@ describe("AccountActionDialogs", () => {
 		expect(screen.getByText("Choose a destination account.")).toBeVisible();
 		expect(mocks.transfer).not.toHaveBeenCalled();
 		await user.click(screen.getByLabelText("Destination account"));
-		expect(screen.getAllByRole("option")).toHaveLength(1);
+		expect(screen.getAllByRole("option")).toHaveLength(2);
+		expect(
+			screen.getByRole("option", { name: "Wallet · Bank · $40.00" })
+		).toBeVisible();
 		expect(
 			screen.getByRole("option", { name: "Savings · Bank · $40.00" })
 		).toBeVisible();
@@ -270,21 +271,17 @@ describe("AccountActionDialogs", () => {
 		expect(mocks.push).toHaveBeenCalledWith("/accounts/savings");
 	});
 
-	it("explains unavailable destinations and disables transfer when currencies differ or accounts are archived", async () => {
+	it("explains unavailable destinations when only the source and archived accounts exist", async () => {
 		const user = userEvent.setup();
-		renderActions({ ...source, currency: "EUR" }, "buttons", [
-			source,
-			savings,
-			archived,
-		]);
+		renderActions(source, "buttons", [source, archived]);
 		await user.click(screen.getByRole("button", { name: "Transfer" }));
 		expect(
-			screen.getByText("Create another active EUR account before transferring.")
+			screen.getByText("Create another active account before transferring.")
 		).toBeVisible();
 		expect(
 			screen.getByRole("button", { name: "Record transfer" })
 		).toBeDisabled();
-		expect(screen.getByLabelText("Amount (EUR)")).toBeVisible();
+		expect(screen.getByLabelText("Amount (USD)")).toBeVisible();
 		await user.click(screen.getByRole("button", { name: "Cancel" }));
 		expect(mocks.transfer).not.toHaveBeenCalled();
 	});

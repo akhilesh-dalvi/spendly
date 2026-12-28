@@ -15,6 +15,15 @@ import { assertRevision, INITIAL_REVISION, nextRevision } from "./revisions";
 export const normalizeCurrencyCode = (currency?: string): string | undefined =>
 	currency?.trim().toUpperCase() || undefined;
 
+// Also project clean account documents during the schema migration bridge.
+export const withoutStoredAccountCurrency = (account: Doc<"accounts">) => {
+	if ("currency" in account) {
+		const { currency: _legacyCurrency, ...fields } = account;
+		return fields;
+	}
+	return account;
+};
+
 const normalizeName = (name: string): string => {
 	const normalizedName = name.trim();
 	if (normalizedName.length === 0) {
@@ -47,8 +56,7 @@ const normalizeOptionalNote = (
 };
 
 export interface PreparedAccountCreate {
-	accountTypeId: Id<"account_types">;
-	currency?: string;
+	accountType: Doc<"account_types">;
 	date: string;
 	name: string;
 	startingBalance: number;
@@ -58,23 +66,21 @@ export const prepareAccountCreate = async (
 	ctx: QueryCtx | MutationCtx,
 	options: {
 		accountTypeId: Id<"account_types">;
-		currency?: string;
 		date?: string;
 		name: string;
 		now?: number;
-		persistCurrency?: boolean;
 		startingBalance: number;
 		user: Doc<"users">;
 	}
 ): Promise<PreparedAccountCreate> => {
 	assertFiniteAmount(options.startingBalance, "INVALID_STARTING_BALANCE");
-	await validateActiveAccountType(ctx, options.accountTypeId, options.user._id);
+	const accountType = await validateActiveAccountType(
+		ctx,
+		options.accountTypeId,
+		options.user._id
+	);
 	return {
-		accountTypeId: options.accountTypeId,
-		currency:
-			options.persistCurrency === false
-				? undefined
-				: normalizeCurrencyCode(options.currency ?? options.user.currency),
+		accountType,
 		date: resolveLocalDate(options.date, options.now),
 		name: normalizeName(options.name),
 		startingBalance: options.startingBalance,
@@ -95,10 +101,9 @@ export const commitAccountCreate = async (
 }> => {
 	const now = options.now ?? Date.now();
 	const accountId = await ctx.db.insert("accounts", {
-		accountTypeId: options.prepared.accountTypeId,
+		accountTypeId: options.prepared.accountType._id,
 		createdAt: now,
 		createdSource: options.source,
-		currency: options.prepared.currency,
 		currentBalance: options.prepared.startingBalance,
 		isArchived: false,
 		lastModifiedSource: options.source,
@@ -150,7 +155,6 @@ export const commitAccountCreate = async (
 
 export interface AccountUpdateInput {
 	accountTypeId?: Id<"account_types">;
-	currency?: string;
 	expectedRevision?: number;
 	name?: string;
 }
@@ -193,9 +197,6 @@ export const prepareAccountUpdate = async (
 			options.userId
 		);
 		updates.accountTypeId = options.input.accountTypeId;
-	}
-	if (options.input.currency !== undefined) {
-		updates.currency = normalizeCurrencyCode(options.input.currency);
 	}
 	return { after: { ...account, ...updates }, before: account };
 };
@@ -378,8 +379,7 @@ export const prepareBalanceAdjustment = async (
 	return {
 		account,
 		adjustment: options.newBalance - account.currentBalance,
-		currency:
-			normalizeCurrencyCode(account.currency ?? options.user.currency) ?? "USD",
+		currency: normalizeCurrencyCode(options.user.currency) ?? "USD",
 		date: resolveLocalDate(options.date, options.now),
 		note: normalizeOptionalNote(options.note),
 		resultingBalance: options.newBalance,
@@ -466,17 +466,9 @@ export const prepareTransfer = async (
 			"ACCOUNT_REVISION_CONFLICT"
 		);
 	}
-	const fromCurrency =
-		normalizeCurrencyCode(fromAccount.currency ?? options.user.currency) ??
-		"USD";
-	const toCurrency =
-		normalizeCurrencyCode(toAccount.currency ?? options.user.currency) ?? "USD";
-	if (fromCurrency !== toCurrency) {
-		throw new ConvexError("TRANSFER_CURRENCY_MISMATCH");
-	}
 	return {
 		amount: options.amount,
-		currency: fromCurrency,
+		currency: normalizeCurrencyCode(options.user.currency) ?? "USD",
 		date: resolveLocalDate(options.date, options.now),
 		fromAccount,
 		note: normalizeOptionalNote(options.note),

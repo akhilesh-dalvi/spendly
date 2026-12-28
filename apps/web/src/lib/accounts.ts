@@ -36,8 +36,6 @@ const ACCOUNT_ACTION_ERROR_MESSAGES = {
 	INVALID_ACCOUNT_TYPE_ICON: "Choose a supported account type icon.",
 	INVALID_BALANCE: "Enter a valid account balance.",
 	INVALID_TRANSFER_AMOUNT: "Enter a transfer amount greater than zero.",
-	TRANSFER_CURRENCY_MISMATCH:
-		"Transfers require both accounts to use the same currency.",
 	TRANSFER_SAME_ACCOUNT: "Choose a different destination account.",
 	UNAUTHENTICATED: "Sign in again before updating an account.",
 	UNAUTHORIZED: "You do not have access to this account.",

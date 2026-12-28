@@ -132,7 +132,7 @@ export default function AccountDetailPage() {
 		return <AccountDetailLoading />;
 	}
 
-	const currency = account.currency ?? user.currency ?? "USD";
+	const currency = user.currency ?? "USD";
 	const isDefault = user.defaultAccountId === account._id;
 
 	const handleDefaultAccount = async () => {

@@ -6,6 +6,7 @@ import { registerCompletionCommand } from "./commands/completion.js";
 import { addCommandExamples } from "./commands/help.js";
 import { getPrompter } from "./commands/interactive-support.js";
 import { registerReadCommands } from "./commands/read.js";
+import { registerSettingsCommands } from "./commands/settings.js";
 import {
 	CLI_EXIT_CODE,
 	CliError,
@@ -18,6 +19,7 @@ import {
 	type ResolvedGlobalOptions,
 	resolveGlobalOptions,
 } from "./options.js";
+import { writeStartupBanner } from "./output/banner.js";
 import { writeDebugError } from "./output/debug.js";
 import { writeError } from "./output/index.js";
 import { createJsonSuccessEnvelope, writeJson } from "./output/json.js";
@@ -174,7 +176,7 @@ const launcherActions: Readonly<
 		},
 		{ hint: "Browse expense tags", label: "List tags", value: "tags list" },
 		{
-			hint: "Browse read-only account types",
+			hint: "Browse active and archived account types",
 			label: "List account types",
 			value: "account-types list",
 		},
@@ -290,7 +292,7 @@ const createProgram = (
 		)
 		.addHelpText(
 			"after",
-			"\nBare spendly: opens the menu when input and prompt output are TTYs; otherwise prints help.\nGuided mode: spendly --interactive (requires a terminal)\nScripts and agents: use explicit commands with --non-interactive; --agent and --json never prompt. Missing required inputs report an error.\nFor command-specific guidance: spendly <command> --help\nDocumentation: https://spendly.akhileshdalvi.com/docs/cli\nInstall from npm (next channel): npm install --global spendly@next"
+			"\nBare spendly: opens the menu when input and prompt output are TTYs; otherwise prints help.\nGuided mode: spendly --interactive (requires a terminal)\nScripts and agents: use explicit commands with --non-interactive; --agent and --json never prompt. Missing required inputs report an error.\nFor command-specific guidance: spendly <command> --help\nDocumentation: https://spendly.akhileshdalvi.com/docs/cli\nInstall/update: npm install --global spendly@latest"
 		)
 		.showSuggestionAfterError(true)
 		.showHelpAfterError(false)
@@ -316,6 +318,7 @@ const createProgram = (
 	registerAnalyticsCommands(program, runtime);
 	registerReadCommands(program, runtime);
 	registerAuthCommands(program, runtime);
+	registerSettingsCommands(program, runtime);
 	registerCompletionCommand(program, runtime);
 	addCommandExamples(program);
 	return program;
@@ -399,6 +402,19 @@ const getLauncherInvocation = async (
 const hasPromptTerminal = (runtime: CliRuntime): boolean =>
 	runtime.promptInput?.isTTY === true && runtime.promptOutput?.isTTY === true;
 
+const maybeWriteStartupBanner = (runtime: CliRuntime): void => {
+	if (!runtime.promptOutput) {
+		return;
+	}
+	const globalOptions = getFallbackOptions([], runtime);
+	writeStartupBanner({
+		accessible: globalOptions.accessible,
+		color: globalOptions.color,
+		environment: runtime.environment,
+		output: runtime.promptOutput,
+	});
+};
+
 export const runCli = async (
 	args: readonly string[],
 	runtime: CliRuntime
@@ -409,6 +425,7 @@ export const runCli = async (
 	});
 	if (args.length === 0) {
 		if (hasPromptTerminal(runtime)) {
+			maybeWriteStartupBanner(runtime);
 			return await runCli(["--interactive"], runtime);
 		}
 		program.outputHelp();

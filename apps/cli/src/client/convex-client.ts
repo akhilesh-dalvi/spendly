@@ -1,11 +1,8 @@
 import type { Command } from "commander";
-import { ConvexHttpClient } from "convex/browser";
-import { makeFunctionReference } from "convex/server";
-import { ConvexError } from "convex/values";
 import { z } from "zod";
 import { createCredentialStore } from "../auth/credential-store.js";
 import { getActiveSession } from "../auth/session.js";
-import type { AuthReadyRuntimeConfig } from "../config.js";
+import { createConvexHttpSession, isConvexError } from "../convex-http.js";
 import {
 	createSpendlyOperations,
 	type SpendlyOperations,
@@ -28,8 +25,20 @@ const BACKEND_ERROR_CODES = new Set<CliErrorCode>([
 	"ACCOUNT_ARCHIVED",
 	"ACCOUNT_REVISION_CONFLICT",
 	"ACCOUNT_SETUP_REQUIRED",
+	"ACCOUNT_TYPE_BALANCE_NATURE_CONFLICT",
+	"ACCOUNT_TYPE_BALANCE_NATURE_IN_USE",
+	"ACCOUNT_TYPE_EDIT_CONFLICT",
+	"ACCOUNT_TYPE_IN_USE",
+	"ACCOUNT_TYPE_LIFECYCLE_CONFLICT",
+	"ACCOUNT_TYPE_LIMIT_REACHED",
+	"ACCOUNT_TYPE_NAME_CONFLICT",
 	"AUTHENTICATION_REQUIRED",
 	"CATEGORY_CYCLE_MISMATCH",
+	"CATEGORY_EDIT_CONFLICT",
+	"CATEGORY_PLAN_REPAIR_REQUIRED",
+	"CATEGORY_TYPE_EDIT_CONFLICT",
+	"CATEGORY_TYPE_LIMIT_REACHED",
+	"CATEGORY_TYPE_NAME_CONFLICT",
 	"CYCLE_COPY_CONFLICT",
 	"CYCLE_OVERLAP",
 	"CYCLE_HAS_EXPENSES",
@@ -39,10 +48,15 @@ const BACKEND_ERROR_CODES = new Set<CliErrorCode>([
 	"EXPENSE_REVISION_CONFLICT",
 	"IDEMPOTENCY_CONFLICT",
 	"INTERNAL_ERROR",
+	"INVALID_ACCOUNT_TYPE_COLOR",
+	"INVALID_ACCOUNT_TYPE_ICON",
 	"INVALID_INPUT",
+	"PREFERRED_CURRENCY_CONFLICT",
 	"RESOURCE_LIMIT_EXCEEDED",
 	"RESOURCE_NOT_FOUND",
-	"TRANSFER_CURRENCY_MISMATCH",
+	"TAG_NAME_CONFLICT",
+	"TAG_RENAME_CONFLICT",
+	"TAG_RENAME_NO_CHANGE",
 	"TRANSFER_SAME_ACCOUNT",
 ]);
 
@@ -50,7 +64,7 @@ const isCliErrorCode = (value: string): value is CliErrorCode =>
 	BACKEND_ERROR_CODES.has(value as CliErrorCode);
 
 const parseBackendError = (error: unknown): CliError | null => {
-	if (!(error instanceof ConvexError)) {
+	if (!isConvexError(error)) {
 		return null;
 	}
 	if (
@@ -165,43 +179,6 @@ export const queryWithRetry = async <Result>(options: {
 	return await queryAttempt(0);
 };
 
-const createConvexQuery = (
-	config: AuthReadyRuntimeConfig,
-	idToken: string
-): {
-	dispose: () => void;
-	mutation: BackendMutation;
-	query: BackendQuery;
-} => {
-	const client = new ConvexHttpClient(config.convexUrl);
-	client.setAuth(idToken);
-	return {
-		dispose: () => client.clearAuth(),
-		mutation: async <Result>(
-			functionName: string,
-			args: Readonly<Record<string, unknown>>
-		): Promise<Result> => {
-			const reference = makeFunctionReference<
-				"mutation",
-				Record<string, unknown>,
-				Result
-			>(functionName);
-			return await client.mutation(reference, { ...args });
-		},
-		query: async <Result>(
-			functionName: string,
-			args: Readonly<Record<string, unknown>>
-		): Promise<Result> => {
-			const reference = makeFunctionReference<
-				"query",
-				Record<string, unknown>,
-				Result
-			>(functionName);
-			return await client.query(reference, { ...args });
-		},
-	};
-};
-
 export interface BackendCommandContext {
 	dispose: () => void;
 	globalOptions: ReturnType<typeof resolveGlobalOptions>;
@@ -269,7 +246,7 @@ export const createBackendCommandContext = async (
 				warn,
 			});
 		const session = await getActiveSession({ config, store });
-		backend = createConvexQuery(config, session.idToken);
+		backend = createConvexHttpSession(config.convexUrl, session.idToken);
 	}
 
 	const mutation = async <Result>(

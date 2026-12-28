@@ -4,12 +4,12 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 import {
-	assertAccountTypeCapacity,
-	getNextAccountTypeOrder,
+	createAccountType,
+	getAccountTypeAfterWrite,
+	isAccountTypeInUse,
 	MAX_ACCOUNT_TYPES_PER_USER,
-	normalizeAccountTypeColor,
-	normalizeAccountTypeIcon,
-	normalizeAccountTypeName,
+	nextAccountTypeUpdatedAt,
+	prepareAccountTypeUpdate,
 	seedDefaultAccountTypes,
 	validateAccountTypeOwnership,
 } from "./accountTypeHelpers";
@@ -33,39 +33,6 @@ const getUserAccountTypes = async (
 		.query("account_types")
 		.withIndex("by_userId_order", (q) => q.eq("userId", userId))
 		.take(MAX_ACCOUNT_TYPES_PER_USER);
-
-const assertAccountTypeNameAvailable = async (
-	ctx: MutationCtx,
-	args: {
-		excludeAccountTypeId?: Id<"account_types">;
-		normalizedName: string;
-		userId: Id<"users">;
-	}
-): Promise<void> => {
-	const matchingTypes = await ctx.db
-		.query("account_types")
-		.withIndex("by_userId_normalizedName", (q) =>
-			q.eq("userId", args.userId).eq("normalizedName", args.normalizedName)
-		)
-		.take(2);
-	const conflictingType = matchingTypes.find(
-		(accountType) => accountType._id !== args.excludeAccountTypeId
-	);
-	if (conflictingType) {
-		throw new ConvexError("ACCOUNT_TYPE_NAME_TAKEN");
-	}
-};
-
-const getAccountTypeAfterWrite = async (
-	ctx: MutationCtx,
-	accountTypeId: Id<"account_types">
-): Promise<Doc<"account_types">> => {
-	const accountType = await ctx.db.get(accountTypeId);
-	if (!accountType) {
-		throw new Error("Account type was not found after write");
-	}
-	return accountType;
-};
 
 export const list = query({
 	args: {
@@ -133,27 +100,7 @@ export const create = mutation({
 	},
 	handler: async (ctx, args) => {
 		const user = await getCurrentUser(ctx);
-		const { name, normalizedName } = normalizeAccountTypeName(args.name);
-		await assertAccountTypeNameAvailable(ctx, {
-			normalizedName,
-			userId: user._id,
-		});
-		await assertAccountTypeCapacity(ctx, user._id);
-
-		const now = Date.now();
-		const accountTypeId = await ctx.db.insert("account_types", {
-			balanceNature: args.balanceNature,
-			color: normalizeAccountTypeColor(args.color),
-			createdAt: now,
-			icon: normalizeAccountTypeIcon(args.icon),
-			isArchived: false,
-			name,
-			normalizedName,
-			order: await getNextAccountTypeOrder(ctx, user._id),
-			updatedAt: now,
-			userId: user._id,
-		});
-		return await getAccountTypeAfterWrite(ctx, accountTypeId);
+		return await createAccountType(ctx, user._id, args);
 	},
 	returns: accountTypeValidator,
 });
@@ -173,43 +120,11 @@ export const update = mutation({
 			args.accountTypeId,
 			user._id
 		);
-		const updates: Partial<Doc<"account_types">> = {
-			updatedAt: Date.now(),
-		};
-
-		if (args.name !== undefined) {
-			const { name, normalizedName } = normalizeAccountTypeName(args.name);
-			await assertAccountTypeNameAvailable(ctx, {
-				excludeAccountTypeId: args.accountTypeId,
-				normalizedName,
-				userId: user._id,
-			});
-			updates.name = name;
-			updates.normalizedName = normalizedName;
-		}
-		if (args.icon !== undefined) {
-			updates.icon = normalizeAccountTypeIcon(args.icon);
-		}
-		if (args.color !== undefined) {
-			updates.color = normalizeAccountTypeColor(args.color);
-		}
-		if (
-			args.balanceNature !== undefined &&
-			args.balanceNature !== accountType.balanceNature
-		) {
-			const accountUsingType = await ctx.db
-				.query("accounts")
-				.withIndex("by_accountTypeId", (q) =>
-					q.eq("accountTypeId", args.accountTypeId)
-				)
-				.first();
-			if (accountUsingType) {
-				throw new ConvexError("ACCOUNT_TYPE_BALANCE_NATURE_IN_USE");
-			}
-			updates.balanceNature = args.balanceNature;
-		}
-
-		await ctx.db.patch(args.accountTypeId, updates);
+		const updates = await prepareAccountTypeUpdate(ctx, accountType, args);
+		await ctx.db.patch(args.accountTypeId, {
+			...updates,
+			updatedAt: nextAccountTypeUpdatedAt(accountType),
+		});
 		return await getAccountTypeAfterWrite(ctx, args.accountTypeId);
 	},
 	returns: accountTypeValidator,
@@ -222,10 +137,14 @@ export const archive = mutation({
 	},
 	handler: async (ctx, args) => {
 		const user = await getCurrentUser(ctx);
-		await validateAccountTypeOwnership(ctx, args.accountTypeId, user._id);
+		const type = await validateAccountTypeOwnership(
+			ctx,
+			args.accountTypeId,
+			user._id
+		);
 		await ctx.db.patch(args.accountTypeId, {
 			isArchived: args.isArchived,
-			updatedAt: Date.now(),
+			updatedAt: nextAccountTypeUpdatedAt(type),
 		});
 		return await getAccountTypeAfterWrite(ctx, args.accountTypeId);
 	},
@@ -239,13 +158,7 @@ export const remove = mutation({
 	handler: async (ctx, args) => {
 		const user = await getCurrentUser(ctx);
 		await validateAccountTypeOwnership(ctx, args.accountTypeId, user._id);
-		const accountUsingType = await ctx.db
-			.query("accounts")
-			.withIndex("by_accountTypeId", (q) =>
-				q.eq("accountTypeId", args.accountTypeId)
-			)
-			.first();
-		if (accountUsingType) {
+		if (await isAccountTypeInUse(ctx, args.accountTypeId)) {
 			throw new ConvexError("ACCOUNT_TYPE_IN_USE");
 		}
 		await ctx.db.delete(args.accountTypeId);

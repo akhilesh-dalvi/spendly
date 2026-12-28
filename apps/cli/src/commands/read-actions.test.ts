@@ -2,6 +2,12 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { runCli } from "../cli.js";
 import type { RuntimeConfig } from "../config.js";
+import {
+	accountSchema,
+	expensePageSchema,
+	tagSchema,
+	transactionPageSchema,
+} from "../domain/read-schemas.js";
 import { CLI_EXIT_CODE } from "../errors.js";
 import type { BackendQuery, CliRuntime } from "../runtime.js";
 
@@ -21,6 +27,10 @@ const readFixture = (name: string): unknown =>
 			"utf8"
 		)
 	);
+
+const AGENT_LEDGER_SOURCE = /transaction-lunch +Spendly CLI \(agent-marked\)/u;
+const WEB_LEDGER_SOURCE = /transaction-web +Web/u;
+const LEGACY_LEDGER_SOURCE = /transaction-legacy +Unknown \(not recorded\)/u;
 
 const contextFixture = readFixture("context");
 const expensePageFixture = readFixture("expense-page");
@@ -83,6 +93,13 @@ const createFixtureQuery =
 			"cli/v1/resources:listCategories": resourcesFixture.categories,
 			"cli/v1/resources:listCycles": resourcesFixture.cycles,
 			"cli/v1/resources:listTags": resourcesFixture.tags,
+			"cli/v1/resources:listTagsWithUsage": {
+				complete: true,
+				tags: tagSchema
+					.array()
+					.parse(resourcesFixture.tags)
+					.map((tag) => ({ ...tag, usageCount: 1 })),
+			},
 			...overrides,
 		};
 		if (!(functionName in responses)) {
@@ -92,6 +109,717 @@ const createFixtureQuery =
 			structuredClone(responses[functionName]) as Result
 		);
 	};
+
+const comparisonTotals = /Cycle totals +3\.00 \/ 10\.00 +0\.00 \/ no plan/u;
+const comparisonMerged = /Transit +3\.00 \/ 10\.00 \[2 merged, 1 hidden\] +—/u;
+
+const travelRow = /Travel +2 +#14b8a6 +type-travel/u;
+const unusedRow = /Unused +0 +— +type-unused/u;
+
+const errandsTagRow = /Errands +0 +Unused +tag-errands/u;
+const travelTagRow = /Travel +3 +In use +tag-travel/u;
+const unknownTagRow = /Errands +— +Unknown +tag-errands/u;
+
+describe("tags list", () => {
+	const args = ["tags", "list"];
+	const route = "cli/v1/resources:listTagsWithUsage";
+	const tags = [
+		{
+			createdAt: "2026-01-12T10:00:00.000Z",
+			id: "tag-errands",
+			name: "Errands",
+		},
+		{ createdAt: "2026-01-13T10:00:00.000Z", id: "tag-travel", name: "Travel" },
+	];
+	const withCounts = tags.map((tag, index) => ({
+		...tag,
+		usageCount: index * 3,
+	}));
+	const complete = { complete: true, tags: withCounts };
+	const incomplete = {
+		complete: false,
+		tags: tags.map((tag) => ({ ...tag, usageCount: null })),
+	};
+
+	it("shows both the default table and opt-in JSON examples in help", async () => {
+		const test = createTestRuntime(createFixtureQuery());
+		expect(await runCli([...args, "--help"], test.runtime)).toBe(
+			CLI_EXIT_CODE.success
+		);
+		expect(test.getStdout()).toContain("Default: spendly tags list\n");
+		expect(test.getStdout()).toContain(
+			"spendly tags list --json --with-usage\n"
+		);
+		expect(test.getStderr()).toBe("");
+	});
+
+	it("shows exact expense counts, statuses, and IDs by default", async () => {
+		const test = createTestRuntime(createFixtureQuery({ [route]: complete }));
+		expect(await runCli(args, test.runtime)).toBe(CLI_EXIT_CODE.success);
+		expect(test.getStdout()).toMatch(errandsTagRow);
+		expect(test.getStdout()).toMatch(travelTagRow);
+		expect(test.getStderr()).toBe("");
+	});
+
+	it.each([
+		{
+			expectedRoute: "cli/v1/resources:listTags",
+			expectedTags: tags,
+			extraFlags: [],
+		},
+		{
+			expectedRoute: route,
+			expectedTags: withCounts,
+			extraFlags: ["--with-usage"],
+		},
+	])(
+		"returns the requested JSON contract with $extraFlags",
+		async ({ extraFlags, expectedRoute, expectedTags }) => {
+			const calls: Array<{
+				args: Readonly<Record<string, unknown>>;
+				name: string;
+			}> = [];
+			const test = createTestRuntime(
+				createFixtureQuery(
+					{ [route]: complete, "cli/v1/resources:listTags": tags },
+					calls
+				)
+			);
+			expect(
+				await runCli(
+					[...args, "--json", "--non-interactive", ...extraFlags],
+					test.runtime
+				)
+			).toBe(CLI_EXIT_CODE.success);
+			expect(calls).toEqual([{ args: {}, name: expectedRoute }]);
+			expect(JSON.parse(test.getStdout())).toEqual({
+				data: expectedTags,
+				meta: {},
+				schemaVersion: 1,
+			});
+			expect(test.getStderr()).toBe("");
+		}
+	);
+
+	it("keeps tags visible without claiming they are unused after an incomplete scan", async () => {
+		const test = createTestRuntime(createFixtureQuery({ [route]: incomplete }));
+		expect(await runCli(args, test.runtime)).toBe(CLI_EXIT_CODE.success);
+		expect(test.getStdout()).toMatch(unknownTagRow);
+		expect(test.getStdout()).toContain("Expense scan limit reached.");
+		expect(test.getStdout()).not.toContain("Unused");
+	});
+
+	it("fails instead of returning partial data when JSON requests exact usage", async () => {
+		const test = createTestRuntime(createFixtureQuery({ [route]: incomplete }));
+		expect(
+			await runCli([...args, "--json", "--with-usage"], test.runtime)
+		).toBe(CLI_EXIT_CODE.internal);
+		expect(JSON.parse(test.getStdout())).toEqual({
+			error: {
+				code: "RESOURCE_LIMIT_EXCEEDED",
+				details: {},
+				message: expect.stringContaining("Omit --with-usage"),
+				retryable: false,
+			},
+			schemaVersion: 1,
+		});
+		expect(test.getStderr()).toBe("");
+	});
+
+	it("explains an empty tag list without showing a limit warning", async () => {
+		const test = createTestRuntime(
+			createFixtureQuery({ [route]: { complete: true, tags: [] } })
+		);
+		expect(await runCli(args, test.runtime)).toBe(CLI_EXIT_CODE.success);
+		expect(test.getStdout()).toBe(
+			"No tags yet. Expenses can continue without tags.\n"
+		);
+	});
+});
+
+describe("category-types list", () => {
+	const args = ["category-types", "list"];
+	const route = "cli/v1/resources:listCategoryTypes";
+	const types = [
+		{ color: "#14b8a6", id: "type-travel", name: "Travel", usageCount: 2 },
+		{ color: null, id: "type-unused", name: "Unused", usageCount: 0 },
+	];
+
+	it("shows the scope, exact counts and copyable IDs in human output", async () => {
+		const test = createTestRuntime(createFixtureQuery({ [route]: types }));
+		expect(await runCli(args, test.runtime)).toBe(CLI_EXIT_CODE.success);
+		expect(test.getStdout()).toContain(
+			"across all cycles (including hidden categories)"
+		);
+		expect(test.getStdout()).toMatch(travelRow);
+		expect(test.getStdout()).toMatch(unusedRow);
+		expect(test.getStderr()).toBe("");
+	});
+
+	it("returns versioned JSON with no cycle lookup or additional requests", async () => {
+		const calls: Array<{
+			args: Readonly<Record<string, unknown>>;
+			name: string;
+		}> = [];
+		const test = createTestRuntime(
+			createFixtureQuery({ [route]: types }, calls)
+		);
+		expect(
+			await runCli([...args, "--json", "--non-interactive"], test.runtime)
+		).toBe(CLI_EXIT_CODE.success);
+		expect(calls).toEqual([{ args: {}, name: route }]);
+		expect(JSON.parse(test.getStdout())).toEqual({
+			data: types,
+			meta: {},
+			schemaVersion: 1,
+		});
+	});
+
+	it("explains an empty category type list", async () => {
+		const test = createTestRuntime(createFixtureQuery({ [route]: [] }));
+		expect(await runCli(args, test.runtime)).toBe(CLI_EXIT_CODE.success);
+		expect(test.getStdout()).toBe("No category types yet.\n");
+	});
+});
+
+describe("cycle comparison", () => {
+	const flags = [
+		"cycles",
+		"compare",
+		"--cycle-id",
+		"cycle-oct",
+		"--cycle-id",
+		"cycle-sep",
+	];
+	const response = {
+		currency: "USD",
+		cycles: [
+			{
+				endDateExclusive: "2026-11-01",
+				id: "cycle-oct",
+				name: "October",
+				planned: 10,
+				spent: 3,
+				startDate: "2026-10-01",
+			},
+			{
+				endDateExclusive: "2026-10-01",
+				id: "cycle-sep",
+				name: "September",
+				planned: null,
+				spent: 0,
+				startDate: "2026-09-01",
+			},
+		],
+		rows: [
+			{
+				cells: [
+					{
+						categories: [
+							{ hidden: true, id: "one" },
+							{ hidden: false, id: "two" },
+						],
+						planned: 10,
+						spent: 3,
+					},
+					null,
+				],
+				kind: "category",
+				name: "Transit",
+			},
+		],
+	};
+	const fixtures = { "cli/v1/cycles:compare": response };
+
+	it("issues one read in flag order and returns structured assumptions and amounts without prompts", async () => {
+		const calls: Array<{
+			args: Readonly<Record<string, unknown>>;
+			name: string;
+		}> = [];
+		const setup = createTestRuntime(createFixtureQuery(fixtures, calls));
+		expect(
+			await runCli([...flags, "--json", "--non-interactive"], setup.runtime)
+		).toBe(CLI_EXIT_CODE.success);
+		expect(calls).toEqual([
+			{
+				args: { cycleIds: ["cycle-oct", "cycle-sep"] },
+				name: "cli/v1/cycles:compare",
+			},
+		]);
+		expect(JSON.parse(setup.getStdout())).toEqual({
+			data: response,
+			meta: { currency: "USD", currencyBasis: "preferred" },
+			schemaVersion: 1,
+		});
+		expect(setup.getStderr()).toBe("");
+	});
+
+	it("distinguishes a missing category from no plan and explains the currency assumption", async () => {
+		const setup = createTestRuntime(createFixtureQuery(fixtures));
+		expect(await runCli(flags, setup.runtime)).toBe(CLI_EXIT_CODE.success);
+		const stdout = setup.getStdout();
+		expect(stdout).toContain(
+			"Amounts shown in preferred currency (USD). No conversion."
+		);
+		expect(stdout).toContain("Cycle 1: October (Oct 1-31, 2026)");
+		expect(stdout).toContain("Cycle 2: September (Sep 1-30, 2026)");
+		expect(stdout).toMatch(comparisonTotals);
+		expect(stdout).toMatch(comparisonMerged);
+	});
+
+	it.each([
+		["--cycle-id", "cycle-sep"],
+		["--cycle-id", "cycle-sep", "--cycle-id", "cycle-sep"],
+		[
+			...Array.from({ length: 6 }, (_, index) => [
+				"--cycle-id",
+				`cycle-${index}`,
+			]).flat(),
+		],
+	])(
+		"rejects an invalid cycle selection before requesting data (%j)",
+		async (...cycleFlags) => {
+			const backend = createFixtureQuery();
+			const calls: string[] = [];
+			const setup = createTestRuntime(async (name, args) => {
+				calls.push(name);
+				return await backend(name, args);
+			});
+			expect(
+				await runCli(
+					["cycles", "compare", ...cycleFlags, "--json"],
+					setup.runtime
+				)
+			).not.toBe(CLI_EXIT_CODE.success);
+			expect(calls).toEqual([]);
+			expect(JSON.parse(setup.getStdout())).toMatchObject({
+				error: {
+					code: "INVALID_INPUT",
+					message: expect.stringContaining("2 to 5 distinct"),
+				},
+			});
+		}
+	);
+
+	it("explains the currency assumption in command help", async () => {
+		const setup = createTestRuntime(createFixtureQuery());
+		expect(await runCli(["cycles", "compare", "--help"], setup.runtime)).toBe(
+			CLI_EXIT_CODE.success
+		);
+		expect(setup.getStdout()).toContain(
+			"Amounts are displayed in the preferred currency without conversion."
+		);
+	});
+
+	it("uses the preferred currency without a flag and does not offer a guided comparison", async () => {
+		const setup = createTestRuntime(createFixtureQuery(fixtures));
+		expect(await runCli([...flags, "--json"], setup.runtime)).toBe(
+			CLI_EXIT_CODE.success
+		);
+		expect(JSON.parse(setup.getStdout())).toMatchObject({
+			meta: { currency: "USD", currencyBasis: "preferred" },
+		});
+		const interactive = createTestRuntime(createFixtureQuery());
+		expect(
+			await runCli([...flags, "--interactive"], interactive.runtime)
+		).not.toBe(CLI_EXIT_CODE.success);
+		expect(interactive.getStderr()).toContain(
+			"Cycle comparison requires flags"
+		);
+	});
+});
+
+describe("account action origin", () => {
+	const [account] = accountSchema.array().parse(accountsFixture.accounts);
+	const flags = ["accounts", "get", "account-wallet"];
+
+	it.each([
+		[{ basis: "last_modified", origin: "web" }, "Web"],
+		[
+			{ basis: "creation_fallback", origin: "cli" },
+			"Spendly CLI (creation fallback)",
+		],
+		[null, "Unknown (not recorded)"],
+	])("prints opted-in account provenance %j", async (actionSource, label) => {
+		const calls: Array<{
+			args: Readonly<Record<string, unknown>>;
+			name: string;
+		}> = [];
+		const backend = createFixtureQuery(
+			{ "cli/v1/accounts:get": { ...account, actionSource } },
+			calls
+		);
+		const human = createTestRuntime(backend);
+		expect(await runCli([...flags, "--with-source"], human.runtime)).toBe(
+			CLI_EXIT_CODE.success
+		);
+		expect(human.getStdout()).toContain(`Recorded action source: ${label}\n`);
+		const json = createTestRuntime(backend);
+		expect(
+			await runCli([...flags, "--with-source", "--json"], json.runtime)
+		).toBe(CLI_EXIT_CODE.success);
+		expect(JSON.parse(json.getStdout())).toEqual({
+			data: { ...account, actionSource },
+			meta: {},
+			schemaVersion: 1,
+		});
+		expect(calls.filter((call) => call.name === "cli/v1/accounts:get")).toEqual(
+			Array.from({ length: 2 }, () => ({
+				args: { accountId: "account-wallet", withSource: true },
+				name: "cli/v1/accounts:get",
+			}))
+		);
+	});
+
+	it("omits origin by default", async () => {
+		const human = createTestRuntime(createFixtureQuery());
+		expect(await runCli(flags, human.runtime)).toBe(CLI_EXIT_CODE.success);
+		expect(human.getStdout()).toContain("Revision: 3\n");
+		expect(human.getStdout()).not.toContain("Recorded action source");
+		const json = createTestRuntime(createFixtureQuery());
+		expect(await runCli([...flags, "--json"], json.runtime)).toBe(
+			CLI_EXIT_CODE.success
+		);
+		expect(JSON.parse(json.getStdout())).toEqual({
+			data: account,
+			meta: {},
+			schemaVersion: 1,
+		});
+	});
+});
+
+describe("ledger action origin", () => {
+	const page = transactionPageSchema.parse(accountsFixture.transactions);
+	const flags = ["accounts", "transactions", "account-wallet"];
+
+	it("renders per-entry provenance and retains it in the next-page command", async () => {
+		const [transaction] = page.items;
+		const items = [
+			{
+				...transaction,
+				actionSource: { basis: "recorded", origin: "cli_agent" },
+			},
+			{
+				...transaction,
+				actionSource: { basis: "recorded", origin: "web" },
+				id: "transaction-web",
+			},
+			{ ...transaction, actionSource: null, id: "transaction-legacy" },
+		];
+		const calls: Array<{
+			args: Readonly<Record<string, unknown>>;
+			name: string;
+		}> = [];
+		const backend = createFixtureQuery(
+			{
+				"cli/v1/accounts:listTransactions": {
+					hasMore: true,
+					items,
+					nextCursor: "next cursor",
+				},
+			},
+			calls
+		);
+		const human = createTestRuntime(backend, 140);
+		const withSourceFlags = [...flags, "--limit", "3", "--with-source"];
+		expect(await runCli(withSourceFlags, human.runtime)).toBe(
+			CLI_EXIT_CODE.success
+		);
+		const output = human.getStdout();
+		expect(output).toContain("RECORDED VIA");
+		expect(output).toMatch(AGENT_LEDGER_SOURCE);
+		expect(output).toMatch(WEB_LEDGER_SOURCE);
+		expect(output).toMatch(LEGACY_LEDGER_SOURCE);
+		expect(output).toContain(
+			"Next page: spendly accounts transactions account-wallet --limit 3 --with-source --cursor 'next cursor'"
+		);
+		const json = createTestRuntime(backend);
+		expect(
+			await runCli(
+				[...withSourceFlags, "--json", "--cursor", "previous"],
+				json.runtime
+			)
+		).toBe(CLI_EXIT_CODE.success);
+		expect(JSON.parse(json.getStdout())).toEqual({
+			data: items,
+			meta: {
+				accountId: "account-wallet",
+				hasMore: true,
+				nextCursor: "next cursor",
+				pageSize: 3,
+			},
+			schemaVersion: 1,
+		});
+		expect(
+			calls
+				.filter((call) => call.name === "cli/v1/accounts:listTransactions")
+				.map((call) => call.args)
+		).toEqual([
+			{ accountId: "account-wallet", limit: 3, withSource: true },
+			{
+				accountId: "account-wallet",
+				cursor: "previous",
+				limit: 3,
+				withSource: true,
+			},
+		]);
+		expect(
+			calls
+				.filter((call) => call.name === "cli/v1/accounts:get")
+				.map((call) => call.args)
+		).toEqual([{ accountId: "account-wallet" }]);
+	});
+
+	it("omits row provenance by default", async () => {
+		const human = createTestRuntime(createFixtureQuery());
+		expect(await runCli(flags, human.runtime)).toBe(CLI_EXIT_CODE.success);
+		expect(human.getStdout()).toContain("transaction-lunch");
+		expect(human.getStdout()).not.toContain("RECORDED VIA");
+		const json = createTestRuntime(createFixtureQuery());
+		expect(await runCli([...flags, "--json"], json.runtime)).toBe(
+			CLI_EXIT_CODE.success
+		);
+		expect(JSON.parse(json.getStdout())).toEqual({
+			data: page.items,
+			meta: {
+				accountId: "account-wallet",
+				hasMore: false,
+				nextCursor: null,
+				pageSize: 50,
+			},
+			schemaVersion: 1,
+		});
+	});
+});
+
+describe("expense action origin", () => {
+	const [expense] = expensePageSchema.parse(expensePageFixture).items;
+	const flags = ["expenses", "get", "expense-lunch"];
+
+	it.each([
+		[
+			{ basis: "last_modified", origin: "cli_agent" },
+			"Spendly CLI (agent-marked)",
+		],
+		[{ basis: "last_modified", origin: "web" }, "Web"],
+		[
+			{ basis: "creation_fallback", origin: "cli" },
+			"Spendly CLI (creation fallback)",
+		],
+		[null, "Unknown (not recorded)"],
+	])(
+		"includes opted-in origin %j in terminal and JSON output",
+		async (actionSource, label) => {
+			const calls: Array<{
+				args: Readonly<Record<string, unknown>>;
+				name: string;
+			}> = [];
+			const backend = createFixtureQuery(
+				{ "cli/v1/expenses:get": { ...expense, actionSource } },
+				calls
+			);
+			const human = createTestRuntime(backend);
+			expect(await runCli([...flags, "--with-source"], human.runtime)).toBe(
+				CLI_EXIT_CODE.success
+			);
+			expect(human.getStdout()).toContain(`Recorded action source: ${label}\n`);
+			expect(human.getStderr()).toBe("");
+
+			const json = createTestRuntime(backend);
+			expect(
+				await runCli([...flags, "--with-source", "--json"], json.runtime)
+			).toBe(CLI_EXIT_CODE.success);
+			expect(JSON.parse(json.getStdout())).toEqual({
+				data: { ...expense, actionSource },
+				meta: {},
+				schemaVersion: 1,
+			});
+			expect(json.getStderr()).toBe("");
+			expect(calls).toEqual(
+				Array.from({ length: 2 }, () => ({
+					args: { expenseId: expense.id, withSource: true },
+					name: "cli/v1/expenses:get",
+				}))
+			);
+		}
+	);
+
+	it("keeps unflagged terminal and JSON output unchanged", async () => {
+		const calls: Array<{
+			args: Readonly<Record<string, unknown>>;
+			name: string;
+		}> = [];
+		const backend = createFixtureQuery({}, calls);
+		const human = createTestRuntime(backend);
+		expect(await runCli(flags, human.runtime)).toBe(CLI_EXIT_CODE.success);
+		expect(human.getStdout()).toContain("Revision: 2\n");
+		expect(human.getStdout()).not.toContain("Recorded action source");
+
+		const json = createTestRuntime(backend);
+		expect(await runCli([...flags, "--json"], json.runtime)).toBe(
+			CLI_EXIT_CODE.success
+		);
+		expect(JSON.parse(json.getStdout())).toEqual({
+			data: expense,
+			meta: {},
+			schemaVersion: 1,
+		});
+		expect(calls).toEqual(
+			Array.from({ length: 2 }, () => ({
+				args: { expenseId: expense.id },
+				name: "cli/v1/expenses:get",
+			}))
+		);
+	});
+});
+
+describe("expense date filters", () => {
+	it.each([
+		["list", [], "--from"],
+		["list", [], "--to"],
+		["list", ["--search", "rail"], "--from"],
+		["list", ["--search", "rail"], "--to"],
+		["totals", [], "--from"],
+		["totals", [], "--to"],
+	] as const)(
+		"rejects empty date bounds for %s %j %s before querying",
+		async (command, filters, bound) => {
+			const calls: Array<{
+				args: Readonly<Record<string, unknown>>;
+				name: string;
+			}> = [];
+			const setup = createTestRuntime(createFixtureQuery({}, calls));
+			expect(
+				await runCli(
+					[
+						"expenses",
+						command,
+						...filters,
+						bound,
+						"",
+						"--json",
+						"--non-interactive",
+					],
+					setup.runtime
+				)
+			).toBe(CLI_EXIT_CODE.invalidInput);
+			expect(JSON.parse(setup.getStdout())).toMatchObject({
+				error: { code: "INVALID_INPUT" },
+			});
+			expect(calls).toEqual([]);
+		}
+	);
+});
+
+describe("expense history search", () => {
+	it("continues through empty windows and preserves the JSON contract", async () => {
+		const fixture = createFixtureQuery({
+			"cli/v1/expenses:search": expensePageFixture,
+		});
+		const cursors: unknown[] = [];
+		const setup = createTestRuntime(async (name, args) => {
+			expect(name).toBe("cli/v1/expenses:search");
+			expect(args).toMatchObject({
+				from: "2026-01-01",
+				limit: 25,
+				search: "rail pass",
+			});
+			cursors.push(args.cursor);
+			if (!args.cursor) {
+				return await createFixtureQuery({
+					[name]: { hasMore: true, items: [], nextCursor: "older-window" },
+				})(name, args);
+			}
+			return await fixture(name, args);
+		});
+		expect(
+			await runCli(
+				[
+					"expenses",
+					"list",
+					"--search",
+					"  rail pass  ",
+					"--from",
+					"2026-01-01",
+					"--limit",
+					"25",
+					"--json",
+					"--non-interactive",
+				],
+				setup.runtime
+			)
+		).toBe(0);
+		expect(cursors).toEqual([undefined, "older-window"]);
+		expect(setup.getStderr()).toBe("");
+		expect(JSON.parse(setup.getStdout())).toMatchObject({
+			data: [{ id: "expense-lunch" }],
+			meta: { hasMore: true, nextCursor: "cursor-next", pageSize: 25 },
+			schemaVersion: 1,
+		});
+	});
+
+	it("returns an empty continuation after four sparse windows without echoing the term", async () => {
+		let windows = 0;
+		const setup = createTestRuntime(async (name, args) => {
+			windows += 1;
+			return await createFixtureQuery({
+				[name]: { hasMore: true, items: [], nextCursor: `window-${windows}` },
+			})(name, args);
+		});
+		expect(
+			await runCli(
+				["expenses", "list", "--search", "private marker"],
+				setup.runtime
+			)
+		).toBe(0);
+		expect(windows).toBe(4);
+		expect(setup.getStdout()).toContain(
+			"No matches in this scan. Older expenses remain."
+		);
+		expect(setup.getStdout()).toContain("--cursor window-4");
+		expect(setup.getStdout()).not.toContain("private marker");
+	});
+
+	it("reports exhaustion and rejects text search on totals", async () => {
+		const setup = createTestRuntime(
+			createFixtureQuery({
+				"cli/v1/expenses:search": {
+					hasMore: false,
+					items: [],
+					nextCursor: null,
+				},
+			})
+		);
+		expect(
+			await runCli(["expenses", "list", "--search", "rail pass"], setup.runtime)
+		).toBe(0);
+		expect(setup.getStdout()).toContain("No expenses match this search.");
+		expect(
+			await runCli(
+				["expenses", "totals", "--search", "rail pass"],
+				setup.runtime
+			)
+		).not.toBe(0);
+	});
+
+	it("does not expose the backend request in debug output", async () => {
+		const marker = "private-search-marker";
+		const setup = createTestRuntime(() =>
+			Promise.reject(
+				new Error(`ArgumentValidationError: request contained ${marker}`)
+			)
+		);
+		expect(
+			await runCli(
+				["expenses", "list", "--search", marker, "--json", "--debug"],
+				setup.runtime
+			)
+		).not.toBe(0);
+		expect(setup.getStderr()).toContain("Debug:");
+		expect(setup.getStderr()).not.toContain(marker);
+		expect(setup.getStdout()).not.toContain(marker);
+	});
+});
 
 describe("Phase 4 read commands", () => {
 	it("renders a narrow expense list with visible pagination", async () => {
@@ -227,6 +955,106 @@ describe("Phase 4 read commands", () => {
 			name: "cli/v1/expenses:list",
 		});
 	});
+
+	it("prints a single total and uses the list's filter resolution", async () => {
+		const calls: Array<{
+			args: Readonly<Record<string, unknown>>;
+			name: string;
+		}> = [];
+		const testRuntime = createTestRuntime(
+			createFixtureQuery(
+				{
+					"cli/v1/expenses:totals": {
+						amount: 400,
+						currency: "INR",
+						matchedCount: 3,
+					},
+				},
+				calls
+			)
+		);
+
+		const exitCode = await runCli(
+			[
+				"expenses",
+				"totals",
+				"--account",
+				"Daily Wallet",
+				"--cycle",
+				"September",
+				"--category",
+				"Food",
+				"--tag",
+				"Essential",
+				"--tag-id",
+				"tag-essential",
+				"--from",
+				"2026-09-01",
+				"--to",
+				"2026-09-30",
+			],
+			testRuntime.runtime
+		);
+
+		expect(exitCode).toBe(CLI_EXIT_CODE.success);
+		expect(testRuntime.getStdout()).toContain(
+			"Total: INR 400.00 across 3 matching expenses"
+		);
+		expect(calls.at(-1)).toEqual({
+			args: {
+				accountId: "account-wallet",
+				categoryId: "category-food",
+				cycleId: "cycle-september",
+				from: "2026-09-01",
+				tagIds: ["tag-essential"],
+				to: "2026-09-30",
+			},
+			name: "cli/v1/expenses:totals",
+		});
+		expect(calls.some(({ name }) => name === "cli/v1/expenses:list")).toBe(
+			false
+		);
+	});
+
+	it("returns a single JSON document for a complete empty result", async () => {
+		const testRuntime = createTestRuntime(
+			createFixtureQuery({
+				"cli/v1/expenses:totals": {
+					amount: 0,
+					currency: null,
+					matchedCount: 0,
+				},
+			})
+		);
+
+		expect(
+			await runCli(
+				["expenses", "totals", "--unassigned", "--json", "--non-interactive"],
+				testRuntime.runtime
+			)
+		).toBe(CLI_EXIT_CODE.success);
+		expect(JSON.parse(testRuntime.getStdout())).toEqual({
+			data: { amount: 0, currency: null, matchedCount: 0 },
+			meta: {},
+			schemaVersion: 1,
+		});
+		expect(testRuntime.getStderr()).toBe("");
+	});
+
+	it.each(["--limit", "--cursor"])(
+		"rejects pagination flag %s before reading totals",
+		async (flag) => {
+			const calls: Array<{
+				args: Readonly<Record<string, unknown>>;
+				name: string;
+			}> = [];
+			const testRuntime = createTestRuntime(createFixtureQuery({}, calls));
+			expect(
+				await runCli(["expenses", "totals", flag, "1"], testRuntime.runtime)
+			).not.toBe(CLI_EXIT_CODE.success);
+			expect(calls).toEqual([]);
+		}
+	);
 
 	it("renders human account names and resolves exact account selectors", async () => {
 		const calls: Array<{

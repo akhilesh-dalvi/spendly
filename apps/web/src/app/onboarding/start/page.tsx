@@ -132,7 +132,7 @@ export default function OnboardingStartPage() {
 		} catch (cause) {
 			reportError(cause, { feature: "onboarding", operation: "start" });
 			setError(
-				"We couldn't save your setup choice. Your selections are still here—please try again."
+				"We couldn't save your setup choice. Your selections are still here - please try again."
 			);
 			setIsSaving(false);
 		}
@@ -146,8 +146,8 @@ export default function OnboardingStartPage() {
 						Set up the way you already think about money.
 					</h1>
 					<p className="mt-3 max-w-2xl text-pretty text-muted-foreground leading-6">
-						Choose your currency and a starting path. Nothing is locked—you can
-						add budgets, categories, or accounts later.
+						Choose your currency and a starting path. Nothing is locked - you
+						can add budgets, categories, or accounts later.
 					</p>
 				</div>
 
@@ -156,6 +156,7 @@ export default function OnboardingStartPage() {
 						<Label htmlFor="onboarding-currency">Primary currency</Label>
 						<Select onValueChange={changeCurrency} value={currency}>
 							<SelectTrigger
+								aria-describedby="onboarding-currency-description"
 								className="w-full sm:max-w-sm"
 								id="onboarding-currency"
 							>
@@ -169,9 +170,12 @@ export default function OnboardingStartPage() {
 								))}
 							</SelectContent>
 						</Select>
-						<p className="text-muted-foreground text-sm">
-							Spendly uses this for planned amounts and new accounts. You can
-							change it later.
+						<p
+							className="text-muted-foreground text-sm"
+							id="onboarding-currency-description"
+						>
+							Choose the currency you use for everyday spending and budgeting.
+							You can change it later, but Spendly won’t convert any amounts.
 						</p>
 					</div>
 

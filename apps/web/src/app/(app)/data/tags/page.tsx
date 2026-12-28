@@ -190,12 +190,12 @@ function TagFormFields({
 	return (
 		<div className="space-y-3">
 			<div className="space-y-2">
-				<Label htmlFor={nameId}>Tag Name</Label>
+				<Label htmlFor={nameId}>Tag name</Label>
 				<Input
 					autoFocus
 					id={nameId}
 					onChange={changeName}
-					placeholder="e.g. Work Trip, Recurring"
+					placeholder="e.g. Work trip, recurring"
 					required
 					value={name}
 				/>
@@ -444,7 +444,7 @@ export default function TagsPage() {
 				className: "pl-5",
 				header: ({ column }) => (
 					<SortHeader className="h-8 px-0" column={column}>
-						Tag Name
+						Tag name
 					</SortHeader>
 				),
 				headerClassName: "pl-5",
@@ -589,12 +589,12 @@ export default function TagsPage() {
 					<DialogTrigger asChild>
 						<Button size="sm">
 							<Plus className="mr-2 h-4 w-4" />
-							New Tag
+							New tag
 						</Button>
 					</DialogTrigger>
 					<DialogContent>
 						<DialogHeader>
-							<DialogTitle>Create Tag</DialogTitle>
+							<DialogTitle>Create tag</DialogTitle>
 							<DialogDescription>
 								Add a new global tag for your expenses.
 							</DialogDescription>
@@ -612,7 +612,7 @@ export default function TagsPage() {
 									disabled={isSubmitting || !newTagName.trim()}
 									type="submit"
 								>
-									{isSubmitting ? "Creating..." : "Create Tag"}
+									{isSubmitting ? "Creating..." : "Create tag"}
 								</Button>
 							</DialogFooter>
 						</form>
@@ -666,7 +666,7 @@ export default function TagsPage() {
 			<Dialog onOpenChange={changeEditOpen} open={isEditOpen}>
 				<DialogContent>
 					<DialogHeader>
-						<DialogTitle>Edit Tag</DialogTitle>
+						<DialogTitle>Edit tag</DialogTitle>
 						<DialogDescription>Rename this global tag.</DialogDescription>
 					</DialogHeader>
 					<form className="space-y-4" onSubmit={handleEditTag}>

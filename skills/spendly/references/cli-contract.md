@@ -35,16 +35,18 @@ Amounts use decimal notation such as `24.50`. Expense and transfer amounts are
 positive; account balances can be zero or negative. Currency comes from Spendly
 data; the CLI has no currency-conversion operation.
 
-Expense lists and account transaction history are paginated. Pass a returned
-opaque `nextCursor` unchanged as `--cursor` to continue; never decode or invent
-one. A non-null cursor means more results exist; `summary` provides cycle totals
-without adding up expense pages.
+Expense lists and account transaction history are paginated. While `meta.hasMore`
+is `true`, pass `meta.nextCursor` unchanged as `--cursor` and keep the other
+inputs the same, even when `data` is empty. A cursor means there is more history
+to scan, not that another match is guaranteed. Use `summary` for cycle totals
+rather than adding up expense pages.
 
 ## Preview and save
 
 `--dry-run` returns the resolved values and balance effects without saving.
-To save, remove `--dry-run` and supply `--idempotency-key "$KEY"`.
-Generate a key for each new write, for example:
+To commit the approved preview, remove `--dry-run`, supply
+`--idempotency-key "$KEY"`, and carry over the guards required by installed
+help and the applicable workflow. Generate a key for each new write:
 
 ```bash
 KEY=$(uuidgen)
@@ -52,16 +54,17 @@ KEY=$(uuidgen)
 
 The key identifies that write so repeating identical input with the same key
 can return its result without applying it twice. A different write uses a new
-key. Edit, lifecycle, and balance commands also take `--if-revision` from the
-current record; transfers take both account revisions. These values let the CLI
-detect changes made since the record was read.
+key. Revisions guard the record version read before the preview; transfers take
+both account revisions. An edit snapshot instead guards the reviewed fields.
+Use the command's help to distinguish them and preserve any separately reviewed
+financial guards as well.
 
 ### Cycle-copy guard
 
 `cli/v1/cycles:previewCreate` returns optional `copySnapshot` when
 `copyFromCycleId` is supplied. It is a 64-character lowercase hex SHA256 binding
 the source ID and all effective persisted category-copy fields: selected category
-IDs, names, types, plans, icons, hidden state, and order—not the source cycle
+IDs, names, types, plans, icons, hidden state, and order - not the source cycle
 revision. Explicit copy-none with a source guards the empty effective selection.
 `cli/v1/cycles:create` requires `expectedCopySnapshot` with a source and requires
 it to be absent otherwise. Invalid or missing guards yield `INVALID_INPUT`

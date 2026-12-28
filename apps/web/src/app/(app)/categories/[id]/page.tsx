@@ -271,7 +271,7 @@ function CategoryDetailHeader({
 						<div className="flex items-center gap-2">
 							{categoryType !== null && (
 								<span
-									className="font-bold text-[10px] uppercase tracking-widest"
+									className="font-medium text-xs"
 									style={{ color: categoryType.color || undefined }}
 								>
 									{categoryType.name}
@@ -297,7 +297,7 @@ function CategoryDetailHeader({
 							Add Expense
 						</Button>
 					</DialogTrigger>
-					<DialogContent>
+					<DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
 						<DialogHeader>
 							<DialogTitle>Add Expense to {category.name}</DialogTitle>
 						</DialogHeader>
@@ -497,7 +497,7 @@ function CategorySummaryCards({
 							Planned
 						</p>
 						<h3 className="mt-2 font-medium text-3xl tabular-nums tracking-tight">
-							{stats.planned > 0 ? format(stats.planned) : "—"}
+							{stats.planned > 0 ? format(stats.planned) : "-"}
 						</h3>
 					</div>
 				</div>

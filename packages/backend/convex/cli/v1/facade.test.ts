@@ -1,12 +1,14 @@
 // biome-ignore-all lint/style/useFilenamingConvention: Convex module filenames use camelCase.
 
 import { convexTest } from "convex-test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { api, internal } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
 import { forEachSequential } from "../../lib/async";
 import schema from "../../schema";
 import { modules } from "../../test.setup";
+// biome-ignore lint/performance/noNamespaceImport: Spy on the presenter to inject a post-write failure.
+import * as presenters from "./presenters";
 
 const createBackendTest = () => convexTest(schema, modules);
 type BackendTest = ReturnType<typeof createBackendTest>;
@@ -80,6 +82,217 @@ const createAccount = async (
 	});
 
 describe("cli/v1 facade", () => {
+	it("previews inline tags without writing and recovers a confirmed add by key", async () => {
+		const test = createBackendTest();
+		const { client, accountType } = await createAuthenticatedUser(
+			test,
+			"inline-owner"
+		);
+		const other = await createAuthenticatedUser(test, "inline-other");
+		const account = await createAccount(client, accountType._id, {
+			key: "inline-wallet-key",
+			name: "Wallet",
+			startingBalance: 100,
+		});
+		const input = {
+			amount: 15,
+			date: "2026-09-01",
+			newTagNames: ["  Pilot  "],
+		};
+		const idempotencyKey = "inline-add-key";
+		const check = { idempotencyKey };
+		const status = () => client.query(api.cli.v1.expenses.saveStatus, check);
+
+		expect(await status()).toEqual({ status: "not_recorded" });
+		expect(
+			await client.query(api.cli.v1.expenses.previewCreate, input)
+		).toMatchObject({
+			newTagNames: ["Pilot"],
+			tagIds: [],
+		});
+		expect(await client.query(api.tags.list, {})).toEqual([]);
+		expect((await client.query(api.cli.v1.expenses.list, {})).items).toEqual(
+			[]
+		);
+		expect(await status()).toEqual({ status: "not_recorded" });
+
+		// Simulate the caller losing the commit response; recover without the draft.
+		await client.mutation(api.cli.v1.expenses.create, { ...input, ...check });
+		const [saved] = (await client.query(api.cli.v1.expenses.list, {})).items;
+		expect(saved?.tags).toMatchObject([{ name: "Pilot" }]);
+		expect(await status()).toEqual({
+			expenseId: saved?.id,
+			operation: "add",
+			revision: 1,
+			status: "saved",
+		});
+		expect(
+			await other.client.query(api.cli.v1.expenses.saveStatus, check)
+		).toEqual({ status: "not_recorded" });
+		await expectCliError(
+			test.query(api.cli.v1.expenses.saveStatus, check),
+			"AUTHENTICATION_REQUIRED"
+		);
+		expect(
+			await client.mutation(api.cli.v1.expenses.create, { ...input, ...check })
+		).toMatchObject({ id: saved?.id });
+		expect(await client.query(api.tags.list, {})).toHaveLength(1);
+		expect(
+			(await client.query(api.cli.v1.expenses.list, {})).items
+		).toHaveLength(1);
+		expect(
+			await client.query(api.cli.v1.accounts.get, { accountId: account.id })
+		).toMatchObject({ currentBalance: 85 });
+	});
+
+	it("edits with existing and new tags, rechecks conflicts, and leaves balances and ledger unchanged", async () => {
+		const test = createBackendTest();
+		const { client, accountType } = await createAuthenticatedUser(
+			test,
+			"inline-edit"
+		);
+		const account = await createAccount(client, accountType._id, {
+			key: "inline-edit-wallet",
+			name: "Wallet",
+			startingBalance: 100,
+		});
+		const priorTag = await client.mutation(api.tags.create, { name: "Work" });
+		const expense = await client.mutation(api.cli.v1.expenses.create, {
+			amount: 15,
+			date: "2026-09-01",
+			idempotencyKey: "inline-edit-seed",
+			tagIds: [priorTag],
+		});
+		const ledger = () =>
+			client.query(api.cli.v1.accounts.listTransactions, {
+				accountId: account.id,
+			});
+		const originalLedger = await ledger();
+		const input = {
+			expectedRevision: expense.revision,
+			expenseId: expense.id,
+			tagIds: [priorTag],
+		};
+		const preview = await client.query(api.cli.v1.expenses.previewUpdate, {
+			...input,
+			newTagNames: ["Pilot"],
+		});
+		expect(preview).toMatchObject({
+			accountEffects: [],
+			newTagNames: ["Pilot"],
+		});
+		expect(await client.query(api.tags.list, {})).toHaveLength(1);
+
+		await client.mutation(api.tags.create, { name: "pILOT" });
+		const duplicateKey = "inline-conflict-key";
+		await expectCliError(
+			client.mutation(api.cli.v1.expenses.update, {
+				...input,
+				idempotencyKey: duplicateKey,
+				newTagNames: ["Different", "Pilot"],
+			}),
+			"TAG_NAME_CONFLICT"
+		);
+		await expectCliError(
+			client.mutation(api.cli.v1.expenses.update, {
+				...input,
+				idempotencyKey: "inline-invalid-name",
+				newTagNames: ["\u0007Pilot"],
+			}),
+			"INVALID_INPUT"
+		);
+		expect(
+			await client.query(api.cli.v1.expenses.saveStatus, {
+				idempotencyKey: duplicateKey,
+			})
+		).toEqual({ status: "not_recorded" });
+		expect(
+			await client.query(api.cli.v1.expenses.get, { expenseId: expense.id })
+		).toMatchObject({ revision: 1, tags: [{ id: priorTag, name: "Work" }] });
+
+		const idempotencyKey = "inline-edit-key";
+		const request = { ...input, idempotencyKey, newTagNames: ["Conference"] };
+		const edited = await client.mutation(api.cli.v1.expenses.update, request);
+		expect(edited).toMatchObject({
+			accountEffects: [],
+			revision: 2,
+			tags: [{ id: priorTag, name: "Work" }, { name: "Conference" }],
+		});
+		expect(
+			await client.query(api.cli.v1.expenses.saveStatus, { idempotencyKey })
+		).toEqual({
+			expenseId: expense.id,
+			operation: "edit",
+			revision: 2,
+			status: "saved",
+		});
+		expect(await client.mutation(api.cli.v1.expenses.update, request)).toEqual(
+			edited
+		);
+		await expectCliError(
+			client.mutation(api.cli.v1.expenses.update, {
+				...input,
+				idempotencyKey: "inline-stale-edit",
+				newTagNames: ["Stale"],
+			}),
+			"EXPENSE_REVISION_CONFLICT"
+		);
+		expect(
+			(await client.query(api.tags.list, {})).map((tag) => tag.name).sort()
+		).toEqual(["Conference", "Work", "pILOT"]);
+		expect(await ledger()).toEqual(originalLedger);
+		expect(
+			await client.query(api.cli.v1.accounts.get, { accountId: account.id })
+		).toMatchObject({ currentBalance: 85 });
+	});
+
+	it("rolls back tags, expense, balance, ledger, and save status on late failure", async () => {
+		const test = createBackendTest();
+		const { client, accountType } = await createAuthenticatedUser(
+			test,
+			"inline-rollback"
+		);
+		const account = await createAccount(client, accountType._id, {
+			key: "rollback-wallet",
+			name: "Wallet",
+			startingBalance: 100,
+		});
+		const ledger = () =>
+			client.query(api.cli.v1.accounts.listTransactions, {
+				accountId: account.id,
+			});
+		const originalLedger = await ledger();
+		const idempotencyKey = "inline-rollback-key";
+		const lateFailure = vi
+			.spyOn(presenters, "presentExpense")
+			.mockRejectedValueOnce(new Error("Simulated late failure"));
+		try {
+			await expectCliError(
+				client.mutation(api.cli.v1.expenses.create, {
+					accountId: account.id,
+					amount: 15,
+					date: "2026-09-01",
+					idempotencyKey,
+					newTagNames: ["Pilot"],
+				}),
+				"INTERNAL_ERROR"
+			);
+		} finally {
+			lateFailure.mockRestore();
+		}
+		expect(
+			await client.query(api.cli.v1.expenses.saveStatus, { idempotencyKey })
+		).toEqual({ status: "not_recorded" });
+		expect(await client.query(api.tags.list, {})).toEqual([]);
+		expect((await client.query(api.cli.v1.expenses.list, {})).items).toEqual(
+			[]
+		);
+		expect(await ledger()).toEqual(originalLedger);
+		expect(
+			await client.query(api.cli.v1.accounts.get, { accountId: account.id })
+		).toMatchObject({ currentBalance: 100 });
+	});
+
 	it("returns stable authentication and cross-user ownership errors", async () => {
 		const test = createBackendTest();
 		await expectCliError(
@@ -96,6 +309,179 @@ describe("cli/v1 facade", () => {
 
 		await expectCliError(
 			bob.client.query(api.cli.v1.expenses.get, { expenseId: expense.id }),
+			"RESOURCE_NOT_FOUND"
+		);
+		await expectCliError(
+			bob.client.query(api.cli.v1.expenses.get, {
+				expenseId: expense.id,
+				withSource: true,
+			}),
+			"RESOURCE_NOT_FOUND"
+		);
+	});
+
+	it("returns expense action origin only when requested, with an explicit legacy fallback", async () => {
+		const test = createBackendTest();
+		const { client } = await createAuthenticatedUser(
+			test,
+			"expense-origin-read"
+		);
+		const { id: expenseId } = await client.mutation(
+			api.cli.v1.expenses.create,
+			{
+				amount: 12,
+				date: "2026-09-01",
+				idempotencyKey: "origin-expense",
+			}
+		);
+		const getWithSource = () =>
+			client.query(api.cli.v1.expenses.get, { expenseId, withSource: true });
+		const unflagged = await client.query(api.cli.v1.expenses.get, {
+			expenseId,
+		});
+		expect(unflagged).not.toHaveProperty("actionSource");
+		expect(await getWithSource()).toEqual({
+			...unflagged,
+			actionSource: { basis: "last_modified", origin: "cli" },
+		});
+
+		await test.run(async (ctx) => {
+			await ctx.db.patch(expenseId, {
+				lastModifiedSource: undefined,
+				revision: 2,
+			});
+		});
+		expect(await getWithSource()).toMatchObject({
+			actionSource: { basis: "creation_fallback", origin: "cli" },
+			revision: 2,
+		});
+
+		await test.run(async (ctx) => {
+			await ctx.db.patch(expenseId, { createdSource: undefined });
+		});
+		expect(await getWithSource()).toMatchObject({ actionSource: null });
+	});
+
+	it("reads only opted-in account origin with precedence and legacy fallback", async () => {
+		const test = createBackendTest();
+		const owner = await createAuthenticatedUser(test, "account-origin-owner");
+		const other = await createAuthenticatedUser(test, "account-origin-other");
+		const account = await createAccount(owner.client, owner.accountType._id, {
+			key: "account-origin-wallet",
+			name: "Wallet",
+			startingBalance: 100,
+		});
+		const { get, list } = api.cli.v1.accounts;
+		const args = { accountId: account.id };
+		const readSource = () =>
+			owner.client.query(get, { ...args, withSource: true });
+		await owner.client.mutation(api.accounts.archive, {
+			...args,
+			isArchived: true,
+		});
+		const plain = await owner.client.query(get, args);
+		expect(plain).not.toHaveProperty("actionSource");
+		expect(await readSource()).toEqual({
+			...plain,
+			actionSource: { basis: "last_modified", origin: "web" },
+		});
+		const [listed] = await owner.client.query(list, { includeArchived: true });
+		expect(listed).toEqual(plain);
+
+		await test.run(async (ctx) => {
+			await ctx.db.patch(account.id, { lastModifiedSource: undefined });
+		});
+		expect(await readSource()).toEqual({
+			...plain,
+			actionSource: { basis: "creation_fallback", origin: "cli" },
+		});
+		await test.run(async (ctx) => {
+			await ctx.db.patch(account.id, { createdSource: undefined });
+		});
+		expect(await readSource()).toEqual({ ...plain, actionSource: null });
+		expect(await owner.client.query(get, args)).toEqual(plain);
+		await expectCliError(
+			other.client.query(get, { ...args, withSource: true }),
+			"RESOURCE_NOT_FOUND"
+		);
+	});
+
+	it("reads each ledger row's own origin without changing cursors or financial data", async () => {
+		const test = createBackendTest();
+		const owner = await createAuthenticatedUser(test, "ledger-origin-owner");
+		const other = await createAuthenticatedUser(test, "ledger-origin-other");
+		const account = await createAccount(owner.client, owner.accountType._id, {
+			key: "ledger-origin-wallet",
+			name: "Wallet",
+			startingBalance: 100,
+		});
+		const { get, listTransactions, adjustBalance } = api.cli.v1.accounts;
+		const args = { accountId: account.id };
+		await owner.client.mutation(adjustBalance, {
+			...args,
+			agent: true,
+			date: "2026-09-02",
+			expectedRevision: account.revision,
+			idempotencyKey: "ledger-origin-agent",
+			newBalance: 90,
+		});
+		await owner.client.mutation(api.accounts.updateBalance, {
+			...args,
+			date: "2026-09-03",
+			newBalance: 85,
+		});
+		const openingId = account.openingTransaction.id;
+		await test.run(async (ctx) => {
+			await ctx.db.patch(openingId, { source: undefined });
+		});
+
+		const beforeAccount = await owner.client.query(get, args);
+		const plain = await owner.client.query(listTransactions, args);
+		expect(plain.items).toHaveLength(3);
+		for (const item of plain.items) {
+			expect(item).not.toHaveProperty("actionSource");
+		}
+		const firstArgs = { ...args, limit: 1 };
+		const first = await owner.client.query(listTransactions, firstArgs);
+		const flaggedFirst = await owner.client.query(listTransactions, {
+			...firstArgs,
+			withSource: true,
+		});
+		expect(flaggedFirst).toEqual({
+			...first,
+			items: first.items.map((item) => ({
+				...item,
+				actionSource: { basis: "recorded", origin: "web" },
+			})),
+		});
+		expect(flaggedFirst.hasMore).toBe(true);
+		expect(flaggedFirst.nextCursor).not.toBeNull();
+
+		const remainingArgs = {
+			...args,
+			cursor: flaggedFirst.nextCursor ?? "",
+			limit: 2,
+		};
+		const remaining = await owner.client.query(listTransactions, remainingArgs);
+		const flaggedRemaining = await owner.client.query(listTransactions, {
+			...remainingArgs,
+			withSource: true,
+		});
+		expect(remaining.items).toEqual(plain.items.slice(1));
+		expect(flaggedRemaining).toEqual({
+			...remaining,
+			items: [
+				{
+					...remaining.items[0],
+					actionSource: { basis: "recorded", origin: "cli_agent" },
+				},
+				{ ...remaining.items[1], actionSource: null },
+			],
+		});
+		expect(await owner.client.query(get, args)).toEqual(beforeAccount);
+		expect(await owner.client.query(listTransactions, args)).toEqual(plain);
+		await expectCliError(
+			other.client.query(listTransactions, { ...args, withSource: true }),
 			"RESOURCE_NOT_FOUND"
 		);
 	});
@@ -178,6 +564,14 @@ describe("cli/v1 facade", () => {
 		expect(webUpdatedExpense).toMatchObject({
 			createdSource: "cli_agent",
 			lastModifiedSource: "web",
+		});
+		expect(
+			await owner.client.query(api.cli.v1.expenses.get, {
+				expenseId: agentExpense.id,
+				withSource: true,
+			})
+		).toMatchObject({
+			actionSource: { basis: "last_modified", origin: "web" },
 		});
 		const webUpdateSources = await test.run(async (ctx) => ({
 			account: await ctx.db.get(agentAccount.id),
@@ -1050,7 +1444,7 @@ describe("cli/v1 facade", () => {
 		).toMatchObject({ lastModifiedSource: "cli_agent", revision: 2 });
 	});
 
-	it("rejects archived account types and cross-currency transfers", async () => {
+	it("rejects archived account types and previews transfers in the preferred currency", async () => {
 		const test = createBackendTest();
 		const owner = await createAuthenticatedUser(test, "account-validation");
 		const source = await createAccount(owner.client, owner.accountType._id, {
@@ -1092,20 +1486,16 @@ describe("cli/v1 facade", () => {
 			}),
 			"INVALID_INPUT"
 		);
-		await test.run(async (ctx) => {
-			await ctx.db.patch(destination.id, { currency: "EUR" });
-		});
-		await expectCliError(
-			owner.client.mutation(api.cli.v1.accounts.previewTransfer, {
+		expect(
+			await owner.client.mutation(api.cli.v1.accounts.previewTransfer, {
 				amount: 5,
 				date: "2026-09-03",
 				expectedFromRevision: source.revision,
 				expectedToRevision: destination.revision,
 				fromAccountId: source.id,
 				toAccountId: destination.id,
-			}),
-			"TRANSFER_CURRENCY_MISMATCH"
-		);
+			})
+		).toMatchObject({ amount: 5, currency: "USD" });
 	});
 
 	it("allows only one competing update at the same expense revision", async () => {
@@ -1407,6 +1797,421 @@ describe("cli/v1 facade", () => {
 		await visitPage();
 
 		expect(seenIds.size).toBe(3);
+	});
+
+	it("searches older owned rows through empty windows without duplicating tied entries", async () => {
+		const test = createBackendTest();
+		const owner = await createAuthenticatedUser(test, "search-owner");
+		const other = await createAuthenticatedUser(test, "search-other");
+		const tag = await owner.client.mutation(api.tags.create, {
+			name: "Travel",
+		});
+		const expectedIds = await test.run(async ({ db }) => {
+			const row = {
+				amount: 48,
+				createdAt: 1,
+				date: "2026-02-11",
+				spentOn: "Rail pass",
+				userId: owner.userId,
+			};
+			await forEachSequential(
+				Array.from({ length: 84 }, (_, index) => index),
+				async () => {
+					await db.insert("expenses", {
+						...row,
+						date: "2026-09-01",
+						spentOn: "Fictional groceries",
+						tagIds: [tag],
+					});
+				}
+			);
+			await db.insert("expenses", {
+				...row,
+				tagIds: [tag],
+				userId: other.userId,
+			});
+			await db.insert("expenses", row);
+			return [
+				await db.insert("expenses", { ...row, tagIds: [tag] }),
+				await db.insert("expenses", { ...row, tagIds: [tag] }),
+			];
+		});
+
+		const args = {
+			from: "2026-02-11",
+			limit: 21,
+			search: "  rAiL PaSs ",
+			tagIds: [tag],
+		};
+		const first = await owner.client.query(api.cli.v1.expenses.search, args);
+		expect(first).toMatchObject({ hasMore: true, items: [] });
+		const cursor = first.nextCursor;
+		if (!cursor) {
+			throw new Error("Expected a search cursor");
+		}
+		expect(cursor.toLowerCase()).not.toContain("rail pass");
+		await expectCliError(
+			owner.client.query(api.cli.v1.expenses.search, {
+				...args,
+				cursor,
+				search: "other",
+			}),
+			"INVALID_INPUT"
+		);
+		await expectCliError(
+			owner.client.query(api.cli.v1.expenses.search, {
+				...args,
+				cursor,
+				limit: 20,
+			}),
+			"INVALID_INPUT"
+		);
+		await expectCliError(
+			owner.client.query(api.cli.v1.expenses.list, { cursor }),
+			"INVALID_INPUT"
+		);
+		const unfiltered = await owner.client.query(api.cli.v1.expenses.search, {
+			limit: 1,
+			search: "rail pass",
+		});
+		if (!unfiltered.nextCursor) {
+			throw new Error("Expected a search cursor");
+		}
+		await expectCliError(
+			other.client.query(api.cli.v1.expenses.search, {
+				cursor: unfiltered.nextCursor,
+				limit: 1,
+				search: "rail pass",
+			}),
+			"INVALID_INPUT"
+		);
+
+		const seenIds: string[] = [];
+		let page = first;
+		for (let window = 1; page.nextCursor && window <= 6; window += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: Each request needs the previous page cursor.
+			page = await owner.client.query(api.cli.v1.expenses.search, {
+				...args,
+				cursor: page.nextCursor,
+				search: "rail pass",
+			});
+			if (window < 4) {
+				expect(page.items).toEqual([]);
+			}
+			seenIds.push(...page.items.map((expense) => expense.id));
+		}
+		expect(page.hasMore).toBe(false);
+		expect(seenIds).toHaveLength(expectedIds.length);
+		expect(new Set(seenIds)).toEqual(new Set(expectedIds));
+
+		const tied = await owner.client.query(api.cli.v1.expenses.search, {
+			...args,
+			limit: 1,
+			to: "2026-02-11",
+		});
+		if (!tied.nextCursor) {
+			throw new Error("Expected a continuation for tied dates");
+		}
+		const second = await owner.client.query(api.cli.v1.expenses.search, {
+			...args,
+			cursor: tied.nextCursor,
+			limit: 1,
+			to: "2026-02-11",
+		});
+		expect(
+			new Set([...tied.items, ...second.items].map((expense) => expense.id))
+		).toEqual(new Set(expectedIds));
+	});
+
+	it("retries an oversized search window without skipping its first or last match", async () => {
+		const test = createBackendTest();
+		const owner = await createAuthenticatedUser(test, "search-byte-limit");
+		const expected = await test.run(async ({ db }) => {
+			const row = { amount: 48, createdAt: 1, userId: owner.userId };
+			const newest = await db.insert("expenses", {
+				...row,
+				date: "2026-09-30",
+				spentOn: "Rail pass",
+			});
+			await forEachSequential([1, 2, 3, 4, 5], async (createdAt) => {
+				await db.insert("expenses", {
+					...row,
+					createdAt,
+					date: "2026-09-15",
+					spentOn: "x".repeat(450_000),
+				});
+			});
+			const oldest = await db.insert("expenses", {
+				...row,
+				date: "2026-09-01",
+				spentOn: "Rail pass",
+			});
+			return [newest, oldest];
+		});
+		const read = async (cursor?: string) =>
+			await owner.client.query(api.cli.v1.expenses.search, {
+				cursor,
+				limit: 8,
+				search: "rail pass",
+			});
+		let page = await read();
+		expect(page).toMatchObject({ hasMore: true, items: [] });
+		const seen: string[] = [];
+		await forEachSequential([1, 2, 3, 4], async () => {
+			if (page.nextCursor) {
+				page = await read(page.nextCursor);
+				seen.push(...page.items.map((expense) => expense.id));
+			}
+		});
+		expect(seen).toEqual(expected);
+		expect(page.hasMore).toBe(false);
+	});
+
+	it("matches real displayed dates, category and archived account names but not placeholders or amounts", async () => {
+		const test = createBackendTest();
+		const owner = await createAuthenticatedUser(test, "search-labels");
+		const account = await createAccount(owner.client, owner.accountType._id, {
+			key: "search-label-account",
+			name: "Travel Card",
+			startingBalance: 0,
+		});
+		const cycle = await owner.client.mutation(api.cycles.create, {
+			endDate: "2026-03-01",
+			name: "Fictional Cycle",
+			startDate: "2026-02-01",
+		});
+		if (!cycle) {
+			throw new Error("Expected a cycle");
+		}
+		const category = await owner.client.mutation(api.categories.create, {
+			cycleId: cycle._id,
+			name: "Commuting",
+		});
+		if (!category) {
+			throw new Error("Expected a category");
+		}
+		const expenseId = await test.run(async ({ db }) => {
+			await db.patch(account.id, { isArchived: true });
+			const row = {
+				amount: 48,
+				createdAt: 1,
+				date: "2026-02-11",
+				userId: owner.userId,
+			};
+			await db.insert("expenses", { ...row, date: "2026-02-12" });
+			return await db.insert("expenses", {
+				...row,
+				accountId: account.id,
+				categoryId: category._id,
+				cycleId: cycle._id,
+			});
+		});
+		await forEachSequential(
+			["2026-02-11", "AVEL CARD", "ommut"],
+			async (search) => {
+				const page = await owner.client.query(api.cli.v1.expenses.search, {
+					search,
+				});
+				expect(page.items.map((expense) => expense.id)).toEqual([expenseId]);
+			}
+		);
+		await forEachSequential(
+			[
+				"48",
+				"Unassigned",
+				"Uncategorized",
+				"Fictional Cycle",
+				"card commuting",
+			],
+			async (search) => {
+				expect(
+					await owner.client.query(api.cli.v1.expenses.search, { search })
+				).toEqual({
+					hasMore: false,
+					items: [],
+					nextCursor: null,
+				});
+			}
+		);
+		expect(
+			(
+				await owner.client.query(api.cli.v1.expenses.search, {
+					search: "card",
+					unassigned: true,
+				})
+			).items
+		).toEqual([]);
+	});
+
+	it("totals only owned expenses matching inclusive dates and every tag", async () => {
+		const test = createBackendTest();
+		const owner = await createAuthenticatedUser(test, "total-owner");
+		const other = await createAuthenticatedUser(test, "total-other");
+		const firstTag = await owner.client.mutation(api.tags.create, {
+			name: "Travel",
+		});
+		const secondTag = await owner.client.mutation(api.tags.create, {
+			name: "Work",
+		});
+		const foreignTag = await other.client.mutation(api.tags.create, {
+			name: "Foreign",
+		});
+		await test.run(async ({ db }) => {
+			await db.patch(owner.userId, { currency: "INR" });
+			const rows = [
+				{
+					amount: 12.24,
+					date: "2026-09-01",
+					tagIds: [firstTag, secondTag],
+					userId: owner.userId,
+				},
+				{
+					amount: 0.25,
+					date: "2026-09-30",
+					tagIds: [firstTag, secondTag],
+					userId: owner.userId,
+				},
+				{
+					amount: 100,
+					date: "2026-09-30",
+					tagIds: [firstTag],
+					userId: owner.userId,
+				},
+				{
+					amount: 100,
+					date: "2026-10-01",
+					tagIds: [firstTag, secondTag],
+					userId: owner.userId,
+				},
+				{
+					amount: 100,
+					date: "2026-09-30",
+					tagIds: [firstTag, secondTag],
+					userId: other.userId,
+				},
+			];
+			await forEachSequential(rows, async (row) => {
+				await db.insert("expenses", { ...row, createdAt: 1 });
+			});
+		});
+
+		expect(
+			await owner.client.query(api.cli.v1.expenses.totals, {
+				from: "2026-09-01",
+				tagIds: [firstTag, secondTag],
+				to: "2026-09-30",
+				unassigned: true,
+				uncategorized: true,
+			})
+		).toEqual({ amount: 12.49, currency: "INR", matchedCount: 2 });
+		expect(
+			await owner.client.query(api.cli.v1.expenses.totals, {
+				from: "2026-11-01",
+			})
+		).toEqual({
+			amount: 0,
+			currency: null,
+			matchedCount: 0,
+		});
+		await expectCliError(
+			owner.client.query(api.cli.v1.expenses.totals, { tagIds: [foreignTag] }),
+			"RESOURCE_NOT_FOUND"
+		);
+	});
+
+	it.each(["from", "to"] as const)(
+		"rejects an explicitly empty %s date bound for list, search and totals",
+		async (bound) => {
+			const test = createBackendTest();
+			const { client } = await createAuthenticatedUser(
+				test,
+				"empty-expense-date"
+			);
+			const filters = { [bound]: "" };
+			await expectCliError(
+				client.query(api.cli.v1.expenses.list, filters),
+				"INVALID_INPUT"
+			);
+			await expectCliError(
+				client.query(api.cli.v1.expenses.search, {
+					...filters,
+					search: "rail",
+				}),
+				"INVALID_INPUT"
+			);
+			await expectCliError(
+				client.query(api.cli.v1.expenses.totals, filters),
+				"INVALID_INPUT"
+			);
+		}
+	);
+
+	it("totals archived and unassigned expenses using the preferred currency", async () => {
+		const test = createBackendTest();
+		const owner = await createAuthenticatedUser(test, "total-currency");
+		const account = await createAccount(owner.client, owner.accountType._id, {
+			key: "total-archive-key",
+			name: "Archived Wallet",
+			startingBalance: 100,
+		});
+		await test.run(async ({ db }) => {
+			await db.patch(owner.userId, { currency: "USD" });
+			await db.patch(account.id, { isArchived: true });
+			const common = { createdAt: 1, date: "2026-09-01", userId: owner.userId };
+			await db.insert("expenses", {
+				...common,
+				accountId: account.id,
+				amount: 25,
+			});
+			await db.insert("expenses", { ...common, amount: 2 });
+		});
+
+		expect(
+			await owner.client.query(api.cli.v1.expenses.totals, {
+				accountId: account.id,
+			})
+		).toEqual({
+			amount: 25,
+			currency: "USD",
+			matchedCount: 1,
+		});
+		expect(await owner.client.query(api.cli.v1.expenses.totals, {})).toEqual({
+			amount: 27,
+			currency: "USD",
+			matchedCount: 2,
+		});
+	});
+
+	it("succeeds at the candidate cap and rejects over-cap scans even with no matches", async () => {
+		const test = createBackendTest();
+		const owner = await createAuthenticatedUser(test, "total-cap");
+		const tag = await owner.client.mutation(api.tags.create, {
+			name: "Sparse",
+		});
+		await test.run(async ({ db }) => {
+			await forEachSequential(
+				Array.from({ length: 501 }, (_, i) => i),
+				async (i) => {
+					await db.insert("expenses", {
+						amount: 1,
+						createdAt: i,
+						date: i < 500 ? "2026-09-01" : "2026-09-02",
+						userId: owner.userId,
+					});
+				}
+			);
+		});
+
+		expect(
+			await owner.client.query(api.cli.v1.expenses.totals, { to: "2026-09-01" })
+		).toMatchObject({
+			amount: 500,
+			matchedCount: 500,
+		});
+		await expectCliError(
+			owner.client.query(api.cli.v1.expenses.totals, { tagIds: [tag] }),
+			"RESOURCE_LIMIT_EXCEEDED"
+		);
 	});
 
 	it("returns stable supporting reads and exclusive cycle boundaries", async () => {

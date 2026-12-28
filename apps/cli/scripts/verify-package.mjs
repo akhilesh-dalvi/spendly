@@ -1,5 +1,8 @@
+import { rejects } from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+	constants,
+	copyFileSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -31,6 +34,7 @@ const allowedPackageFiles = new Set([
 	"package/npm-shrinkwrap.json",
 	"package/package.json",
 ]);
+const unbundledConvexDependencyPath = /(?:^|\/)node_modules\/(?:convex|ws)$/u;
 const forbiddenDependencyProtocolPattern =
 	/^(?:catalog:|file:|link:|workspace:)/u;
 const executablePermissionPattern = /[1357]/u;
@@ -55,6 +59,53 @@ const assert = (condition, message) => {
 	}
 };
 
+const verifyInstalledConvexHttp = async (httpModuleUrl) => {
+	const { createConvexHttpSession, isConvexError } = await import(
+		httpModuleUrl.href
+	);
+	const fixtureUrl = "https://fixture.convex.cloud";
+	const session = createConvexHttpSession(fixtureUrl, "fixture-token");
+	const originalFetch = globalThis.fetch;
+	globalThis.fetch = async (url, options) => {
+		const request = new Request(url, options);
+		const body = await request.json();
+		assert(
+			request.method === "POST" &&
+				request.headers.get("Authorization") === "Bearer fixture-token" &&
+				body.path === "fixture:operation",
+			"Installed Convex HTTP session did not send the expected request"
+		);
+		if (url === `${fixtureUrl}/api/query`) {
+			return Response.json({ status: "success", value: "fixture-result" });
+		}
+		assert(
+			url === `${fixtureUrl}/api/mutation`,
+			"Unexpected Convex HTTP endpoint"
+		);
+		return Response.json(
+			{
+				errorData: "fixture-data",
+				errorMessage: "fixture error",
+				status: "error",
+			},
+			{ status: 560 }
+		);
+	};
+	try {
+		assert(
+			(await session.query("fixture:operation", {})) === "fixture-result",
+			"Installed Convex HTTP session did not decode the query result"
+		);
+		await rejects(
+			session.mutation("fixture:operation", {}),
+			(error) => isConvexError(error) && error.data === "fixture-data"
+		);
+	} finally {
+		globalThis.fetch = originalFetch;
+		session.dispose();
+	}
+};
+
 try {
 	run("node", ["scripts/verify-release-metadata.mjs"]);
 	run("npm", ["run", "build"]);
@@ -69,10 +120,17 @@ try {
 		"Tarball exceeds the 5 MiB release limit"
 	);
 	const entries = run("tar", ["-tf", tarballPath]);
-	assert(
-		entries.includes("package/dist/index.js"),
-		"Tarball is missing the CLI entry"
-	);
+	for (const path of [
+		"index.js",
+		"convex-http.js",
+		"convex-LICENSE.txt",
+		"THIRD-PARTY-NOTICES.txt",
+	]) {
+		assert(
+			entries.includes(`package/dist/${path}\n`),
+			`Tarball is missing ${path}`
+		);
+	}
 	const entryList = entries.trim().split("\n");
 	assert(
 		entryList.every(
@@ -192,8 +250,20 @@ try {
 			cwd: consumerDirectory,
 		}
 	);
+	const consumerLock = JSON.parse(
+		readFileSync(join(consumerDirectory, "package-lock.json"), "utf8")
+	);
+	assert(
+		!Object.keys(consumerLock.packages).some((path) =>
+			unbundledConvexDependencyPath.test(path)
+		),
+		"Installing Spendly must not install Convex or ws"
+	);
 	const installedConfigUrl = pathToFileURL(
 		join(consumerDirectory, "node_modules", "spendly", "dist", "config.js")
+	);
+	await verifyInstalledConvexHttp(
+		new URL("./convex-http.js", installedConfigUrl)
 	);
 	const { PRODUCTION_CONFIG: installedConfig } = await import(
 		installedConfigUrl.href
@@ -242,6 +312,180 @@ try {
 		"Production help exposed development-only commands"
 	);
 
+	const categoryEditHelp = run(binaryPath, ["categories", "edit", "--help"], {
+		cwd: verificationDirectory,
+	});
+	assert(
+		categoryEditHelp.includes("--if-edit-snapshot") &&
+			categoryEditHelp.includes("--clear-category-type") &&
+			categoryEditHelp.includes("--clear-planned-amount"),
+		"Installed binary did not expose categories edit help"
+	);
+
+	for (const action of ["hide", "restore"]) {
+		const visibilityHelp = run(binaryPath, ["categories", action, "--help"], {
+			cwd: verificationDirectory,
+		});
+		assert(
+			visibilityHelp.includes("<category-id>") &&
+				visibilityHelp.includes("--dry-run") &&
+				visibilityHelp.includes("--if-edit-snapshot") &&
+				visibilityHelp.includes("--idempotency-key"),
+			`Installed binary did not expose guarded categories ${action} help`
+		);
+	}
+
+	const categoryDeleteHelp = run(
+		binaryPath,
+		["categories", "delete", "--help"],
+		{
+			cwd: verificationDirectory,
+		}
+	);
+	assert(
+		categoryDeleteHelp.includes("<category-id>") &&
+			categoryDeleteHelp.includes("--dry-run") &&
+			categoryDeleteHelp.includes("--include-expenses") &&
+			categoryDeleteHelp.includes("--confirmation-token") &&
+			categoryDeleteHelp.includes("--idempotency-key"),
+		"Installed binary did not expose guarded categories delete help"
+	);
+	const categoryTypeDeleteHelp = run(
+		binaryPath,
+		["category-types", "delete", "--help"],
+		{ cwd: verificationDirectory }
+	);
+	assert(
+		categoryTypeDeleteHelp.includes("--dry-run") &&
+			categoryTypeDeleteHelp.includes("--include-categories") &&
+			categoryTypeDeleteHelp.includes("--confirmation-token") &&
+			categoryTypeDeleteHelp.includes("--idempotency-key"),
+		"Installed binary did not expose guarded category-types delete help"
+	);
+
+	const categoryTypeAddHelp = run(
+		binaryPath,
+		["category-types", "add", "--help"],
+		{ cwd: verificationDirectory }
+	);
+	assert(
+		categoryTypeAddHelp.includes("--color") &&
+			categoryTypeAddHelp.includes("--dry-run") &&
+			categoryTypeAddHelp.includes("--idempotency-key"),
+		"Installed binary did not expose category-types add help"
+	);
+
+	const accountTypeAddHelp = run(
+		binaryPath,
+		["account-types", "add", "--help"],
+		{ cwd: verificationDirectory }
+	);
+	assert(
+		accountTypeAddHelp.includes("--balance-nature") &&
+			accountTypeAddHelp.includes("--dry-run") &&
+			accountTypeAddHelp.includes("--idempotency-key"),
+		"Installed binary did not expose account-types add help"
+	);
+
+	const accountTypeEditHelp = run(
+		binaryPath,
+		["account-types", "edit", "--help"],
+		{ cwd: verificationDirectory }
+	);
+	assert(
+		accountTypeEditHelp.includes("--icon") &&
+			accountTypeEditHelp.includes("--color") &&
+			accountTypeEditHelp.includes("--balance-nature") &&
+			accountTypeEditHelp.includes("--if-edit-snapshot") &&
+			accountTypeEditHelp.includes("--idempotency-key") &&
+			accountTypeEditHelp.includes("--dry-run"),
+		"Installed binary did not expose account-types edit help"
+	);
+
+	const tagAddHelp = run(binaryPath, ["tags", "add", "--help"], {
+		cwd: verificationDirectory,
+	});
+	assert(
+		tagAddHelp.includes("--name") &&
+			tagAddHelp.includes("--dry-run") &&
+			tagAddHelp.includes("--idempotency-key"),
+		"Installed binary did not expose tags add help"
+	);
+
+	const tagRenameHelp = run(binaryPath, ["tags", "rename", "--help"], {
+		cwd: verificationDirectory,
+	});
+	assert(
+		tagRenameHelp.includes("<tag-id>") &&
+			tagRenameHelp.includes("--name") &&
+			tagRenameHelp.includes("--if-edit-snapshot") &&
+			tagRenameHelp.includes("--idempotency-key") &&
+			tagRenameHelp.includes("--dry-run"),
+		"Installed binary did not expose tags rename help"
+	);
+
+	const helpChecks = [
+		{
+			argument: "<code>",
+			options: ["--dry-run", "--if-edit-snapshot", "--idempotency-key"],
+			path: ["settings", "set-currency"],
+		},
+		{ argument: "<key>", options: [], path: ["expenses", "save-status"] },
+		{
+			options: ["--if-preferred-currency", "--if-balance-nature"],
+			path: ["accounts", "add"],
+		},
+		{
+			options: ["--if-preferred-currency", "--if-revision"],
+			path: ["accounts", "adjust-balance"],
+		},
+		{
+			options: [
+				"--if-preferred-currency",
+				"--if-from-revision",
+				"--if-to-revision",
+			],
+			path: ["accounts", "transfer"],
+		},
+		{
+			options: ["--cycle-id", "--if-preferred-currency", "--dry-run"],
+			path: ["categories", "add"],
+		},
+		{ options: ["--if-preferred-currency"], path: ["expenses", "add"] },
+		{
+			options: ["--if-preferred-currency", "--if-revision"],
+			path: ["expenses", "edit"],
+		},
+		{
+			options: [
+				"--if-preferred-currency",
+				"--if-revision",
+				"--confirmation-token",
+			],
+			path: ["expenses", "delete"],
+		},
+	];
+	for (const { path, argument, options } of helpChecks) {
+		const command = path.join(" ");
+		const commandHelp = run(binaryPath, [...path, "--help"], {
+			cwd: verificationDirectory,
+		});
+		const lines = commandHelp.split(/\r?\n/u);
+		const usage = lines.find((line) =>
+			line.startsWith(`Usage: spendly ${command} `)
+		);
+		assert(
+			usage && (!argument || usage.includes(argument)),
+			`Installed binary did not expose ${command} usage`
+		);
+		for (const option of options) {
+			assert(
+				lines.some((line) => line.startsWith(`  ${option} `)),
+				`Installed binary did not expose ${option} in ${command} help`
+			);
+		}
+	}
+
 	const invalidCommand = spawnSync(binaryPath, ["--json", "unknown"], {
 		cwd: verificationDirectory,
 		encoding: "utf8",
@@ -261,6 +505,14 @@ try {
 		"JSON error code is unstable"
 	);
 
+	const outputDirectory = process.env.SPENDLY_VERIFIED_PACK_DIR;
+	if (outputDirectory) {
+		copyFileSync(
+			tarballPath,
+			join(outputDirectory, tarballName),
+			constants.COPYFILE_EXCL
+		);
+	}
 	process.stdout.write(
 		`Verified ${tarballName} outside the repository: metadata, size, files, lock, executable, install, version, help, JSON, and exit codes passed.\n`
 	);

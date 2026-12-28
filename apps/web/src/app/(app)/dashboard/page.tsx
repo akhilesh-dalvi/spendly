@@ -188,7 +188,7 @@ export default function DashboardPage() {
 							</DialogContent>
 						</Dialog>
 					}
-					description="Create a cycle for this period to start tracking your expenses."
+					description="Create a cycle to see spending totals and budgets for this period."
 					icon={<Calendar className="h-12 w-12" />}
 					title="No active cycle"
 				/>

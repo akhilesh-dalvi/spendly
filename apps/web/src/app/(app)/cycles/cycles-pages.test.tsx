@@ -216,7 +216,7 @@ describe("cycles index route", () => {
 		);
 		expect(screen.getByText("Days Left")).toBeInTheDocument();
 		expect(screen.getByText("$25.00 / $100.00")).toBeInTheDocument();
-		expect(screen.getByText("Current Cycle")).toBeInTheDocument();
+		expect(screen.getByText("Current cycle")).toBeInTheDocument();
 		const interaction = userEvent.setup();
 		await interaction.click(screen.getByRole("button", { name: "History" }));
 		let links = screen
@@ -285,7 +285,7 @@ describe("cycles index route", () => {
 			screen.getByText("No cycles match these filters")
 		).toBeInTheDocument();
 		await interaction.click(
-			screen.getByRole("button", { name: "Reset Filters" })
+			screen.getByRole("button", { name: "Reset filters" })
 		);
 		expect(screen.getByRole("link", { name: JUNE_LABEL })).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "All" })).toHaveAttribute(
@@ -296,6 +296,36 @@ describe("cycles index route", () => {
 });
 
 describe("new and edit cycle routes", () => {
+	it.each(["back", "list"] as const)(
+		"abandons a copy-none draft through %s navigation without saving",
+		async (navigation) => {
+			render(<NewCyclePage />);
+			const interaction = userEvent.setup();
+			await interaction.click(screen.getByRole("combobox"));
+			await interaction.click(
+				screen.getByRole("option", { name: "July budget" })
+			);
+			await interaction.click(
+				screen.getByRole("checkbox", { name: "Select all categories" })
+			);
+			expect(
+				screen.getByText("0 of 1 selected — No categories will be copied.")
+			).toBeVisible();
+			await interaction.click(
+				screen.getByRole("button", {
+					name: navigation === "back" ? "" : "View all cycles",
+				})
+			);
+			if (navigation === "back") {
+				expect(mocks.back).toHaveBeenCalledOnce();
+			} else {
+				expect(mocks.push).toHaveBeenCalledWith("/cycles");
+			}
+			expect(mocks.create).not.toHaveBeenCalled();
+			expect(mocks.update).not.toHaveBeenCalled();
+		}
+	);
+
 	it("creates with the real form and provides back/list navigation", async () => {
 		render(<NewCyclePage />);
 		const interaction = userEvent.setup();
@@ -318,7 +348,7 @@ describe("new and edit cycle routes", () => {
 
 	it("loads edit data, saves the real form, and navigates to the edited cycle", async () => {
 		await renderEdit();
-		expect(screen.getByLabelText("Cycle Name")).toHaveValue("July budget");
+		expect(screen.getByLabelText("Cycle name")).toHaveValue("July budget");
 		const interaction = userEvent.setup();
 		await interaction.click(screen.getByRole("button", { name: "" }));
 		expect(mocks.back).toHaveBeenCalledOnce();
@@ -339,7 +369,7 @@ describe("new and edit cycle routes", () => {
 	it("shows edit loading without rendering a form", async () => {
 		fixture(api.cycles.get, undefined);
 		await renderEdit();
-		expect(screen.queryByLabelText("Cycle Name")).not.toBeInTheDocument();
+		expect(screen.queryByLabelText("Cycle name")).not.toBeInTheDocument();
 		expect(mocks.query).toHaveBeenCalledWith(getFunctionName(api.cycles.get), {
 			cycleId,
 		});
@@ -435,7 +465,7 @@ describe("cycle detail route", () => {
 		await renderDetail();
 		expect(screen.getByText(label)).toBeInTheDocument();
 		if (planned === 0) {
-			expect(screen.getByText("—")).toBeInTheDocument();
+			expect(screen.getByText("-")).toBeInTheDocument();
 		} else {
 			expect(screen.getByText("$20.00")).toBeInTheDocument();
 			expect(screen.getByText("(120%)")).toBeInTheDocument();

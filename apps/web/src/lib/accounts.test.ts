@@ -35,11 +35,8 @@ describe("account action errors", () => {
 			"This account is archived. Reactivate it before changing its balance."
 		);
 		expect(
-			getAccountActionErrorMessage(
-				{ data: "TRANSFER_CURRENCY_MISMATCH" },
-				"Failed"
-			)
-		).toBe("Transfers require both accounts to use the same currency.");
+			getAccountActionErrorMessage({ data: "TRANSFER_SAME_ACCOUNT" }, "Failed")
+		).toBe("Choose a different destination account.");
 	});
 
 	it.each([

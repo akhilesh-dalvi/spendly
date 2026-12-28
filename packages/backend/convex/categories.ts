@@ -20,6 +20,20 @@ interface OnboardingCategoryInput {
 	plannedAmount?: number;
 }
 
+const validateCategoryTypeAssignment = async (
+	ctx: MutationCtx,
+	typeId: Id<"category_types"> | undefined,
+	userId: Id<"users">
+): Promise<void> => {
+	if (typeId === undefined) {
+		return;
+	}
+	const type = await ctx.db.get(typeId);
+	if (!type || type.userId !== userId) {
+		throw new ConvexError("UNAUTHORIZED");
+	}
+};
+
 const validateOnboardingCategory = async (
 	ctx: MutationCtx,
 	category: OnboardingCategoryInput,
@@ -31,13 +45,7 @@ const validateOnboardingCategory = async (
 	) {
 		throw new ConvexError("INVALID_PLANNED_AMOUNT");
 	}
-	if (!category.categoryTypeId) {
-		return;
-	}
-	const categoryType = await ctx.db.get(category.categoryTypeId);
-	if (!categoryType || categoryType.userId !== userId) {
-		throw new ConvexError("UNAUTHORIZED");
-	}
+	await validateCategoryTypeAssignment(ctx, category.categoryTypeId, userId);
 };
 
 const persistOnboardingCategory = async (
@@ -372,6 +380,7 @@ export const create = mutation({
 	handler: async (ctx, args) => {
 		const user = await getCurrentUser(ctx);
 		await validateCycleOwnership(ctx, args.cycleId, user._id);
+		await validateCategoryTypeAssignment(ctx, args.categoryTypeId, user._id);
 
 		let { order } = args;
 		if (order === undefined) {
@@ -479,6 +488,7 @@ export const update = mutation({
 			updates.name = args.name;
 		}
 		if (args.categoryTypeId !== undefined) {
+			await validateCategoryTypeAssignment(ctx, args.categoryTypeId, user._id);
 			updates.categoryTypeId = args.categoryTypeId;
 		}
 		if (args.plannedAmount !== undefined) {

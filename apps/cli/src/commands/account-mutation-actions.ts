@@ -1,6 +1,7 @@
 import type { Command } from "commander";
 import type { BackendCommandContext } from "../client/convex-client.js";
 import {
+	type AccountCreateProposal,
 	accountCreateProposalSchema,
 	accountCreateResultSchema,
 	accountUpdatePreviewArraySchema,
@@ -15,6 +16,7 @@ import {
 	parseAmount,
 	parseBalance,
 	parseRevision,
+	preferredCurrencyCommitFields,
 	resolveIdempotencyKey,
 	validateMutationText,
 } from "../domain/mutation-input.js";
@@ -68,6 +70,8 @@ interface AccountAddOptions {
 	date?: string;
 	dryRun?: boolean;
 	idempotencyKey?: string;
+	ifBalanceNature?: AccountCreateProposal["accountType"]["balanceNature"];
+	ifPreferredCurrency?: string;
 	name?: string;
 	startingBalance?: string;
 }
@@ -90,6 +94,7 @@ interface AccountLifecycleOptions {
 interface BalanceAdjustmentOptions extends AccountLifecycleOptions {
 	balance?: string;
 	date?: string;
+	ifPreferredCurrency?: string;
 	note?: string;
 }
 
@@ -101,6 +106,7 @@ interface TransferOptions {
 	fromAccountId?: string;
 	idempotencyKey?: string;
 	ifFromRevision?: string;
+	ifPreferredCurrency?: string;
 	ifToRevision?: string;
 	note?: string;
 	toAccount?: string;
@@ -196,6 +202,32 @@ const throwRevisionGuidance = (
 		);
 	}
 	throw error;
+};
+
+const accountCreateGuards = (
+	options: AccountAddOptions,
+	preview?: AccountCreateProposal
+) => {
+	const { ifBalanceNature } = options;
+	if (
+		ifBalanceNature &&
+		preview &&
+		ifBalanceNature !== preview.accountType.balanceNature
+	) {
+		throw new CliError(
+			"ACCOUNT_TYPE_BALANCE_NATURE_CONFLICT",
+			"The account type's balance nature no longer matches the reviewed request; review a fresh preview"
+		);
+	}
+	const expectedBalanceNature =
+		ifBalanceNature ?? preview?.accountType.balanceNature;
+	return {
+		...preferredCurrencyCommitFields(
+			options.ifPreferredCurrency,
+			preview?.preferredCurrency
+		),
+		...(expectedBalanceNature ? { expectedBalanceNature } : {}),
+	};
 };
 
 export const runAccountAdd = async (
@@ -295,6 +327,7 @@ export const runAccountAdd = async (
 			name,
 			startingBalance,
 		};
+		let guards = accountCreateGuards(options);
 		if (dryRun || prompter) {
 			const proposal = await mutationParsed({
 				args: input,
@@ -302,6 +335,7 @@ export const runAccountAdd = async (
 				name: "accounts.previewCreate",
 				schema: accountCreateProposalSchema,
 			});
+			guards = accountCreateGuards(options, proposal);
 			if (dryRun) {
 				writeMutationSuccess({
 					context,
@@ -320,7 +354,7 @@ export const runAccountAdd = async (
 			});
 		}
 		const result = await commitParsed({
-			args: { ...input, idempotencyKey },
+			args: { ...input, ...guards, idempotencyKey },
 			context,
 			idempotencyKey,
 			name: "accounts.create",
@@ -891,6 +925,9 @@ export const runBalanceAdjustment = async (
 			newBalance,
 			...(note === undefined ? {} : { note }),
 		};
+		let currencyGuard = preferredCurrencyCommitFields(
+			options.ifPreferredCurrency
+		);
 		try {
 			if (dryRun || prompter) {
 				const preview = await mutationParsed({
@@ -899,6 +936,10 @@ export const runBalanceAdjustment = async (
 					name: "accounts.previewBalanceAdjustment",
 					schema: balanceAdjustmentPreviewSchema,
 				});
+				currencyGuard = preferredCurrencyCommitFields(
+					options.ifPreferredCurrency,
+					preview.preferredCurrency
+				);
 				if (dryRun) {
 					writeMutationSuccess({
 						context,
@@ -917,7 +958,7 @@ export const runBalanceAdjustment = async (
 				});
 			}
 			const result = await commitParsed({
-				args: { ...input, idempotencyKey },
+				args: { ...input, ...currencyGuard, idempotencyKey },
 				context,
 				idempotencyKey,
 				name: "accounts.adjustBalance",
@@ -1041,9 +1082,7 @@ export const runAccountTransfer = async (
 						accounts,
 						context,
 						include: (account) =>
-							!account.isArchived &&
-							account.id !== fromAccount.id &&
-							account.currency === fromAccount.currency,
+							!account.isArchived && account.id !== fromAccount.id,
 						message: "Choose the destination account",
 						prompter: requirePrompter(prompter),
 					});
@@ -1088,6 +1127,9 @@ export const runAccountTransfer = async (
 			...(note === undefined ? {} : { note }),
 			toAccountId: toAccount.id,
 		};
+		let currencyGuard = preferredCurrencyCommitFields(
+			options.ifPreferredCurrency
+		);
 		try {
 			if (dryRun || prompter) {
 				const preview = await mutationParsed({
@@ -1096,6 +1138,10 @@ export const runAccountTransfer = async (
 					name: "accounts.previewTransfer",
 					schema: transferPreviewSchema,
 				});
+				currencyGuard = preferredCurrencyCommitFields(
+					options.ifPreferredCurrency,
+					preview.preferredCurrency
+				);
 				if (dryRun) {
 					writeMutationSuccess({
 						context,
@@ -1119,7 +1165,7 @@ export const runAccountTransfer = async (
 				});
 			}
 			const result = await commitParsed({
-				args: { ...input, idempotencyKey },
+				args: { ...input, ...currencyGuard, idempotencyKey },
 				context,
 				idempotencyKey,
 				name: "accounts.transfer",

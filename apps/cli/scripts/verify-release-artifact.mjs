@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { verifyProductionShrinkwrap } from "./verify-production-shrinkwrap.mjs";
@@ -107,11 +107,34 @@ export const verifyReleaseArtifact = (
 	return { commit, hash, tarball, version };
 };
 
+export const readCandidateArtifact = (
+	environment,
+	directory = "release-artifacts"
+) => {
+	validateReleaseInputs(environment);
+	const tarball = `spendly-${environment.RELEASE_VERSION}.tgz`;
+	const record = readFileSync(join(directory, "SHA256SUMS"), "utf8").trim();
+	const [hash] = record.split("  ", 1);
+	return verifyReleaseArtifact(
+		{ ...environment, SHA256: hash, TARBALL: tarball },
+		directory
+	);
+};
+
 if (
 	process.argv[1] &&
 	import.meta.url === pathToFileURL(resolve(process.argv[1])).href
 ) {
-	const result = verifyReleaseArtifact(process.env);
+	const result =
+		process.argv[2] === "--read-candidate"
+			? readCandidateArtifact(process.env)
+			: verifyReleaseArtifact(process.env);
+	if (process.argv[2] === "--read-candidate") {
+		appendFileSync(
+			process.env.GITHUB_OUTPUT,
+			`tarball=${result.tarball}\nsha256=${result.hash}\n`
+		);
+	}
 	process.stdout.write(
 		`Verified ${result.tarball}: ${result.hash} at ${result.commit}.\n`
 	);

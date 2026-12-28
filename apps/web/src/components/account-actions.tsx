@@ -53,6 +53,7 @@ import {
 	getAccountActionErrorMessage,
 	type ResolvedAccount,
 } from "@/lib/accounts";
+import { getCurrencySymbol } from "@/lib/currencies";
 import { reportError } from "@/lib/report-error";
 
 type Account = ResolvedAccount;
@@ -81,22 +82,10 @@ interface TransferDialogProps extends DialogControlProps {
 	defaultCurrency: string;
 }
 
-const getAccountCurrency = (account: Account, defaultCurrency: string) =>
-	account.currency ?? defaultCurrency;
-
-const getEligibleTransferAccounts = (
-	account: Account,
-	accounts: Account[],
-	defaultCurrency: string
-) => {
-	const sourceCurrency = getAccountCurrency(account, defaultCurrency);
-	return accounts.filter(
-		(candidate) =>
-			candidate._id !== account._id &&
-			!candidate.isArchived &&
-			getAccountCurrency(candidate, defaultCurrency) === sourceCurrency
+const getEligibleTransferAccounts = (account: Account, accounts: Account[]) =>
+	accounts.filter(
+		(candidate) => candidate._id !== account._id && !candidate.isArchived
 	);
-};
 
 function NegativeBalanceWarning({
 	balance,
@@ -225,16 +214,29 @@ function BalanceAdjustmentDialog({
 							<FieldLabel htmlFor="adjusted-balance">
 								Actual balance ({currency})
 							</FieldLabel>
-							<Input
-								aria-invalid={Boolean(balanceError)}
-								autoFocus
-								id="adjusted-balance"
-								inputMode="decimal"
-								onChange={changeBalance}
-								step="0.01"
-								type="number"
-								value={newBalance}
-							/>
+							<div className="relative">
+								<span
+									aria-hidden="true"
+									className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-foreground text-sm"
+								>
+									{getCurrencySymbol(currency)}
+								</span>
+								<Input
+									aria-invalid={Boolean(balanceError)}
+									autoFocus
+									className={
+										getCurrencySymbol(currency).length > 1
+											? "pl-11 tabular-nums"
+											: "pl-7 tabular-nums"
+									}
+									id="adjusted-balance"
+									inputMode="decimal"
+									onChange={changeBalance}
+									step="0.01"
+									type="number"
+									value={newBalance}
+								/>
+							</div>
 							<FieldDescription>
 								Current Spendly balance:{" "}
 								{formatAccountMoney(account.currentBalance, currency)}
@@ -320,10 +322,10 @@ function TransferDialog({
 	const [amountError, setAmountError] = useState<string>();
 	const [destinationError, setDestinationError] = useState<string>();
 	const [isSubmitting, setIsSubmitting] = useState(false);
-	const currency = getAccountCurrency(account, defaultCurrency);
+	const currency = defaultCurrency;
 	const eligibleAccounts = useMemo(
-		() => getEligibleTransferAccounts(account, accounts, defaultCurrency),
-		[account, accounts, defaultCurrency]
+		() => getEligibleTransferAccounts(account, accounts),
+		[account, accounts]
 	);
 	const parsedAmount = Number(amount);
 	const hasValidAmount =
@@ -432,8 +434,8 @@ function TransferDialog({
 				<DialogHeader>
 					<DialogTitle>Transfer from {account.name}</DialogTitle>
 					<DialogDescription>
-						Move money between active {currency} accounts. Both account balances
-						will update together.
+						Move money between active accounts. Both account balances will
+						update together.
 					</DialogDescription>
 				</DialogHeader>
 
@@ -483,7 +485,7 @@ function TransferDialog({
 							</Select>
 							{eligibleAccounts.length === 0 ? (
 								<FieldDescription>
-									Create another active {currency} account before transferring.
+									Create another active account before transferring.
 								</FieldDescription>
 							) : null}
 							<FieldError>{destinationError}</FieldError>
@@ -493,16 +495,29 @@ function TransferDialog({
 							<FieldLabel htmlFor="transfer-amount">
 								Amount ({currency})
 							</FieldLabel>
-							<Input
-								aria-invalid={Boolean(amountError)}
-								id="transfer-amount"
-								inputMode="decimal"
-								min="0.01"
-								onChange={changeAmount}
-								step="0.01"
-								type="number"
-								value={amount}
-							/>
+							<div className="relative">
+								<span
+									aria-hidden="true"
+									className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-foreground text-sm"
+								>
+									{getCurrencySymbol(currency)}
+								</span>
+								<Input
+									aria-invalid={Boolean(amountError)}
+									className={
+										getCurrencySymbol(currency).length > 1
+											? "pl-11 tabular-nums"
+											: "pl-7 tabular-nums"
+									}
+									id="transfer-amount"
+									inputMode="decimal"
+									min="0.01"
+									onChange={changeAmount}
+									step="0.01"
+									type="number"
+									value={amount}
+								/>
+							</div>
 							<FieldDescription>
 								Available balance:{" "}
 								{formatAccountMoney(account.currentBalance, currency)}
@@ -577,7 +592,7 @@ export function AccountActionDialogs({
 	presentation,
 }: AccountActionDialogsProps) {
 	const [activeDialog, setActiveDialog] = useState<ActiveDialog>();
-	const currency = getAccountCurrency(account, defaultCurrency);
+	const currency = defaultCurrency;
 	const openAdjust = useCallback(() => setActiveDialog("adjust"), []);
 	const openTransfer = useCallback(() => setActiveDialog("transfer"), []);
 	const closeDialog = useCallback((open: boolean) => {

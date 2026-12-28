@@ -73,8 +73,6 @@ export default defineSchema({
 		accountTypeId: v.id("account_types"),
 		createdAt: v.number(),
 		createdSource: v.optional(actionSourceValidator),
-		// Legacy field retained for deployed rows; new accounts use the user's currency.
-		currency: v.optional(v.string()),
 		currentBalance: v.number(),
 		isArchived: v.optional(v.boolean()),
 		lastModifiedSource: v.optional(actionSourceValidator),
@@ -217,6 +215,7 @@ export default defineSchema({
 		plannedAmount: v.optional(v.number()),
 		userId: v.id("users"), // Denormalized for querying.
 	})
+		.index("by_categoryTypeId", ["categoryTypeId"])
 		.index("by_cycleId", ["cycleId"])
 		.index("by_userId", ["userId"]),
 
@@ -229,6 +228,36 @@ export default defineSchema({
 	})
 		.index("by_userId", ["userId"])
 		.index("by_userId_order", ["userId", "order"]),
+
+	cli_account_type_deletion_confirmations: defineTable({
+		accountTypeId: v.id("account_types"),
+		expiresAt: v.number(),
+		snapshot: v.string(),
+		usedAt: v.optional(v.number()),
+		userId: v.id("users"),
+	})
+		.index("by_userId", ["userId"])
+		.index("by_expiresAt", ["expiresAt"]),
+
+	cli_category_deletion_confirmations: defineTable({
+		categoryId: v.id("categories"),
+		expiresAt: v.number(),
+		snapshot: v.string(),
+		usedAt: v.optional(v.number()),
+		userId: v.id("users"),
+	})
+		.index("by_userId", ["userId"])
+		.index("by_expiresAt", ["expiresAt"]),
+
+	cli_category_type_deletion_confirmations: defineTable({
+		categoryTypeId: v.id("category_types"),
+		expiresAt: v.number(),
+		snapshot: v.string(),
+		usedAt: v.optional(v.number()),
+		userId: v.id("users"),
+	})
+		.index("by_userId", ["userId"])
+		.index("by_expiresAt", ["expiresAt"]),
 
 	cli_cycle_deletion_confirmations: defineTable({
 		categorySnapshot: v.string(),
@@ -263,6 +292,16 @@ export default defineSchema({
 		userId: v.id("users"),
 	})
 		.index("by_userId_key", ["userId", "key"])
+		.index("by_expiresAt", ["expiresAt"]),
+
+	cli_tag_deletion_confirmations: defineTable({
+		expiresAt: v.number(),
+		snapshot: v.string(),
+		tagId: v.id("tags"),
+		usedAt: v.optional(v.number()),
+		userId: v.id("users"),
+	})
+		.index("by_userId", ["userId"])
 		.index("by_expiresAt", ["expiresAt"]),
 
 	expense_cycles: defineTable({

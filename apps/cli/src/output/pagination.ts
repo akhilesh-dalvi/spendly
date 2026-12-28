@@ -40,6 +40,7 @@ export const buildContinuationCommand = (options: {
 		["from", "from"],
 		["to", "to"],
 		["limit", "limit"],
+		["withSource", "with-source"],
 	] as const;
 	for (const [key, flag] of orderedOptions) {
 		appendOption(parts, flag, options.args[key]);

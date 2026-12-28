@@ -13,11 +13,17 @@ import {
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
-interface DatePickerProps {
+interface DatePickerProps
+	extends Pick<
+		React.ComponentProps<"button">,
+		"aria-describedby" | "aria-invalid" | "id"
+	> {
 	captionLayout?: React.ComponentProps<typeof Calendar>["captionLayout"];
 	className?: string;
 	date?: Date;
 	disabled?: boolean;
+	label?: string;
+	maxDate?: Date;
 	onDateChange: (date: Date | undefined) => void;
 	placeholder?: string;
 }
@@ -29,11 +35,17 @@ export function DatePicker({
 	className,
 	disabled,
 	captionLayout,
+	label,
+	maxDate,
+	...triggerProps
 }: DatePickerProps) {
+	const displayDate = date ? format(date, "PPP") : placeholder;
 	return (
 		<Popover>
 			<PopoverTrigger asChild>
 				<Button
+					{...triggerProps}
+					aria-label={label ? `${label}: ${displayDate}` : undefined}
 					className={cn(
 						"w-full justify-start text-left font-normal",
 						className
@@ -44,12 +56,15 @@ export function DatePicker({
 					variant="outline"
 				>
 					<CalendarIcon className="mr-2 h-4 w-4" />
-					{date ? format(date, "PPP") : <span>{placeholder}</span>}
+					{displayDate}
 				</Button>
 			</PopoverTrigger>
 			<PopoverContent align="start" className="w-auto p-0">
 				<Calendar
 					captionLayout={captionLayout}
+					defaultMonth={date}
+					disabled={maxDate ? { after: maxDate } : undefined}
+					endMonth={maxDate}
 					initialFocus
 					mode="single"
 					onSelect={onDateChange}

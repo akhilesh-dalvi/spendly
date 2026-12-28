@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query } from "../../_generated/server";
-import { resolveAccountTypeMetadata } from "../../accountTypeHelpers";
+import { accountTypeBalanceNatureValidator } from "../../accountTypeValidators";
 import {
 	commitAccountArchive,
 	commitAccountCreate,
@@ -15,12 +15,20 @@ import {
 	prepareDefaultAccount,
 	prepareTransfer,
 } from "../../domain/accountOperations";
-import { resolveCliActionSource } from "../../domain/actionSource";
+import {
+	type ActionSource,
+	actionSourceValidator,
+	resolveCliActionSource,
+} from "../../domain/actionSource";
 import { executeIdempotentMutation } from "../../domain/idempotency";
 import { INITIAL_REVISION } from "../../domain/revisions";
 import { getCurrentUser, validateAccountOwnership } from "../../helpers";
 import { forEachSequential } from "../../lib/async";
 import { withCliErrors } from "./errors";
+import {
+	assertExpectedPreferredCurrency,
+	getEffectivePreferredCurrency,
+} from "./financialCurrency";
 import { presentAccount, presentTransaction } from "./presenters";
 import {
 	accountCreateProposalValidator,
@@ -81,8 +89,30 @@ export const list = query({
 	returns: v.array(accountSummaryValidator),
 });
 
+const presentAccountActionSource = (account: {
+	createdSource?: ActionSource;
+	lastModifiedSource?: ActionSource;
+}) => {
+	if (account.lastModifiedSource !== undefined) {
+		return {
+			basis: "last_modified",
+			origin: account.lastModifiedSource,
+		} as const;
+	}
+	if (account.createdSource !== undefined) {
+		return {
+			basis: "creation_fallback",
+			origin: account.createdSource,
+		} as const;
+	}
+	return null;
+};
+
 export const get = query({
-	args: { accountId: v.id("accounts") },
+	args: {
+		accountId: v.id("accounts"),
+		withSource: v.optional(v.boolean()),
+	},
 	handler: async (ctx, args) =>
 		await withCliErrors(async () => {
 			const user = await getCurrentUser(ctx);
@@ -91,9 +121,28 @@ export const get = query({
 				args.accountId,
 				user._id
 			);
-			return await presentAccount(ctx, account, user);
+			return {
+				...(await presentAccount(ctx, account, user)),
+				...(args.withSource
+					? { actionSource: presentAccountActionSource(account) }
+					: {}),
+			};
 		}),
-	returns: accountSummaryValidator,
+	returns: v.object({
+		...accountSummaryValidator.fields,
+		actionSource: v.optional(
+			v.union(
+				v.null(),
+				v.object({
+					basis: v.union(
+						v.literal("last_modified"),
+						v.literal("creation_fallback")
+					),
+					origin: actionSourceValidator,
+				})
+			)
+		),
+	}),
 });
 
 export const listTransactions = query({
@@ -101,6 +150,7 @@ export const listTransactions = query({
 		accountId: v.id("accounts"),
 		cursor: v.optional(v.string()),
 		limit: v.optional(v.number()),
+		withSource: v.optional(v.boolean()),
 	},
 	handler: async (ctx, args) =>
 		await withCliErrors(async () => {
@@ -118,13 +168,34 @@ export const listTransactions = query({
 				});
 			return {
 				hasMore: !page.isDone,
-				items: page.page.map(presentTransaction),
+				items: args.withSource
+					? page.page.map((transaction) => ({
+							...presentTransaction(transaction),
+							actionSource:
+								transaction.source === undefined
+									? null
+									: { basis: "recorded" as const, origin: transaction.source },
+						}))
+					: page.page.map(presentTransaction),
 				nextCursor: page.isDone ? null : page.continueCursor,
 			};
 		}),
 	returns: v.object({
 		hasMore: v.boolean(),
-		items: v.array(accountTransactionValidator),
+		items: v.array(
+			v.object({
+				...accountTransactionValidator.fields,
+				actionSource: v.optional(
+					v.union(
+						v.null(),
+						v.object({
+							basis: v.literal("recorded"),
+							origin: actionSourceValidator,
+						})
+					)
+				),
+			})
+		),
 		nextCursor: v.union(v.string(), v.null()),
 	}),
 });
@@ -140,23 +211,20 @@ export const previewCreate = mutation({
 		await withCliErrors(async () => {
 			const user = await getCurrentUser(ctx);
 			const prepared = await prepareAccountCreate(ctx, { ...args, user });
-			const type = await resolveAccountTypeMetadata(
-				ctx,
-				prepared.accountTypeId,
-				user._id
-			);
+			const type = prepared.accountType;
 			return {
 				accountType: {
-					balanceNature: type.accountTypeBalanceNature,
-					color: type.accountTypeColor,
-					icon: type.accountTypeIcon,
-					id: prepared.accountTypeId,
-					name: type.accountTypeName,
+					balanceNature: type.balanceNature,
+					color: type.color ?? null,
+					icon: type.icon ?? null,
+					id: type._id,
+					name: type.name,
 				},
-				currency: prepared.currency ?? "USD",
+				currency: getEffectivePreferredCurrency(user.currency),
 				currentBalance: prepared.startingBalance,
 				date: prepared.date,
 				name: prepared.name,
+				preferredCurrency: getEffectivePreferredCurrency(user.currency),
 				revision: INITIAL_REVISION,
 				startingBalance: prepared.startingBalance,
 			};
@@ -169,6 +237,8 @@ export const create = mutation({
 		accountTypeId: v.id("account_types"),
 		agent: v.optional(v.boolean()),
 		date: v.string(),
+		expectedBalanceNature: v.optional(accountTypeBalanceNatureValidator),
+		expectedPreferredCurrency: v.optional(v.string()),
 		idempotencyKey: v.string(),
 		name: v.string(),
 		startingBalance: v.number(),
@@ -176,11 +246,27 @@ export const create = mutation({
 	handler: async (ctx, args) =>
 		await withCliErrors(async () => {
 			const user = await getCurrentUser(ctx);
-			const { agent, idempotencyKey, ...input } = args;
+			const {
+				agent,
+				expectedBalanceNature,
+				expectedPreferredCurrency,
+				idempotencyKey,
+				...input
+			} = args;
 			const source = resolveCliActionSource(agent);
 			return await executeIdempotentMutation(ctx, {
 				execute: async () => {
+					assertExpectedPreferredCurrency(
+						user.currency,
+						expectedPreferredCurrency
+					);
 					const prepared = await prepareAccountCreate(ctx, { ...input, user });
+					if (
+						expectedBalanceNature !== undefined &&
+						expectedBalanceNature !== prepared.accountType.balanceNature
+					) {
+						throw new ConvexError("ACCOUNT_TYPE_BALANCE_NATURE_CONFLICT");
+					}
 					const { account, openingTransaction } = await commitAccountCreate(
 						ctx,
 						{
@@ -197,7 +283,12 @@ export const create = mutation({
 				},
 				key: idempotencyKey,
 				operation: "accounts.create",
-				request: { ...input, source },
+				request: {
+					...input,
+					expectedBalanceNature,
+					expectedPreferredCurrency,
+					source,
+				},
 				userId: user._id,
 			});
 		}),
@@ -614,6 +705,7 @@ export const previewBalanceAdjustment = mutation({
 				adjustment: prepared.adjustment,
 				currency: prepared.currency,
 				date: prepared.date,
+				preferredCurrency: getEffectivePreferredCurrency(user.currency),
 				resultingBalance: prepared.resultingBalance,
 				warnings: prepared.warnings,
 			};
@@ -625,16 +717,22 @@ export const adjustBalance = mutation({
 	args: {
 		...adjustmentArgs,
 		agent: v.optional(v.boolean()),
+		expectedPreferredCurrency: v.optional(v.string()),
 		expectedRevision: v.number(),
 		idempotencyKey: v.string(),
 	},
 	handler: async (ctx, args) =>
 		await withCliErrors(async () => {
 			const user = await getCurrentUser(ctx);
-			const { agent, idempotencyKey, ...input } = args;
+			const { agent, expectedPreferredCurrency, idempotencyKey, ...input } =
+				args;
 			const source = resolveCliActionSource(agent);
 			return await executeIdempotentMutation(ctx, {
 				execute: async () => {
+					assertExpectedPreferredCurrency(
+						user.currency,
+						expectedPreferredCurrency
+					);
 					const prepared = await prepareBalanceAdjustment(ctx, {
 						...input,
 						user,
@@ -656,7 +754,7 @@ export const adjustBalance = mutation({
 				},
 				key: idempotencyKey,
 				operation: "accounts.adjustBalance",
-				request: { ...input, source },
+				request: { ...input, expectedPreferredCurrency, source },
 				userId: user._id,
 			});
 		}),
@@ -686,6 +784,7 @@ export const previewTransfer = mutation({
 				fromAccount: await presentAccount(ctx, prepared.fromAccount, user),
 				fromBalanceAfter: prepared.fromAccount.currentBalance - prepared.amount,
 				note: prepared.note ?? null,
+				preferredCurrency: getEffectivePreferredCurrency(user.currency),
 				toAccount: await presentAccount(ctx, prepared.toAccount, user),
 				toBalanceAfter: prepared.toAccount.currentBalance + prepared.amount,
 				warnings: prepared.warnings,
@@ -699,16 +798,22 @@ export const transfer = mutation({
 		...transferArgs,
 		agent: v.optional(v.boolean()),
 		expectedFromRevision: v.number(),
+		expectedPreferredCurrency: v.optional(v.string()),
 		expectedToRevision: v.number(),
 		idempotencyKey: v.string(),
 	},
 	handler: async (ctx, args) =>
 		await withCliErrors(async () => {
 			const user = await getCurrentUser(ctx);
-			const { agent, idempotencyKey, ...input } = args;
+			const { agent, expectedPreferredCurrency, idempotencyKey, ...input } =
+				args;
 			const source = resolveCliActionSource(agent);
 			return await executeIdempotentMutation(ctx, {
 				execute: async () => {
+					assertExpectedPreferredCurrency(
+						user.currency,
+						expectedPreferredCurrency
+					);
 					const prepared = await prepareTransfer(ctx, { ...input, user });
 					const result = await commitTransfer(ctx, prepared, source);
 					return {
@@ -726,7 +831,7 @@ export const transfer = mutation({
 				},
 				key: idempotencyKey,
 				operation: "accounts.transfer",
-				request: { ...input, source },
+				request: { ...input, expectedPreferredCurrency, source },
 				userId: user._id,
 			});
 		}),

@@ -1,0 +1,60 @@
+name: Retry unassigned CLI macOS job
+
+on:
+  # The watched workflow never runs for pull requests, and this one checks out no code.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [CLI macOS readiness]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: cli-macos-retry-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    name: Retry when no Mac was assigned
+    # Three retries at most. GitHub reports an unassigned job's run as a failure.
+    if: >-
+      contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion) &&
+      github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # Re-run the job.
+      checks: read # Read why the job was cancelled.
+      contents: read # Read the branch head.
+    steps:
+      - name: Re-run only if GitHub never assigned a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+
+          unassigned=false
+          job_ids=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0) | .id')
+          for job_id in $job_ids; do
+            unassigned=$(gh api "repos/$GH_REPO/check-runs/$job_id/annotations" \
+              --jq 'any(.[]; .message | contains("was not acquired by Runner"))')
+          done
+          if [ "$unassigned" != true ]; then
+            echo "The job reached a runner or was cancelled on purpose; not retrying."
+            exit 0
+          fi
+
+          # Retrying an old commit would cancel the newer commit's run.
+          current_sha=$(gh api "repos/$GH_REPO/git/ref/heads/$HEAD_BRANCH" --jq .object.sha)
+          if [ "$current_sha" != "$HEAD_SHA" ]; then
+            echo "$HEAD_BRANCH has moved on; not retrying."
+            exit 0
+          fi
+
+          echo "No Mac was assigned on attempt $RUN_ATTEMPT; retrying."
+          gh run rerun "$RUN_ID" --failed

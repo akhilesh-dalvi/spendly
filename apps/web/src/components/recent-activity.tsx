@@ -191,7 +191,7 @@ export function RecentActivity({ expenses }: RecentActivityProps) {
 			)}
 			{groupedExpenses.map((group) => (
 				<div className="space-y-2" key={group.title}>
-					<h3 className="px-1 font-medium text-muted-foreground text-xs uppercase tracking-wider">
+					<h3 className="px-1 font-medium text-muted-foreground text-xs">
 						{group.title}
 					</h3>
 					<ul className="space-y-1">

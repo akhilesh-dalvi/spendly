@@ -40,6 +40,10 @@ const ownedTables = [
 	"cli_idempotency",
 	"cli_deletion_confirmations",
 	"cli_cycle_deletion_confirmations",
+	"cli_account_type_deletion_confirmations",
+	"cli_category_deletion_confirmations",
+	"cli_category_type_deletion_confirmations",
+	"cli_tag_deletion_confirmations",
 ] as const;
 const analyticsTables = [
 	"analytics_attribution",
@@ -196,6 +200,27 @@ async function seedAll(t: BackendTest, owner: Owner) {
 			cycleId,
 			expiresAt: NOW + 100_000,
 			revision: 1,
+		});
+		const confirmation = {
+			expiresAt: NOW + 100_000,
+			snapshot: "snapshot",
+			userId,
+		};
+		await ctx.db.insert("cli_account_type_deletion_confirmations", {
+			...confirmation,
+			accountTypeId,
+		});
+		await ctx.db.insert("cli_category_deletion_confirmations", {
+			...confirmation,
+			categoryId,
+		});
+		await ctx.db.insert("cli_category_type_deletion_confirmations", {
+			...confirmation,
+			categoryTypeId,
+		});
+		await ctx.db.insert("cli_tag_deletion_confirmations", {
+			...confirmation,
+			tagId,
 		});
 		const campaign = { campaign: "bio", medium: "profile", source: "github" };
 		await ctx.db.insert("analytics_attribution", {
@@ -396,6 +421,14 @@ describe("analytics deletion ownership and local erasure", () => {
 			localComplete: true,
 			status: "pending",
 		});
+	});
+	it("covers every schema table that stores a user ID", () => {
+		const userTables = Object.entries(schema.tables)
+			.filter(([, table]) => "userId" in table.validator.fields)
+			.map(([name]) => name)
+			// The erasure job itself drops its user ID on local completion.
+			.filter((name) => name !== "analytics_deletions");
+		expect(userTables.sort()).toEqual([...ownedTables].sort());
 	});
 	it("blocks deleted accounts immediately, purges every user-owned schema table, and prevents bootstrap and webhook replay", async () => {
 		const t = createTest();

@@ -21,6 +21,12 @@ interface HumanTableOptions extends HumanRenderOptions {
 	rightAlign?: readonly number[];
 }
 
+export const escapeTerminalText = (value: string): string =>
+	value.replace(
+		/[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/gu,
+		(character) => `\\u{${character.charCodeAt(0).toString(16)}}`
+	);
+
 const stripAnsiSequences = (value: string): string => {
 	let result = "";
 	let index = 0;
@@ -115,10 +121,11 @@ const renderStackedRecord = (
 		.join("\n");
 };
 
-export const formatMoney = (amount: number, currency: string): string => {
-	const normalizedAmount = Object.is(amount, -0) ? 0 : amount;
-	return `${currency} ${amountFormatter.format(normalizedAmount)}`;
-};
+export const formatAmount = (amount: number): string =>
+	amountFormatter.format(Object.is(amount, -0) ? 0 : amount);
+
+export const formatMoney = (amount: number, currency: string): string =>
+	`${currency} ${formatAmount(amount)}`;
 
 const parseLocalDate = (value: string): Date =>
 	new Date(`${value}T00:00:00.000Z`);

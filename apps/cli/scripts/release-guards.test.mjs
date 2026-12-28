@@ -12,16 +12,19 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { verifyReleaseArtifact } from "./verify-release-artifact.mjs";
+import { resolveReleaseCandidate } from "./resolve-release-candidate.mjs";
+import {
+	readCandidateArtifact,
+	verifyReleaseArtifact,
+} from "./verify-release-artifact.mjs";
 import { verifyReleaseSource } from "./verify-release-source.mjs";
 
 const packageDirectory = join(dirname(fileURLToPath(import.meta.url)), "..");
 const releaseVersion = JSON.parse(
 	readFileSync(join(packageDirectory, "package.json"), "utf8")
 ).version;
-const bootstrapPublishPattern = /npm publish "([^"]+)"/u;
+const directPublishPattern = /\bnpm publish\b/u;
 const stagedPublishPattern = /npm stage publish "([^"]+)"/u;
-const relativePathPattern = /^\.\//u;
 const temporaryDirectories = [];
 const createDirectory = () => {
 	const directory = mkdtempSync(join(tmpdir(), "spendly-release-test-"));
@@ -77,14 +80,16 @@ const createArtifact = (overrides = {}, mutateShrinkwrap = null) => {
 };
 
 describe("publication artifact guards", () => {
-	it("resolves the workflow's bootstrap argument as a local tarball", () => {
+	it("resolves the staging argument as a local tarball", () => {
 		const fixture = createArtifact();
 		const before = readFileSync(fixture.tarball);
 		const workflow = readFileSync(
 			join(packageDirectory, "../../.github/workflows/cli-publish.yml"),
 			"utf8"
 		);
-		const argument = workflow.match(bootstrapPublishPattern)?.[1];
+		expect(workflow).not.toMatch(directPublishPattern);
+		const argument = workflow.match(stagedPublishPattern)?.[1];
+		expect(argument).toBe("./release-artifacts/$TARBALL");
 		expect(argument).toBeDefined();
 		const result = spawnSync(
 			"npm",
@@ -92,7 +97,8 @@ describe("publication artifact guards", () => {
 				"publish",
 				argument.replace("$TARBALL", fixture.environment.TARBALL),
 				"--dry-run",
-				// Test local path resolution even after this version is published.
+				// Check local path resolution without consulting the registry.
+				"--offline",
 				"--force",
 				"--ignore-scripts",
 				"--provenance=false",
@@ -114,16 +120,21 @@ describe("publication artifact guards", () => {
 			version: fixture.environment.RELEASE_VERSION,
 		});
 		expect(readFileSync(fixture.tarball)).toEqual(before);
-	});
-	it("uses the same local tarball argument for bootstrap and staging", () => {
-		const workflow = readFileSync(
-			join(packageDirectory, "../../.github/workflows/cli-publish.yml"),
-			"utf8"
-		);
-		const bootstrap = workflow.match(bootstrapPublishPattern)?.[1];
-		const staged = workflow.match(stagedPublishPattern)?.[1];
-		expect(bootstrap).toMatch(relativePathPattern);
-		expect(staged).toBe(bootstrap);
+	}, 15_000);
+	it("derives the artifact identity without operator checksum inputs", () => {
+		const { artifactDirectory, environment } = createArtifact();
+		const { RELEASE_VERSION, SOURCE_COMMIT } = environment;
+		expect(
+			readCandidateArtifact(
+				{ RELEASE_VERSION, SOURCE_COMMIT },
+				artifactDirectory
+			)
+		).toEqual({
+			commit: SOURCE_COMMIT,
+			hash: environment.SHA256,
+			tarball: environment.TARBALL,
+			version: RELEASE_VERSION,
+		});
 	});
 	it("accepts the recorded artifact without changing its bytes", () => {
 		const fixture = createArtifact();
@@ -162,7 +173,10 @@ describe("publication artifact guards", () => {
 		).toThrow("checksum record mismatch");
 	});
 	it.each([
-		[{ version: "0.2.0" }, "Embedded package identity mismatch"],
+		[
+			{ version: `${releaseVersion}-mismatch` },
+			"Embedded package identity mismatch",
+		],
 		[{ private: true }, "Candidate must be public"],
 		[{ license: "UNLICENSED" }, "Candidate must be public"],
 		[{ publishConfig: { tag: "latest" } }, "publishing configuration mismatch"],
@@ -234,14 +248,26 @@ const createSourceFixture = () => {
 	};
 	const responses = {
 		"commits/master": { sha: commit },
+		[`compare/${commit}...master?per_page=1`]: {
+			merge_base_commit: { sha: commit },
+			status: "identical",
+		},
+		[`contents/apps/cli/package.json?ref=${commit}`]: {
+			content: Buffer.from('{"name":"spendly","version":"0.1.2"}').toString(
+				"base64"
+			),
+			encoding: "base64",
+		},
 		"commits/refs%2Ftags%2Fv0.1.2": { sha: commit },
 		"releases/tags/v0.1.2": {
 			body: "Release notes",
 			draft: false,
 			tag_name: "v0.1.2",
 		},
-		[`actions/workflows/cli-ci.yml/runs?head_sha=${commit}&event=push&status=success&per_page=100`]:
+		[`actions/workflows/cli-ci.yml/runs?head_sha=${commit}&event=push&per_page=100`]:
 			{ workflow_runs: [run] },
+		[`actions/workflows/cli-macos.yml/runs?head_sha=${commit}&event=push&per_page=100`]:
+			{ workflow_runs: [{ ...run }] },
 		"actions/runs/42": {
 			...run,
 			event: "workflow_dispatch",
@@ -282,12 +308,34 @@ describe("hosted release identity guards", () => {
 			verifyReleaseSource(fixture.environment, request, "identity")
 		).resolves.toBeUndefined();
 	});
-	it("rejects a moved master", async () => {
-		const fixture = createSourceFixture();
-		fixture.responses["commits/master"].sha = "b".repeat(40);
+	it("resolves the source and version from the run ID alone after master advances", async () => {
+		const { environment, request, responses } = createSourceFixture();
+		responses[
+			`compare/${environment.SOURCE_COMMIT}...master?per_page=1`
+		].status = "ahead";
 		await expect(
-			verifyReleaseSource(fixture.environment, fixture.request, "publish")
-		).rejects.toThrow("master moved");
+			resolveReleaseCandidate(
+				{
+					CANDIDATE_RUN: environment.CANDIDATE_RUN,
+					GITHUB_REF: environment.GITHUB_REF,
+					GITHUB_REPOSITORY: environment.GITHUB_REPOSITORY,
+					GITHUB_SHA: "b".repeat(40),
+				},
+				request
+			)
+		).resolves.toEqual({
+			RELEASE_VERSION: environment.RELEASE_VERSION,
+			SOURCE_COMMIT: environment.SOURCE_COMMIT,
+		});
+	});
+	it("rejects an older candidate no longer reachable from master", async () => {
+		const { environment, request, responses } = createSourceFixture();
+		responses[
+			`compare/${environment.SOURCE_COMMIT}...master?per_page=1`
+		].status = "diverged";
+		await expect(
+			verifyReleaseSource(environment, request, "publish")
+		).rejects.toThrow("no longer on master");
 	});
 	it("rejects a tag pointing at another commit", async () => {
 		const fixture = createSourceFixture();
@@ -306,6 +354,35 @@ describe("hosted release identity guards", () => {
 			verifyReleaseSource(fixture.environment, fixture.request, "publish")
 		).rejects.toThrow("complete CLI readiness suite");
 	});
+	it.each([
+		{ conclusion: "failure" },
+		{ conclusion: null, status: "in_progress" },
+		{ status: "in_progress" },
+		{ head_branch: "feature/unreviewed" },
+		{ head_sha: "b".repeat(40) },
+		{ event: "workflow_dispatch" },
+		{ head_repository: { full_name: "other/spendly" } },
+	])("rejects non-qualifying readiness evidence %j", async (overrides) => {
+		const fixture = createSourceFixture();
+		const response = Object.values(fixture.responses).find(
+			(value) => "workflow_runs" in value
+		);
+		Object.assign(response.workflow_runs[0], overrides);
+		await expect(
+			verifyReleaseSource(fixture.environment, fixture.request, "candidate")
+		).rejects.toThrow("complete CLI readiness suite");
+	});
+	it.each(["candidate", "publish"])(
+		"requires macOS evidence in %s mode when the main suite passed",
+		async (mode) => {
+			const { environment, request, responses } = createSourceFixture();
+			const path = `actions/workflows/cli-macos.yml/runs?head_sha=${environment.SOURCE_COMMIT}&event=push&per_page=100`;
+			responses[path].workflow_runs[0].conclusion = "failure";
+			await expect(
+				verifyReleaseSource(environment, request, mode)
+			).rejects.toThrow("CLI macOS readiness suite must pass");
+		}
+	);
 	it.each([
 		{ head_branch: "feature/unreviewed" },
 		{ head_sha: "b".repeat(40) },

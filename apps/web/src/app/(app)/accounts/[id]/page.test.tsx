@@ -229,15 +229,17 @@ describe("AccountDetailPage", () => {
 		"reactivates archived liability accounts and handles failure=%s",
 		async (failure) => {
 			const user = userEvent.setup();
-			queryValues({
-				...account,
-				accountTypeBalanceNature: "liability",
-				accountTypeColor: null,
-				currency: "INR",
-				isArchived: true,
-				lastModifiedSource: "web",
-				revision: 2,
-			});
+			queryValues(
+				{
+					...account,
+					accountTypeBalanceNature: "liability",
+					accountTypeColor: null,
+					isArchived: true,
+					lastModifiedSource: "web",
+					revision: 2,
+				},
+				{ currency: "INR" }
+			);
 			const error = new Error("offline");
 			if (failure) {
 				mocks.archive.mockRejectedValueOnce(error);

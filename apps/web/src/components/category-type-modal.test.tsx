@@ -60,10 +60,10 @@ describe("CategoryTypeModal", () => {
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "New type" }));
 		expect(
-			screen.getByRole("dialog", { name: "Add Category Type" })
+			screen.getByRole("dialog", { name: "Add category type" })
 		).toBeVisible();
 		await user.click(screen.getByRole("button", { name: "Business" }));
-		await user.click(screen.getByRole("button", { name: "Add Category Type" }));
+		await user.click(screen.getByRole("button", { name: "Add category type" }));
 		await waitFor(() =>
 			expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
 		);
@@ -86,8 +86,8 @@ describe("CategoryTypeModal", () => {
 		expect(
 			screen.queryByRole("button", { name: "Needs" })
 		).not.toBeInTheDocument();
-		await user.type(screen.getByLabelText("Type Name"), "Travel");
-		await user.click(screen.getByRole("button", { name: "Add Category Type" }));
+		await user.type(screen.getByLabelText("Type name"), "Travel");
+		await user.click(screen.getByRole("button", { name: "Add category type" }));
 		await waitFor(() =>
 			expect(onSuccess).toHaveBeenCalledWith("type-business")
 		);
@@ -106,8 +106,8 @@ describe("CategoryTypeModal", () => {
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 		expect(mocks.create).not.toHaveBeenCalled();
 		await user.click(screen.getByRole("button", { name: "New type" }));
-		await user.type(screen.getByLabelText("Type Name"), "Travel");
-		await user.click(screen.getByRole("button", { name: "Add Category Type" }));
+		await user.type(screen.getByLabelText("Type name"), "Travel");
+		await user.click(screen.getByRole("button", { name: "Add category type" }));
 		await waitFor(() => expect(mocks.error).toHaveBeenCalledWith("offline"));
 		expect(screen.getByRole("dialog")).toBeVisible();
 	});
@@ -115,8 +115,8 @@ describe("CategoryTypeModal", () => {
 	it("supports externally opened triggerless dialogs, with optional callbacks omitted", async () => {
 		const user = userEvent.setup();
 		const { rerender } = render(<CategoryTypeModal open />);
-		await user.type(screen.getByLabelText("Type Name"), "Travel");
-		await user.click(screen.getByRole("button", { name: "Add Category Type" }));
+		await user.type(screen.getByLabelText("Type name"), "Travel");
+		await user.click(screen.getByRole("button", { name: "Add category type" }));
 		await waitFor(() =>
 			expect(mocks.success).toHaveBeenCalledWith("Category type added")
 		);

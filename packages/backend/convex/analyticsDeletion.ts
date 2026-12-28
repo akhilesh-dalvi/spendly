@@ -209,6 +209,10 @@ const accountTables = [
 	"cli_idempotency",
 	"cli_deletion_confirmations",
 	"cli_cycle_deletion_confirmations",
+	"cli_account_type_deletion_confirmations",
+	"cli_category_deletion_confirmations",
+	"cli_category_type_deletion_confirmations",
+	"cli_tag_deletion_confirmations",
 ] as const;
 
 async function deletionRows(

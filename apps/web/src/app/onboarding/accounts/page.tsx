@@ -181,7 +181,7 @@ export default function OnboardingAccountsPage() {
 		} catch (error) {
 			reportError(error, { feature: "accounts", operation: "create" });
 			setFormError(
-				"We couldn't create your account. Your entries are still here—please try again."
+				"We couldn't create your account. Your entries are still here - please try again."
 			);
 			setIsSubmitting(false);
 		}
@@ -252,7 +252,8 @@ export default function OnboardingAccountsPage() {
 	if (showSuccess) {
 		return <OnboardingSuccess accountCreated={createdAccount} />;
 	}
-	const currencySymbol = getCurrencySymbol(onboardingState?.currency ?? "USD");
+	const currency = onboardingState?.currency ?? "USD";
+	const currencySymbol = getCurrencySymbol(currency);
 
 	return (
 		<Card className="gap-0 overflow-hidden py-0 shadow-sm">
@@ -330,13 +331,21 @@ export default function OnboardingAccountsPage() {
 						<div className="relative">
 							<span
 								aria-hidden="true"
-								className="absolute inset-y-0 left-3 flex items-center text-muted-foreground text-sm"
+								className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-foreground text-sm"
 							>
 								{currencySymbol}
 							</span>
+							<span className="sr-only" id="opening-balance-currency">
+								Opening balance in {currency}
+							</span>
 							<Input
+								aria-describedby="opening-balance-currency"
 								aria-invalid={Boolean(balanceError)}
-								className="pl-8 tabular-nums"
+								className={
+									currencySymbol.length > 1
+										? "pl-11 tabular-nums"
+										: "pl-8 tabular-nums"
+								}
 								id="opening-balance"
 								inputMode="decimal"
 								onChange={changeBalance}

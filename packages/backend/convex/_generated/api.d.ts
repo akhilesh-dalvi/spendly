@@ -31,12 +31,14 @@ import type * as cli_v1_resources from "../cli/v1/resources.js";
 import type * as cli_v1_validators from "../cli/v1/validators.js";
 import type * as consent from "../consent.js";
 import type * as crons from "../crons.js";
+import type * as cli_v1_financialCurrency from "../cli/v1/financialCurrency.js";
 import type * as cycles from "../cycles.js";
 import type * as domain_accountOperations from "../domain/accountOperations.js";
 import type * as domain_actionSource from "../domain/actionSource.js";
 import type * as domain_analyticsEvents from "../domain/analyticsEvents.js";
 import type * as domain_analyticsPolicy from "../domain/analyticsPolicy.js";
 import type * as domain_analyticsQueue from "../domain/analyticsQueue.js";
+import type * as cli_v1_settings from "../cli/v1/settings.js";
 import type * as domain_cycleOperations from "../domain/cycleOperations.js";
 import type * as domain_dates from "../domain/dates.js";
 import type * as domain_deletionPolicy from "../domain/deletionPolicy.js";
@@ -49,6 +51,8 @@ import type * as healthCheck from "../healthCheck.js";
 import type * as helpers from "../helpers.js";
 import type * as http from "../http.js";
 import type * as lib_async from "../lib/async.js";
+import type * as lib_async from "../lib/async.js";
+import type * as domain_tagOperations from "../domain/tagOperations.js";
 import type * as onboardingValidators from "../onboardingValidators.js";
 import type * as tags from "../tags.js";
 import type * as users from "../users.js";
@@ -85,6 +89,7 @@ declare const fullApi: ApiFromModules<{
   crons: typeof crons;
   cycles: typeof cycles;
   "domain/accountOperations": typeof domain_accountOperations;
+  "cli/v1/financialCurrency": typeof cli_v1_financialCurrency;
   "domain/actionSource": typeof domain_actionSource;
   "domain/analyticsEvents": typeof domain_analyticsEvents;
   "domain/analyticsPolicy": typeof domain_analyticsPolicy;
@@ -92,6 +97,7 @@ declare const fullApi: ApiFromModules<{
   "domain/cycleOperations": typeof domain_cycleOperations;
   "domain/dates": typeof domain_dates;
   "domain/deletionPolicy": typeof domain_deletionPolicy;
+  "cli/v1/settings": typeof cli_v1_settings;
   "domain/expenseOperations": typeof domain_expenseOperations;
   "domain/idempotency": typeof domain_idempotency;
   "domain/revisions": typeof domain_revisions;
@@ -103,6 +109,7 @@ declare const fullApi: ApiFromModules<{
   "lib/async": typeof lib_async;
   onboardingValidators: typeof onboardingValidators;
   tags: typeof tags;
+  "domain/tagOperations": typeof domain_tagOperations;
   users: typeof users;
 }>;
 

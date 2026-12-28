@@ -4,6 +4,9 @@ export interface FaqItem {
 	question: string;
 }
 
+export const outsideCycleAnswer =
+	"Save the expense with its actual date. It will appear in your expense history but won’t count toward a cycle budget.";
+
 export const faqItems: FaqItem[] = [
 	{
 		answer:
@@ -42,8 +45,7 @@ export const faqItems: FaqItem[] = [
 		question: "Do I have to use calendar months?",
 	},
 	{
-		answer:
-			"Spendly lets you create the expense and then prompts you to create the missing cycle, so tracking never gets blocked by setup.",
+		answer: outsideCycleAnswer,
 		id: "item-7",
 		question:
 			"What happens if an expense date falls outside my current cycles?",

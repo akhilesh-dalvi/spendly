@@ -13,7 +13,7 @@ import { type E2EUser, seedUser } from "../src/users";
 const WALLET_OPTION = /^E2E Wallet\b/u;
 const EXPENSES_URL = /\/expenses$/u;
 const SAVINGS_OPTION = /^E2E Savings\b/u;
-const NO_ACCOUNT_OPTION = /^No account selected/u;
+const UNASSIGNED_OPTION = /^Unassigned\b/u;
 
 const categoryPicker = (page: Page) =>
 	page.getByRole("combobox", { exact: true, name: "Category" });
@@ -72,6 +72,10 @@ const addExpenseThroughUI = async (
 		}
 	}
 	await page.getByRole("button", { exact: true, name: "Add Expense" }).click();
+	return waitForCreatedExpense(user, note);
+};
+
+async function waitForCreatedExpense(user: E2EUser, note: string) {
 	await expect
 		.poll(async () => {
 			const expenses = await user.query(api.expenses.list, {});
@@ -86,7 +90,7 @@ const addExpenseThroughUI = async (
 		);
 	}
 	return expense;
-};
+}
 
 test("creates an expense through the UI and persists it and the wallet balance after reload", async ({
 	page,
@@ -129,6 +133,77 @@ test("creates an expense through the UI and persists it and the wallet balance a
 	).toBe(981.25);
 	await page.goto(`/accounts/${accountId}`);
 	await expect(page.getByText("$981.25", { exact: true })).toBeVisible();
+});
+
+test("saves a cycle-free expense from the Add Expense modal on a short viewport", async ({
+	page,
+	user,
+}) => {
+	const { accountId, cycleId, date } = await seedUser(user);
+	await user.mutation(api.cycles.update, { endDate: date, id: cycleId });
+	await page.setViewportSize({ height: 400, width: 800 });
+	await page.goto("/expenses");
+	await page
+		.getByRole("link", { exact: true, name: "Add Expense" })
+		.first()
+		.click();
+	const modal = page.getByRole("dialog", { exact: true, name: "Add Expense" });
+	await expect(modal.getByText("No cycle for this date")).toBeVisible();
+	await modal.getByLabel("Amount", { exact: true }).fill("18.75");
+	await expect(
+		modal.getByRole("combobox", { exact: true, name: "Account (optional)" })
+	).toHaveText("E2E Wallet");
+	const note = "E2E outside cycle";
+	await modal.getByLabel("Note (optional)", { exact: true }).fill(note);
+	const submit = modal.getByRole("button", {
+		exact: true,
+		name: "Add Expense",
+	});
+	await submit.scrollIntoViewIfNeeded();
+	await expect(submit).toBeInViewport();
+	await submit.click();
+	await expect(modal).toBeHidden();
+	const expense = await waitForCreatedExpense(user, note);
+	expect(expense).toMatchObject({ accountId, amount: 18.75, date });
+	expect(expense.cycleId).toBeUndefined();
+	expect(expense.categoryId).toBeUndefined();
+	expect(
+		(await user.query(api.aggregations.getCycleSummary, { cycleId })).totalSpent
+	).toBe(0);
+	expect(
+		(await user.query(api.accounts.get, { accountId })).currentBalance
+	).toBe(981.25);
+	const ledger = await user.query(api.accounts.listTransactions, { accountId });
+	expect(ledger.filter((entry) => entry.expenseId === expense._id)).toEqual([
+		expect.objectContaining({ amount: -18.75, balanceAfter: 981.25 }),
+	]);
+});
+
+test("keeps Add Expense reachable from a category on a short viewport", async ({
+	page,
+	user,
+}) => {
+	const { cycleId } = await seedUser(user);
+	const { meals } = await seedExpenseMetadata(user, cycleId);
+	await page.setViewportSize({ height: 400, width: 800 });
+	await page.goto(`/categories/${meals._id}`);
+	await page
+		.getByRole("button", { exact: true, name: "Add Expense" })
+		.first()
+		.click();
+	const modal = page.getByRole("dialog", {
+		exact: true,
+		name: `Add Expense to ${meals.name}`,
+	});
+	await expect(modal.getByRole("combobox", { name: "Category" })).toContainText(
+		meals.name
+	);
+	const submit = modal.getByRole("button", {
+		exact: true,
+		name: "Add Expense",
+	});
+	await submit.scrollIntoViewIfNeeded();
+	await expect(submit).toBeInViewport();
 });
 
 test("edits a direct expense detail URL and cancels then confirms deletion, restoring the balance", {
@@ -297,7 +372,7 @@ test("switches and clears a committed expense account without duplicate balance 
 	await page.reload();
 	await expect(accountPicker).toHaveText("E2E Savings");
 	await accountPicker.click();
-	await page.getByRole("option", { name: NO_ACCOUNT_OPTION }).click();
+	await page.getByRole("option", { name: UNASSIGNED_OPTION }).click();
 	await page.getByRole("button", { exact: true, name: "Save Changes" }).click();
 	await expect(page).toHaveURL(EXPENSES_URL);
 	const cleared = await readExpenseFinancialState(user, seed);
@@ -324,7 +399,7 @@ test("switches and clears a committed expense account without duplicate balance 
 	// A second real save of the cleared value must not append another refund.
 	await page.goto(`/expenses/${expense._id}`);
 	await page.reload();
-	await expect(accountPicker).toHaveText("No account selected");
+	await expect(accountPicker).toHaveText("Unassigned");
 	await page.getByRole("button", { exact: true, name: "Save Changes" }).click();
 	await expect(page).toHaveURL(EXPENSES_URL);
 	await page.reload();
@@ -413,7 +488,7 @@ test("creates, reads, replaces and removes populated expense categories and tags
 	).toHaveText("Add tags...");
 });
 
-test("changes the date across an exclusive cycle boundary, resets the category and reselects from the new cycle", async ({
+test("changes the date across an exclusive cycle boundary, clears the previous category and reselects in the new cycle", async ({
 	page,
 	user,
 }) => {
@@ -452,9 +527,14 @@ test("changes the date across an exclusive cycle boundary, resets the category a
 	await expect(
 		page.getByText("Will be added to", { exact: false })
 	).toContainText(nextCycle.name);
+	await expect(categoryPicker(page)).toContainText(
+		"Previous category (unavailable)"
+	);
+	const save = page.getByRole("button", { exact: true, name: "Save Changes" });
+	await expect(save).toBeDisabled();
+	await page.getByRole("button", { name: "Remove previous category" }).click();
 	await expect(categoryPicker(page)).toContainText("Uncategorized");
-	// Save before reselecting: a visual empty label must not mask a stale old-cycle ID.
-	await page.getByRole("button", { exact: true, name: "Save Changes" }).click();
+	await save.click();
 	await expect(page).toHaveURL(EXPENSES_URL);
 	const moved = await user.query(api.expenses.get, { expenseId: expense._id });
 	expect(moved).toMatchObject({
