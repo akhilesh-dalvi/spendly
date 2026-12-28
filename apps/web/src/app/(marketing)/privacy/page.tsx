@@ -1,3 +1,4 @@
+import { env } from "@spendly/env/web";
 import type { Metadata, Route } from "next";
 import Link from "next/link";
 import FooterSection from "@/components/footer";
@@ -61,7 +62,9 @@ export default function PrivacyPage() {
 						Manage choices and get help
 					</h2>
 					<p>
-						Use Privacy preferences below for this browser, or{" "}
+						{env.NEXT_PUBLIC_POSTHOG_ENABLED === true
+							? "Use Privacy preferences below for this browser, or"
+							: "Optional analytics is currently turned off, so there is no browser choice to make. Use"}{" "}
 						<Link className="underline" href={"/settings" as Route}>
 							Settings
 						</Link>{" "}

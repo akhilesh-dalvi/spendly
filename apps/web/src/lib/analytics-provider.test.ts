@@ -38,6 +38,7 @@ const state = vi.hoisted(() => ({
 		| undefined,
 	enabled: true,
 	identity: null as string | null,
+	initializeConsent: vi.fn(async () => undefined),
 	pathname: "/compare",
 	ready: false,
 	refresh: undefined as (() => void) | undefined,
@@ -98,7 +99,7 @@ vi.mock("convex/react", () => ({
 	useConvexConnectionState: () => ({ isWebSocketConnected: true }),
 }));
 vi.mock("./browser-consent", () => ({
-	initializeBrowserConsent: async () => undefined,
+	initializeBrowserConsent: state.initializeConsent,
 	readBrowserMeasurement: () => state.browserAllowed,
 	showBrowserPreferences: async () => undefined,
 	subscribeBrowserMeasurement: (callback: () => void) => {
@@ -756,6 +757,17 @@ function PrivacyRightsProbe() {
 		consent.userReady ? "ready" : "loading"
 	);
 }
+it("prompts for browser consent only when capture is enabled", async () => {
+	await render();
+	expect(state.initializeConsent).toHaveBeenCalled();
+	await act(async () => root.unmount());
+	root = createRoot(document.createElement("div"));
+	state.initializeConsent.mockClear();
+	state.enabled = false;
+	await render();
+	expect(state.initializeConsent).not.toHaveBeenCalled();
+});
+
 it("observes signed-in privacy rights with flags off without capture", async () => {
 	state.enabled = false;
 	state.subject = "alice";

@@ -24,6 +24,21 @@ test.beforeEach(async ({ context, baseURL }) => {
 	await context.routeWebSocket("**/*", (socket) => socket.close());
 });
 
+test("does not ask for analytics consent while capture is disabled", async ({
+	page,
+}) => {
+	await page.goto("/privacy");
+	await expect(
+		page.getByText("Optional analytics is currently turned off")
+	).toBeVisible();
+	// The prompt opened within a second of hydration when it was not gated.
+	await page.waitForTimeout(2000);
+	await expect(page.locator("#cc-main")).toHaveCount(0);
+	await expect(
+		page.getByRole("button", { exact: true, name: "Privacy preferences" })
+	).toHaveCount(0);
+});
+
 const docs = [
 	["", "Quick start"],
 	["ai-agents", "AI agents"],

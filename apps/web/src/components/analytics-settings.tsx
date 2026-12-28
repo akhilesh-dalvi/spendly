@@ -195,9 +195,11 @@ export function AnalyticsSettings() {
 				<p aria-live="polite" className="text-sm">
 					{deletionStatusText(observation)}
 				</p>
-				<Button onClick={showBrowserPreferences} variant="outline">
-					Browser privacy preferences
-				</Button>
+				{consent.enabled ? (
+					<Button onClick={showBrowserPreferences} variant="outline">
+						Browser privacy preferences
+					</Button>
+				) : null}
 			</CardContent>
 			<CardFooter className="flex flex-wrap gap-2">
 				<Button

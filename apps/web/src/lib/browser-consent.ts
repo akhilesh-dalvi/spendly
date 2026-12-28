@@ -70,13 +70,14 @@ export function subscribeBrowserMeasurement(listener: () => void) {
 }
 
 /** Never manages vendor scripts or clears unrelated application storage. */
-export async function initializeBrowserConsent(): Promise<void> {
+export async function initializeBrowserConsent(autoShow = true): Promise<void> {
 	if (initialization) {
 		await initialization;
 		return;
 	}
 	initialization = run({
 		autoClearCookies: false,
+		autoShow,
 		categories: {
 			measurement: { enabled: false },
 			necessary: { enabled: true, readOnly: true },
@@ -174,14 +175,15 @@ async function applyBrowserChoice(allowed: boolean): Promise<void> {
 		notify();
 	}
 	try {
-		await initializeBrowserConsent();
+		// The choice is already made: never flash the prompt, even if it was not shown.
+		await initializeBrowserConsent(false);
 		if (generation !== choiceGeneration) {
 			return;
 		}
 		// Another tab may have changed storage while the library retained old state.
 		reset(false);
 		initialization = undefined;
-		await initializeBrowserConsent();
+		await initializeBrowserConsent(false);
 		if (generation !== choiceGeneration) {
 			return;
 		}
