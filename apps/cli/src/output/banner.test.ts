@@ -106,6 +106,28 @@ describe("startup banner", () => {
 		}
 	);
 
+	it.each([
+		{ accessible: true, environment: {}, reason: "accessible mode" },
+		{
+			accessible: false,
+			environment: { TERM: "dumb" },
+			reason: "TERM=dumb",
+		},
+	])(
+		"omits ANSI styling in $reason even when color is enabled",
+		({ accessible, environment }) => {
+			const banner = renderStartupBanner({
+				accessible,
+				color: true,
+				columns: 80,
+				environment,
+			});
+
+			expect(banner).toContain("Spendly CLI - ");
+			expect(banner).not.toContain(ANSI_ESCAPE);
+		}
+	);
+
 	it("writes using the output stream columns", () => {
 		let written = "";
 		writeStartupBanner({

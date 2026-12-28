@@ -95,10 +95,11 @@ export interface StartupBannerOptions {
 export const renderStartupBanner = (options: StartupBannerOptions): string => {
 	const { accessible, color, environment } = options;
 	const columns = options.columns ?? Number.POSITIVE_INFINITY;
-	if (
-		shouldUseStaticPrompts(accessible, environment.TERM) ||
-		columns < MIN_STACKED_COLUMNS
-	) {
+	if (shouldUseStaticPrompts(accessible, environment.TERM)) {
+		// Static prompts emit no escape sequences, so the banner must not either.
+		return `${renderCompact(false)}\n\n`;
+	}
+	if (columns < MIN_STACKED_COLUMNS) {
 		return `${renderCompact(color)}\n\n`;
 	}
 	const banner =
