@@ -16,9 +16,19 @@ export interface Attribution {
 	latest: AnalyticsCampaign;
 	observationId: string;
 }
-interface Stored extends Attribution {
+/** Campaigns are both null for a consented visit without an approved tuple. */
+interface Stored extends Omit<Attribution, "first" | "latest"> {
 	collectedAt: number;
+	first: AnalyticsCampaign | null;
+	latest: AnalyticsCampaign | null;
 	subject: string | null;
+}
+
+/** An untagged visit is never attribution: do not capture or import it as such. */
+function toAttribution(stored: Stored | null): Attribution | null {
+	return stored?.first && stored.latest
+		? { ...stored, first: stored.first, latest: stored.latest }
+		: null;
 }
 
 /** Reconstruct approved tuples even when reading untrusted browser storage. */
@@ -45,6 +55,19 @@ export function validateCampaign(value: unknown): AnalyticsCampaign | null {
 			utm_source: value.source,
 		})
 	);
+}
+
+/** Two approved tuples, or an explicitly untagged visit; anything else is corrupt. */
+function readCampaigns(value: {
+	first?: unknown;
+	latest?: unknown;
+}): Pick<Stored, "first" | "latest"> | null {
+	if (value.first === null && value.latest === null) {
+		return { first: null, latest: null };
+	}
+	const first = validateCampaign(value.first);
+	const latest = validateCampaign(value.latest);
+	return first && latest ? { first, latest } : null;
 }
 
 /** Six UTC calendar months, clamped to the target month's last day. */
@@ -93,16 +116,14 @@ export function createAttributionStore(storage: Storage, clock = Date.now) {
 		try {
 			const claimed = storage.getItem(`${KEY}_claimed`) === "true";
 			const value = JSON.parse(storage.getItem(KEY) ?? "null");
-			const first = validateCampaign(value?.first);
-			const latest = validateCampaign(value?.latest);
+			const campaigns = readCampaigns(value ?? {});
 			const validDeadline =
 				Number.isFinite(value?.collectedAt) &&
 				value.collectedAt <= clock() &&
 				value.expiresAt === attributionDeadline(value.collectedAt) &&
 				value.expiresAt > clock();
 			memory =
-				first &&
-				latest &&
+				campaigns &&
 				validDeadline &&
 				UUID.test(value.observationId) &&
 				(value.subject === null || typeof value.subject === "string") &&
@@ -113,8 +134,8 @@ export function createAttributionStore(storage: Storage, clock = Date.now) {
 							collectedAt: value.collectedAt,
 							consentGeneration: value.consentGeneration,
 							expiresAt: value.expiresAt,
-							first,
-							latest,
+							first: campaigns.first,
+							latest: campaigns.latest,
 							observationId: value.observationId,
 							subject: value.subject,
 						}
@@ -303,6 +324,27 @@ export function createAttributionStore(storage: Storage, clock = Date.now) {
 			persistBridge(originalAnonymous, memory);
 		}
 	};
+	/** Lets an untagged visit keep its own expiring, claim-once identity handoff. */
+	const recordUntaggedVisit = () => {
+		try {
+			if (!storageAvailable || storage.getItem(`${KEY}_claimed`) === "true") {
+				return;
+			}
+		} catch {
+			storageAvailable = false;
+			return;
+		}
+		const collectedAt = clock();
+		memory = {
+			collectedAt,
+			consentGeneration: null,
+			expiresAt: attributionDeadline(collectedAt),
+			first: null,
+			latest: null,
+			observationId: crypto.randomUUID(),
+			subject: null,
+		};
+	};
 	const observeCampaign = (
 		subject: string | null,
 		generation: number | null,
@@ -315,11 +357,13 @@ export function createAttributionStore(storage: Storage, clock = Date.now) {
 			entry === undefined ? tuple !== lastCampaign : entry !== lastEntry;
 		if (campaign && (newEntry || !memory)) {
 			recordCampaign(subject, generation, campaign);
+		} else if (!memory && subject === null) {
+			recordUntaggedVisit();
 		}
 		lastEntry = entry;
 		lastCampaign = tuple;
 		persist();
-		return memory;
+		return toAttribution(memory);
 	};
 	return {
 		anonymousBootstrapIdentity(): string | null {
@@ -404,6 +448,11 @@ export function createAttributionStore(storage: Storage, clock = Date.now) {
 			}
 			const identity = anonymousIdentity;
 			removeBridge();
+			if (!memory.first) {
+				// Without a campaign, nothing else justifies a user-linked record.
+				memory = null;
+				persist();
+			}
 			return identity;
 		},
 	};

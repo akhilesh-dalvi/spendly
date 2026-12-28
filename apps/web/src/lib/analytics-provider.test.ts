@@ -364,6 +364,22 @@ it("coordinates the first anonymous handoff before stopping the anonymous SDK, n
 	).toBe(false);
 });
 
+it("links an untagged consented visit to the first account without importing attribution", async () => {
+	state.pathname = "/";
+	await render();
+	state.subject = "alice";
+	await render();
+	expect(
+		state.update.mock.calls.some(
+			([allowed, subject, handoff]) =>
+				allowed &&
+				subject === "alice" &&
+				handoff === "54c93042-6fc2-4a16-b0ce-aea04762fa5f"
+		)
+	).toBe(true);
+	expect(state.send).not.toHaveBeenCalled();
+});
+
 it("cannot hand anonymous attribution or identity to Bob while Alice's preference was pending", async () => {
 	state.pathname = "/";
 	window.history.replaceState(

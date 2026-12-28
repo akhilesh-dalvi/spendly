@@ -71,7 +71,14 @@ it("rejects missing, corrupt, excessive, and expired persisted deadlines", () =>
 				() => ""
 			)
 		).toBeNull();
-		expect(localStorage.getItem(KEY)).toBeNull();
+		// The corrupt record is discarded, not repaired: only a fresh untagged visit remains.
+		const stored = JSON.parse(localStorage.getItem(KEY) ?? "null");
+		expect(stored).toMatchObject({
+			expiresAt: attributionDeadline(now),
+			first: null,
+			latest: null,
+		});
+		expect(stored.observationId).not.toBe(original?.observationId);
 	}
 });
 
@@ -123,6 +130,81 @@ it("never hands anonymous identity to Bob after pending Alice, after withdrawal,
 		expect(store.takeIdentityHandoff(subject)).toBeNull();
 		localStorage.clear();
 	}
+});
+
+const LANDING_ID = "54c93042-6fc2-4a16-b0ce-aea04762fa5f";
+
+it("hands an untagged consented identity to the first account once, without inventing attribution", () => {
+	const anonymous = createAttributionStore(localStorage);
+	expect(anonymous.observe(null, true, () => "")).toBeNull();
+	anonymous.rememberAnonymousIdentity(LANDING_ID);
+	// Survives the full-page authentication redirect.
+	const store = createAttributionStore(localStorage);
+	expect(store.anonymousBootstrapIdentity()).toBeNull();
+	expect(store.observe(null, true, () => "")).toBeNull();
+	expect(store.anonymousBootstrapIdentity()).toBe(LANDING_ID);
+	expect(store.observe("alice", null, () => "")).toBeNull();
+	expect(JSON.stringify(localStorage)).not.toContain("alice");
+	expect(store.observe("alice", true, () => "", 1)).toBeNull();
+	expect(store.takeIdentityHandoff("alice")).toBe(LANDING_ID);
+	expect(store.takeIdentityHandoff("alice")).toBeNull();
+	// Nothing user-linked is kept when there is no campaign to retain.
+	expect(JSON.stringify(localStorage)).not.toContain("alice");
+	store.observe("bob", true, () => "", 1);
+	expect(store.takeIdentityHandoff("bob")).toBeNull();
+	// A claimed browser never starts another anonymous handoff.
+	store.observe(null, true, () => "");
+	store.rememberAnonymousIdentity(LANDING_ID);
+	store.observe("bob", true, () => "", 1);
+	expect(store.takeIdentityHandoff("bob")).toBeNull();
+});
+
+it("never hands an untagged identity over without consent, after withdrawal, to a second account, or after expiry", () => {
+	for (const boundary of [
+		"denied",
+		"withdraw",
+		"switch",
+		"expire",
+		"reload-pending",
+	] as const) {
+		localStorage.clear();
+		let now = Date.UTC(2025, 0, 1);
+		let store = createAttributionStore(localStorage, () => now);
+		store.observe(null, boundary !== "denied", () => "");
+		store.rememberAnonymousIdentity(LANDING_ID);
+		if (boundary === "denied") {
+			expect(localStorage).toHaveLength(0);
+		}
+		if (boundary === "withdraw") {
+			store.clear();
+		}
+		if (boundary === "expire") {
+			now = attributionDeadline(now);
+		}
+		store.observe("alice", null, () => "");
+		if (boundary === "reload-pending") {
+			store = createAttributionStore(localStorage, () => now);
+		}
+		const subject = boundary === "switch" ? "bob" : "alice";
+		store.observe(subject, true, () => "", 1);
+		expect(store.takeIdentityHandoff(subject), boundary).toBeNull();
+	}
+});
+
+it("keeps the untagged landing identity and its deadline when a campaign arrives later", () => {
+	let now = Date.UTC(2025, 0, 1);
+	const deadline = attributionDeadline(now);
+	const store = createAttributionStore(localStorage, () => now);
+	store.observe(null, true, () => "");
+	store.rememberAnonymousIdentity(LANDING_ID);
+	now = Date.UTC(2025, 2, 1);
+	const tagged = store.observe(null, true, () => github);
+	expect(tagged?.first.source).toBe("github");
+	expect(tagged?.expiresAt).toBe(deadline);
+	expect(store.observe("alice", true, () => "", 1)?.first.source).toBe(
+		"github"
+	);
+	expect(store.takeIdentityHandoff("alice")).toBe(LANDING_ID);
 });
 
 it("tracks explicit interactions independently of the visit session", () => {

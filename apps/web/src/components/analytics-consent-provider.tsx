@@ -319,7 +319,7 @@ export function AnalyticsConsentProvider({
 				? attributionStore.current?.takeIdentityHandoff(subject)
 				: attributionStore.current?.anonymousBootstrapIdentity();
 			await adapter.update(trackingAllowed, subject, handoff, analyticsSubject);
-			if (!subject && attribution.current) {
+			if (!subject) {
 				attributionStore.current?.rememberAnonymousIdentity(
 					adapter.anonymousIdentity()
 				);

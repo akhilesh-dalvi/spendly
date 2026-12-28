@@ -534,7 +534,9 @@ Direct/invalid visits preserve unexpired latest tagged touch.
 Ownership and identity handoff use a shared Web Lock, not a check-then-write
 fallback. The SDK's consented anonymous UUID has a separately scoped, expiring
 handoff record and is bootstrapped only into the first eligible account. Its
-record is consumed before identify; another account/tab cannot reuse it. Auth
+record is consumed before identify; another account/tab cannot reuse it. Untagged
+consented visits use the same handoff and deadline, so direct visitors count in the
+activation funnel; they carry no campaign and import no attribution. Auth
 redirects/reloads can preserve an unclaimed anonymous identity. A pending first
 account is deliberately reserved without persisting a new signed tracking ID:
 reloading during that pending reservation discards attribution rather than risk
