@@ -231,6 +231,26 @@ describe("category detail and transaction columns", () => {
 		}
 	);
 
+	it.each([
+		{ count: 499, isLimited: false },
+		{ count: 500, isLimited: true },
+	])(
+		"warns that amounts may be incomplete with $count loaded expenses: $isLimited",
+		async ({ count, isLimited }) => {
+			fixtures.set(
+				getFunctionName(api.expenses.list),
+				Array.from({ length: count }, (_, index) => ({
+					...expenses[0],
+					_id: `expense-${index}`,
+				}))
+			);
+			await renderPage();
+			const notice = screen.queryByText("Showing up to 500", { exact: false });
+			expect(Boolean(notice)).toBe(isLimited);
+			expect(screen.getByText(`${count} expenses`)).toBeVisible();
+		}
+	);
+
 	it("handles absent plans, type, cycle and historical record, and opens an expense from the empty state", async () => {
 		const user = userEvent.setup();
 		fixtures.set(getFunctionName(api.categories.get), {

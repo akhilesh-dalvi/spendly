@@ -8,6 +8,7 @@ import { Calendar, ChevronLeft, Plus } from "lucide-react";
 import Link from "next/link";
 import { parseAsNativeArrayOf, parseAsString, useQueryStates } from "nuqs";
 import { type ReactNode, Suspense, useCallback, useMemo } from "react";
+import { ExpenseLimitNotice } from "@/components/expense-limit-notice";
 import { ExpenseTable } from "@/components/expense-table";
 import { Loader } from "@/components/loader";
 import { Button } from "@/components/ui/button";
@@ -340,12 +341,10 @@ function ExpensesPageContent() {
 				</Button>
 			</div>
 
-			{expenses?.length === 500 ? (
-				<p className="text-muted-foreground text-sm" role="status">
-					Showing up to 500 expenses. Narrow your filters to see fewer results.
-					Totals cover loaded expenses only.
-				</p>
-			) : null}
+			<ExpenseLimitNotice count={expenses?.length ?? 0}>
+				Showing up to 500 expenses. Narrow your filters to see fewer results.
+				Totals cover loaded expenses only.
+			</ExpenseLimitNotice>
 			<ExpenseTable
 				expenses={visibleExpenses}
 				onClearSearch={clearSearch}

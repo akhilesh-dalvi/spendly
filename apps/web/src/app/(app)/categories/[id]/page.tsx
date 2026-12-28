@@ -18,6 +18,7 @@ import { use, useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { CategoryForm } from "@/components/category-form";
 import { ExpenseForm } from "@/components/expense-form";
+import { ExpenseLimitNotice } from "@/components/expense-limit-notice";
 import { ExpenseTable } from "@/components/expense-table";
 import { Loader } from "@/components/loader";
 import {
@@ -662,6 +663,11 @@ export default function CategoryDetailPage({
 				setIsEditModalOpen={setIsEditModalOpen}
 				totalSpent={totalSpent}
 			/>
+
+			<ExpenseLimitNotice count={expenses.length}>
+				Showing up to 500 of the most recently added expenses. Spent, remaining
+				and the total cover these expenses only.
+			</ExpenseLimitNotice>
 
 			<CategorySummaryCards
 				format={format}
