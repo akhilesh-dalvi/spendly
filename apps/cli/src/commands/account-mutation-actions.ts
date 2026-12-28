@@ -246,6 +246,7 @@ export const runAccountAdd = async (
 		? await getPrompter(globalOptions, runtime, true)
 		: undefined;
 	const defaultDate = resolveCommandDate({
+		explicitDate: options.date,
 		now: runtime.now,
 		timeZone: runtime.timeZone,
 	});

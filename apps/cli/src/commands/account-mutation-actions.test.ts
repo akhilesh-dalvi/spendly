@@ -122,7 +122,7 @@ const createTestRuntime = (
 };
 
 describe("Phase 6 account mutation commands", () => {
-	it("previews account creation with an explicit type and signed balance", async () => {
+	it("previews a signed opening balance on the chosen date without a machine timezone", async () => {
 		const testRuntime = createTestRuntime({
 			mutationOverrides: {
 				"cli/v1/accounts:previewCreate": {
@@ -131,6 +131,7 @@ describe("Phase 6 account mutation commands", () => {
 				},
 			},
 		});
+		testRuntime.runtime.timeZone = () => undefined;
 		const exitCode = await runCli(
 			[
 				"accounts",
@@ -164,13 +165,18 @@ describe("Phase 6 account mutation commands", () => {
 			},
 		]);
 		expect(JSON.parse(testRuntime.getStdout())).toMatchObject({
-			data: { currentBalance: -100, preferredCurrency: "INR" },
-			meta: { dateSource: "explicit", dryRun: true },
+			data: {
+				currentBalance: -100,
+				date: "2026-09-04",
+				preferredCurrency: "INR",
+			},
+			meta: { dateSource: "explicit", dryRun: true, timezone: null },
 		});
 	});
 
-	it("saves a reviewed non-interactive account with an explicit balance nature and no fresh preview", async () => {
+	it("saves the reviewed date and balance nature without a machine timezone or fresh preview", async () => {
 		const testRuntime = createTestRuntime();
+		testRuntime.runtime.timeZone = () => undefined;
 		const exitCode = await runCli(
 			[
 				"accounts",
@@ -208,6 +214,41 @@ describe("Phase 6 account mutation commands", () => {
 				name: "cli/v1/accounts:create",
 			},
 		]);
+		expect(JSON.parse(testRuntime.getStdout())).toMatchObject({
+			data: { openingTransaction: { date: "2026-09-04" } },
+			meta: { dateSource: "explicit", dryRun: false, timezone: null },
+		});
+	});
+
+	it("asks for an opening date when it is omitted and the machine timezone is unavailable", async () => {
+		const testRuntime = createTestRuntime();
+		testRuntime.runtime.timeZone = () => undefined;
+		const exitCode = await runCli(
+			[
+				"accounts",
+				"add",
+				"--name",
+				"Travel Cash",
+				"--account-type-id",
+				"account-type-wallet",
+				"--starting-balance",
+				"-100",
+				"--dry-run",
+				"--json",
+				"--non-interactive",
+			],
+			testRuntime.runtime
+		);
+
+		expect(exitCode).toBe(CLI_EXIT_CODE.invalidInput);
+		expect(testRuntime.calls).toHaveLength(0);
+		expect(JSON.parse(testRuntime.getStdout())).toMatchObject({
+			error: {
+				code: "INVALID_INPUT",
+				message:
+					"Unable to detect the local timezone; provide --date YYYY-MM-DD",
+			},
+		});
 	});
 
 	it("rejects a dry-run balance nature guard that disagrees with the current preview", async () => {

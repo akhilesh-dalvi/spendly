@@ -1250,6 +1250,39 @@ describe("Phase 8.8 guided interactive inputs", () => {
 		});
 	});
 
+	it("uses the chosen opening date throughout guided creation without a machine timezone", async () => {
+		const testRuntime = createTestRuntime({
+			confirms: { "Add this account?": true },
+			selects: { "Choose an account type": "account-type-wallet" },
+			texts: { "Starting balance (INR)": "100" },
+		});
+		testRuntime.runtime.timeZone = () => undefined;
+
+		const exitCode = await runCli(
+			[
+				"accounts",
+				"add",
+				"--interactive",
+				"--name",
+				"Travel Cash",
+				"--date",
+				"2026-09-04",
+			],
+			testRuntime.runtime
+		);
+
+		expect(exitCode).toBe(CLI_EXIT_CODE.success);
+		expect(testRuntime.messages).toEqual([
+			"Starting balance (INR)",
+			"Choose an account type",
+			"Add this account?",
+		]);
+		expect(testRuntime.calls.slice(-2)).toMatchObject([
+			{ args: { date: "2026-09-04" }, name: "cli/v1/accounts:previewCreate" },
+			{ args: { date: "2026-09-04" }, name: "cli/v1/accounts:create" },
+		]);
+	});
+
 	it("selects an account before asking for its desired balance", async () => {
 		const testRuntime = createTestRuntime({
 			confirms: { "Apply this balance adjustment?": true },
