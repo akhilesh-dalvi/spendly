@@ -274,6 +274,391 @@ afterEach(() => {
 	vi.unstubAllEnvs();
 });
 
+describe("F052 individual copied-plan clearing", () => {
+	it("clears only new Travel over SDK/HTTP, retaining its category/type and recovering the same operation without duplicates", async () => {
+		const f = await fixture();
+		await f.native.mutation(api.categories.update, {
+			categoryTypeId: f.type._id,
+			id: f.travel._id,
+			isHidden: true,
+		});
+		const before = await f.state();
+		const client = await f.connect();
+		try {
+			const prepared = cycleCopyReceiptSchema.parse(
+				(
+					await client.callTool({
+						arguments: {
+							...f.input,
+							overrides: [
+								{ plannedAmount: null, sourceCategoryId: f.travel._id },
+							],
+						},
+						name: "spendly_prepare_cycle_copy",
+					})
+				).structuredContent
+			);
+			expect(prepared.proposal.categories).toEqual([
+				{
+					icon: "🚆",
+					isHidden: true,
+					name: "Travel",
+					order: 2,
+					planCurrencySnapshot: null,
+					plannedAmount: null,
+					revision: 1,
+					sourceCategoryId: f.travel._id,
+					type: { id: f.type._id, name: "Needs" },
+				},
+				{
+					icon: "🥕",
+					isHidden: true,
+					name: "Groceries",
+					order: 7,
+					planCurrencySnapshot: "INR",
+					plannedAmount: 5000,
+					revision: 1,
+					sourceCategoryId: f.groceries._id,
+					type: { id: f.type._id, name: "Needs" },
+				},
+			]);
+			expect(await f.state()).toEqual(before);
+			const commitArgs = { operationIds: [prepared.operationId] };
+			// Ignore the first reply as if the host lost it; recover this same ID.
+			await client.callTool({
+				arguments: commitArgs,
+				name: "spendly_commit_cycle_copies",
+			});
+			const saved = cycleCopyReceiptSchema.parse(
+				(
+					await client.callTool({
+						arguments: { operationId: prepared.operationId },
+						name: "spendly_cycle_copy_status",
+					})
+				).structuredContent
+			);
+			expect(saved.state).toBe("committed");
+			expect(saved.proposal).toEqual(prepared.proposal);
+			expect(saved.result?.copiedCount).toBe(2);
+			const after = await f.state();
+			const copied = after.categories.filter(
+				(row) => row.cycleId === saved.result?.cycleId
+			);
+			expect(copied).toHaveLength(2);
+			expect(copied[0]).toMatchObject({
+				categoryTypeId: f.type._id,
+				icon: "🚆",
+				isHidden: true,
+				name: "Travel",
+				order: 2,
+				revision: 1,
+			});
+			expect(copied[0]).not.toHaveProperty("plannedAmount");
+			expect(copied[0]).not.toHaveProperty("planCurrencySnapshot");
+			expect(copied[1]).toMatchObject({
+				categoryTypeId: f.type._id,
+				name: "Groceries",
+				planCurrencySnapshot: "INR",
+				plannedAmount: 5000,
+			});
+			expect(after.cycles).toHaveLength(before.cycles.length + 1);
+			expect({
+				...after,
+				categories: after.categories.filter(
+					(row) => row.cycleId !== saved.result?.cycleId
+				),
+				cycles: after.cycles.filter((row) => row._id !== saved.result?.cycleId),
+			}).toEqual(before);
+			const replay = cycleCopyBatchResultSchema.parse(
+				(
+					await client.callTool({
+						arguments: commitArgs,
+						name: "spendly_commit_cycle_copies",
+					})
+				).structuredContent
+			);
+			expect(replay.results).toEqual([compactCycleCopyReceipt(saved)]);
+			expect(await f.state()).toEqual(after);
+			expect((await f.records()).operations).toHaveLength(1);
+			expect((await f.records()).audits.map((row) => row.outcome)).toEqual([
+				"prepared",
+				"committed",
+			]);
+		} finally {
+			await client.close();
+		}
+	});
+
+	it("atomically clears, inherits and overrides different plans, rolling back a post-write failure before same-ID recovery", async () => {
+		const f = await fixture();
+		const extra = await f.native.mutation(api.categories.create, {
+			cycleId: f.source._id,
+			name: "Emergency fund",
+			plannedAmount: 700,
+		});
+		if (!extra) {
+			throw new Error("Missing mixed-plan fixture");
+		}
+		await f.prepare({
+			...f.input,
+			overrides: [
+				{ plannedAmount: null, sourceCategoryId: f.travel._id },
+				{ plannedAmount: 750.25, sourceCategoryId: extra._id },
+			],
+			selection: {
+				categoryIds: [f.travel._id, f.groceries._id, extra._id],
+				mode: "subset",
+			},
+		});
+		const before = await f.state();
+		const records = await f.records();
+		vi.spyOn(cycleCopyResultSchema, "parse").mockImplementationOnce(() => {
+			throw new Error("F052 post-write failure");
+		});
+		await expect(f.commit()).rejects.toThrow("F052 post-write failure");
+		expect(await f.state()).toEqual(before);
+		expect(await f.records()).toEqual(records);
+		expect((await f.receipt()).state).toBe("prepared");
+		const saved = cycleCopyReceiptSchema.parse(await f.commit());
+		expect(saved.proposal.categories.map((row) => row.plannedAmount)).toEqual([
+			null,
+			5000,
+			750.25,
+		]);
+		const after = await f.state();
+		expect(
+			after.categories
+				.filter((row) => row.cycleId === saved.result?.cycleId)
+				.map((row) => [row.name, row.plannedAmount, row.planCurrencySnapshot])
+		).toEqual([
+			["Travel", undefined, undefined],
+			["Groceries", 5000, "INR"],
+			["Emergency fund", 750.25, "INR"],
+		]);
+		expect({
+			...after,
+			categories: after.categories.filter(
+				(row) => row.cycleId !== saved.result?.cycleId
+			),
+			cycles: after.cycles.filter((row) => row._id !== saved.result?.cycleId),
+		}).toEqual(before);
+		expect(await f.commit()).toEqual(saved);
+		expect(await f.receipt()).toEqual(saved);
+		expect(await f.state()).toEqual(after);
+		expect(after.cycles).toHaveLength(before.cycles.length + 1);
+		expect((await f.records()).operations).toHaveLength(1);
+	});
+
+	it.each(["web", "cli"] as const)(
+		"clears Travel through the real %s create contract using an override entry without an amount",
+		async (surface) => {
+			const f = await fixture();
+			const before = await f.state();
+			// Native clear is an entry { id }, unlike MCP's explicit null amount.
+			const input = {
+				categoryPlannedOverrides: [{ id: f.travel._id }],
+				copyCategoryIds: [f.travel._id, f.groceries._id],
+				copyFromCycleId: f.source._id,
+				includePlannedAmounts: true,
+				name: f.input.name,
+				startDate: f.input.startDate,
+			};
+			let cycleId: string;
+			if (surface === "web") {
+				cycleId = (
+					await f.native.mutation(api.cycles.create, {
+						...input,
+						endDate: f.input.endDate,
+					})
+				)._id;
+			} else {
+				const fields = { ...input, endDateExclusive: f.input.endDate };
+				const preview = await f.native.query(
+					api.cli.v1.cycles.previewCreate,
+					fields
+				);
+				expect(preview.copiedCategories).toEqual([
+					{
+						name: "Travel",
+						plannedAmount: null,
+						sourceCategoryId: f.travel._id,
+					},
+					{
+						name: "Groceries",
+						planCurrencySnapshot: "INR",
+						plannedAmount: 5000,
+						sourceCategoryId: f.groceries._id,
+					},
+				]);
+				expect(await f.state()).toEqual(before);
+				const args = {
+					...fields,
+					expectedCopySnapshot: preview.copySnapshot,
+					idempotencyKey: "f052-native-clear",
+				};
+				const created = await f.native.mutation(api.cli.v1.cycles.create, args);
+				cycleId = created.cycle.id;
+				expect(await f.native.mutation(api.cli.v1.cycles.create, args)).toEqual(
+					created
+				);
+			}
+			const after = await f.state();
+			const copied = after.categories.filter((row) => row.cycleId === cycleId);
+			expect(
+				copied.map((row) => [
+					row.name,
+					row.plannedAmount,
+					row.planCurrencySnapshot,
+				])
+			).toEqual([
+				["Travel", undefined, undefined],
+				["Groceries", 5000, "INR"],
+			]);
+			expect(after.cycles).toHaveLength(before.cycles.length + 1);
+			expect({
+				...after,
+				categories: after.categories.filter((row) => row.cycleId !== cycleId),
+				cycles: after.cycles.filter((row) => row._id !== cycleId),
+			}).toEqual(before);
+		}
+	);
+
+	it.each([
+		[undefined, 2000, "MONEY_CURRENCY_UNKNOWN"],
+		["XXX", 2000, "MONEY_CURRENCY_UNSUPPORTED"],
+		["USD", 2000, "MONEY_CURRENCY_MISMATCH"],
+		["INR", 0.001, "MONEY_PRECISION_INVALID"],
+		["INR", -1, "MONEY_AMOUNT_INVALID"],
+		["INR", Number.MAX_SAFE_INTEGER, "MONEY_AMOUNT_UNSAFE"],
+	] as const)(
+		"does not bypass copied-source validation with null: %s/%s",
+		async (currency, amount, error) => {
+			const f = await fixture();
+			await f.t.run(async ({ db }) => {
+				await db.patch(f.travel._id, {
+					planCurrencySnapshot: currency,
+					plannedAmount: amount,
+				});
+			});
+			const before = await f.state();
+			await expect(
+				f.prepare({
+					...f.input,
+					overrides: [{ plannedAmount: null, sourceCategoryId: f.travel._id }],
+				})
+			).rejects.toThrow(error);
+			expect(await f.state()).toEqual(before);
+			expect(await f.records()).toEqual({ audits: [], operations: [] });
+		}
+	);
+
+	it("allows ordinary planless creation without source-money copying or invented units, retaining both categories and unknown source history", async () => {
+		const f = await fixture();
+		await f.t.run(async ({ db }) => {
+			await db.patch(f.travel._id, { planCurrencySnapshot: undefined });
+			await db.patch(f.userId, { currency: undefined });
+		});
+		const before = await f.state();
+		const prepared = await f.prepare({
+			...f.input,
+			copyPlans: false,
+			currency: undefined,
+			overrides: [{ plannedAmount: null, sourceCategoryId: f.travel._id }],
+		});
+		expect(prepared.proposal).toMatchObject({
+			currency: null,
+			currencySource: "none",
+		});
+		expect(
+			prepared.proposal.categories.map((row) => [
+				row.plannedAmount,
+				row.planCurrencySnapshot,
+			])
+		).toEqual([
+			[null, null],
+			[null, null],
+		]);
+		const saved = cycleCopyReceiptSchema.parse(await f.commit());
+		const after = await f.state();
+		const copied = after.categories.filter(
+			(row) => row.cycleId === saved.result?.cycleId
+		);
+		expect(copied).toHaveLength(2);
+		for (const row of copied) {
+			expect(row).not.toHaveProperty("plannedAmount");
+			expect(row).not.toHaveProperty("planCurrencySnapshot");
+		}
+		expect({
+			...after,
+			categories: after.categories.filter(
+				(row) => row.cycleId !== saved.result?.cycleId
+			),
+			cycles: after.cycles.filter((row) => row._id !== saved.result?.cycleId),
+		}).toEqual(before);
+	});
+
+	it("clears a recorded zero source plan to absence rather than carrying its amount or currency into the new category", async () => {
+		const f = await fixture();
+		await editNativePlan(f, "web", f.travel._id, 0);
+		const before = await f.state();
+		await f.prepare({
+			...f.input,
+			overrides: [{ plannedAmount: null, sourceCategoryId: f.travel._id }],
+		});
+		const saved = cycleCopyReceiptSchema.parse(await f.commit());
+		const after = await f.state();
+		const cleared = after.categories.find(
+			(row) => row.cycleId === saved.result?.cycleId && row.name === "Travel"
+		);
+		expect(cleared).toBeDefined();
+		expect(cleared).not.toHaveProperty("plannedAmount");
+		expect(cleared).not.toHaveProperty("planCurrencySnapshot");
+		expect(after.categories.find((row) => row._id === f.travel._id)).toEqual(
+			before.categories.find((row) => row._id === f.travel._id)
+		);
+		expect(
+			after.categories.find((row) => row._id === f.travel._id)
+		).toMatchObject({ planCurrencySnapshot: "INR", plannedAmount: 0 });
+	});
+
+	it.each(["web", "cli"] as const)(
+		"binds the cleared source plan even when a real %s edit leaves the destination proposal unchanged",
+		async (surface) => {
+			const f = await fixture();
+			const input = {
+				...f.input,
+				overrides: [{ plannedAmount: null, sourceCategoryId: f.travel._id }],
+			};
+			const prepared = await f.prepare(input);
+			await editNativePlan(f, surface, f.travel._id, 2500);
+			const before = await f.state();
+			const failed = await f.commit();
+			expect(failed).toMatchObject({
+				errorCode: "REVISION_CONFLICT",
+				result: null,
+				state: "failed",
+			});
+			expect(await f.state()).toEqual(before);
+			expect(await f.commit()).toEqual(failed);
+			expect(await f.receipt()).toEqual(failed);
+			const fresh = await f.prepare(input, 1);
+			expect(fresh.proposal).toEqual(prepared.proposal);
+			const saved = cycleCopyReceiptSchema.parse(await f.commit(1));
+			expect(saved.state).toBe("committed");
+			const after = await f.state();
+			expect(
+				after.categories.find((row) => row._id === f.travel._id)?.plannedAmount
+			).toBe(2500);
+			const cleared = after.categories.find(
+				(row) => row.cycleId === saved.result?.cycleId && row.name === "Travel"
+			);
+			expect(cleared).toBeDefined();
+			expect(cleared).not.toHaveProperty("plannedAmount");
+			expect(cleared).not.toHaveProperty("planCurrencySnapshot");
+		}
+	);
+});
+
 describe("F050 next-cycle plan intent", () => {
 	it("copies selected native plans over SDK/HTTP, overrides Groceries only, and recovers a dropped response without new records", async () => {
 		const f = await fixture();
