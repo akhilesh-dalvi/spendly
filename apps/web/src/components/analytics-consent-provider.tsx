@@ -1,0 +1,468 @@
+// biome-ignore-all lint/suspicious/noUnnecessaryConditions: Mutable refs and subscription callbacks change between effect and transport checks.
+"use client";
+
+import { useAuth } from "@clerk/nextjs";
+import { api } from "@spendly/backend/convex/_generated/api";
+import { ANALYTICS_NOTICE_VERSION } from "@spendly/backend/convex/domain/analyticsPolicy";
+import { env } from "@spendly/env/web";
+import {
+	useConvex,
+	useConvexAuth,
+	useConvexConnectionState,
+} from "convex/react";
+import { usePathname, useSearchParams } from "next/navigation";
+import {
+	createContext,
+	Suspense,
+	useContext,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
+import { resolveAnalyticsPermission } from "../lib/analytics-permission";
+import {
+	claimSessionEvent,
+	clearAnalyticsSessions,
+	routeAnalyticsEvents,
+	touchAnalyticsSession,
+} from "../lib/analytics-session";
+import { sendAttribution, syncAttribution } from "../lib/attribution-sync";
+import {
+	type Attribution,
+	coordinateAttribution,
+	createAttributionStore,
+} from "../lib/browser-attribution";
+import {
+	initializeBrowserConsent,
+	readBrowserMeasurement,
+	showBrowserPreferences,
+	subscribeBrowserMeasurement,
+	watchBrowserConsent,
+} from "../lib/browser-consent";
+import { observeUserConsent } from "../lib/consent-subscription";
+import {
+	type BrowserEvent,
+	createPostHogAdapter,
+} from "../lib/posthog-adapter";
+import { useAnalyticsEntry } from "../lib/use-analytics-entry";
+import { Button } from "./ui/button";
+
+const ConsentContext = createContext<{
+	enabled: boolean;
+	browserAllowed: boolean;
+	userAllowed: boolean;
+	userReady: boolean;
+	stop: () => void;
+	capture: (event: BrowserEvent) => void;
+} | null>(null);
+
+export function useAnalyticsConsent() {
+	const context = useContext(ConsentContext);
+	if (!context) {
+		throw new Error("Analytics consent provider is missing");
+	}
+	return context;
+}
+
+/** Consume the entry even when denied: granting later must not replay an opening. */
+export function useExpenseCreationAnalytics(isEditing: boolean) {
+	const context = useContext(ConsentContext);
+	useAnalyticsEntry(() => context?.capture("expense_form_opened"), !isEditing);
+}
+
+function AnalyticsNavigation({
+	onEntry,
+}: {
+	onEntry: (entry: object) => void;
+}) {
+	const params = useSearchParams();
+	useEffect(() => {
+		if (params) {
+			onEntry(params);
+		}
+	}, [params, onEntry]);
+	return null;
+}
+
+export function AnalyticsConsentProvider({
+	children,
+}: {
+	children: React.ReactNode;
+}) {
+	const { isLoaded, userId, getToken } = useAuth();
+	const pathname = usePathname();
+	const [navigation, setNavigation] = useState<object | null>(null);
+	const attributionStore = useRef<ReturnType<
+		typeof createAttributionStore
+	> | null>(null);
+	const attribution = useRef<Attribution | null>(null);
+	const currentIdentity = useRef(userId ?? null);
+	currentIdentity.current = userId ?? null;
+	const syncTransport = useRef<AbortController | null>(null);
+	const synced = useRef<string | null>(null);
+	const { isLoading, isAuthenticated } = useConvexAuth();
+	const connection = useConvexConnectionState();
+	const enabled = env.NEXT_PUBLIC_POSTHOG_ENABLED === true;
+	const convex = useConvex();
+	const [consent, setConsent] = useState<{
+		subject: string | null;
+		analyticsSubject?: string | null;
+		allowed: boolean;
+		generation: number | null;
+		decision?: string;
+		stale?: boolean;
+		requiredNoticeVersion?: string;
+	}>();
+
+	const analyticsSubject = consent?.analyticsSubject ?? null;
+	const browserAllowed = useSyncExternalStore(
+		subscribeBrowserMeasurement,
+		readBrowserMeasurement,
+		() => false
+	);
+	const {
+		userReady,
+		userAllowed,
+		consentGeneration,
+		mayTrack: effectiveAllowed,
+	} = resolveAnalyticsPermission({
+		authenticated: isAuthenticated,
+		authLoaded: isLoaded,
+		authLoading: isLoading,
+		browserAllowed,
+		connected: connection.isWebSocketConnected,
+		consent,
+		subject: userId ?? null,
+	});
+	const [locallyStopped, setLocallyStopped] = useState<{
+		subject: string | null;
+		generation: number | null;
+	} | null>(null);
+	const trackingAllowed =
+		enabled &&
+		effectiveAllowed &&
+		(!userId || analyticsSubject !== null) &&
+		!(
+			locallyStopped?.subject === (userId ?? null) &&
+			locallyStopped?.generation === consentGeneration
+		);
+	const activeGrant = useRef<number | null>(null);
+	activeGrant.current = consentGeneration;
+	const routeEntry = useRef<{
+		pathname: string;
+		navigation: object;
+		subject: string | null;
+		allowed: boolean;
+		captured: boolean;
+	} | null>(null);
+	const permission = useRef(false);
+	permission.current = trackingAllowed;
+	const adapter = useMemo(
+		() =>
+			createPostHogAdapter(
+				{
+					enabled: env.NEXT_PUBLIC_POSTHOG_ENABLED === true,
+					token: env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN,
+				},
+				(identity) =>
+					permission.current &&
+					currentIdentity.current === identity &&
+					readBrowserMeasurement()
+			),
+		[]
+	);
+
+	useEffect(() => {
+		setConsent(undefined);
+		// Privacy-rights management remains available when capture is disabled.
+		if (!(isAuthenticated && userId)) {
+			return;
+		}
+		return observeUserConsent(
+			() => convex.watchQuery(api.consent.get, {}),
+			(next) => {
+				if (
+					activeGrant.current !== null &&
+					(!next?.allowed ||
+						next.requiredNoticeVersion !== ANALYTICS_NOTICE_VERSION ||
+						next.subject !== currentIdentity.current ||
+						next.generation !== activeGrant.current)
+				) {
+					permission.current = false;
+					activeGrant.current = null;
+					if (routeEntry.current) {
+						routeEntry.current.allowed = false;
+					}
+					syncTransport.current?.abort();
+					adapter.stop();
+					attributionStore.current?.clear();
+				}
+				setConsent(next);
+			}
+		);
+	}, [adapter, convex, isAuthenticated, userId]);
+
+	useEffect(() => {
+		const unwatch = watchBrowserConsent();
+		const unsubscribe = subscribeBrowserMeasurement(() => {
+			if (!readBrowserMeasurement()) {
+				if (routeEntry.current) {
+					routeEntry.current.allowed = false;
+				}
+				syncTransport.current?.abort();
+				adapter.stop();
+				attributionStore.current?.clear();
+				attribution.current = null;
+				clearAnalyticsSessions();
+			}
+		});
+		const initialize = async () => {
+			await initializeBrowserConsent();
+		};
+		initialize().catch(() => adapter.stop());
+		return () => {
+			unwatch();
+			unsubscribe();
+			syncTransport.current?.abort();
+			adapter.stop();
+		};
+	}, [adapter]);
+
+	useEffect(() => {
+		// Permission loss must abort retries even while another tab owns the lock.
+		if (!trackingAllowed) {
+			syncTransport.current?.abort();
+			adapter.stop();
+		}
+	}, [adapter, trackingAllowed]);
+
+	useEffect(() => {
+		if (!navigation) {
+			return;
+		}
+		const subject = userId ?? null;
+		const sessionScope = subject ? analyticsSubject : null;
+		let cancelled = false;
+		const controller = new AbortController();
+		syncTransport.current = controller;
+		// Retain a pending entry across StrictMode cleanup, but consume denied entries.
+		if (
+			routeEntry.current?.pathname !== pathname ||
+			routeEntry.current.navigation !== navigation
+		) {
+			routeEntry.current = {
+				allowed: trackingAllowed,
+				captured: false,
+				navigation,
+				pathname,
+				subject,
+			};
+		} else if (!trackingAllowed || routeEntry.current.subject !== subject) {
+			routeEntry.current.allowed = false;
+		}
+		const entry = routeEntry.current;
+		const permitted = (generation = consentGeneration) =>
+			generation === activeGrant.current &&
+			!(cancelled || controller.signal.aborted) &&
+			permission.current &&
+			currentIdentity.current === subject &&
+			readBrowserMeasurement();
+		if (!browserAllowed || (userReady && !userAllowed)) {
+			clearAnalyticsSessions();
+		}
+		const captureRoute = () => {
+			for (const event of routeAnalyticsEvents(pathname)) {
+				const isVisit = event === "app_visited" || event === "landing_viewed";
+				if (
+					adapter.isReady() &&
+					(isVisit
+						? claimSessionEvent(sessionScope, event)
+						: entry.allowed && !entry.captured)
+				) {
+					adapter.capture(event, attribution.current);
+					if (!isVisit) {
+						entry.captured = true;
+					}
+				}
+			}
+		};
+		const observeAttribution = () => {
+			attributionStore.current ??= createAttributionStore(localStorage);
+			let attributionPermission: boolean | null = trackingAllowed;
+			const authPending = !isLoaded || isLoading;
+			const unknownPreference =
+				userReady && consent?.decision === "unknown" && consent.stale === false;
+			if (
+				enabled &&
+				browserAllowed &&
+				(authPending || (subject && (!userReady || unknownPreference)))
+			) {
+				attributionPermission = null;
+			}
+			attribution.current = attributionStore.current.observe(
+				subject,
+				attributionPermission,
+				() => window.location.search,
+				consentGeneration,
+				entry,
+				!userReady
+			);
+		};
+		const update = async () => {
+			if (cancelled || controller.signal.aborted) {
+				return;
+			}
+			observeAttribution();
+			const handoff = subject
+				? attributionStore.current?.takeIdentityHandoff(subject)
+				: attributionStore.current?.anonymousBootstrapIdentity();
+			await adapter.update(trackingAllowed, subject, handoff, analyticsSubject);
+			if (!subject) {
+				attributionStore.current?.rememberAnonymousIdentity(
+					adapter.anonymousIdentity()
+				);
+			}
+			if (!permitted()) {
+				return;
+			}
+			captureRoute();
+		};
+		const importAttribution = async () => {
+			const observation = attribution.current;
+			if (
+				subject &&
+				consentGeneration !== null &&
+				observation &&
+				synced.current !== `${consentGeneration}:${observation.observationId}`
+			) {
+				const success = await syncAttribution({
+					attribution: observation,
+					consentGeneration,
+					permitted,
+					send: async (token, args) => {
+						await sendAttribution({
+							args,
+							credential: token,
+							permitted,
+							signal: controller.signal,
+							url: env.NEXT_PUBLIC_CONVEX_URL,
+						});
+					},
+					subject,
+					token: () => getToken({ template: "convex" }),
+				});
+				if (success) {
+					synced.current = `${consentGeneration}:${observation.observationId}`;
+				}
+			}
+		};
+		const run = async () => {
+			const result = await coordinateAttribution(update);
+			if (result === null && !cancelled) {
+				attribution.current = null;
+				adapter.stop();
+				try {
+					attributionStore.current ??= createAttributionStore(localStorage);
+					attributionStore.current.clear();
+				} catch {
+					/* Optional storage may be blocked. */
+				}
+				return;
+			}
+			if (permitted()) {
+				await importAttribution();
+			}
+		};
+		run().catch(() => adapter.stop());
+		const activity = () => {
+			if (permitted() && adapter.isReady()) {
+				for (const event of routeAnalyticsEvents(pathname)) {
+					if (
+						(event === "app_visited" || event === "landing_viewed") &&
+						claimSessionEvent(sessionScope, event)
+					) {
+						adapter.capture(event, attribution.current);
+					}
+				}
+				touchAnalyticsSession(sessionScope);
+			}
+		};
+		window.addEventListener("pointerdown", activity);
+		window.addEventListener("keydown", activity);
+		return () => {
+			cancelled = true;
+			controller.abort();
+			window.removeEventListener("pointerdown", activity);
+			window.removeEventListener("keydown", activity);
+		};
+	}, [
+		adapter,
+		analyticsSubject,
+		enabled,
+		trackingAllowed,
+		userId,
+		pathname,
+		getToken,
+		browserAllowed,
+		userReady,
+		userAllowed,
+		consentGeneration,
+		consent,
+		isLoaded,
+		isLoading,
+		navigation,
+	]);
+
+	const value = useMemo(
+		() => ({
+			browserAllowed,
+			capture: (event: BrowserEvent) => {
+				if (adapter.isReady()) {
+					adapter.capture(event, attribution.current);
+				}
+			},
+			enabled,
+			stop: () => {
+				permission.current = false;
+				setLocallyStopped({
+					generation: consentGeneration,
+					subject: userId ?? null,
+				});
+				if (routeEntry.current) {
+					routeEntry.current.allowed = false;
+				}
+				syncTransport.current?.abort();
+				adapter.stop();
+				attributionStore.current?.clear();
+				attribution.current = null;
+				clearAnalyticsSessions();
+			},
+			userAllowed,
+			userReady,
+		}),
+		[
+			adapter,
+			enabled,
+			browserAllowed,
+			userAllowed,
+			userReady,
+			userId,
+			consentGeneration,
+		]
+	);
+	return (
+		<ConsentContext value={value}>
+			{children}
+			<Suspense fallback={null}>
+				<AnalyticsNavigation onEntry={setNavigation} />
+			</Suspense>
+			<div className="flex justify-center p-2">
+				<Button onClick={showBrowserPreferences} size="sm" variant="ghost">
+					Privacy preferences
+				</Button>
+			</div>
+		</ConsentContext>
+	);
+}

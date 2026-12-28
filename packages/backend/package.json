@@ -13,7 +13,8 @@
     "test:once": "vitest run"
   },
   "dependencies": {
-    "convex": "catalog:"
+    "convex": "catalog:",
+    "standardwebhooks": "1.0.0"
   },
   "devDependencies": {
     "@edge-runtime/vm": "^5.0.0",

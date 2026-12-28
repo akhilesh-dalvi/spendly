@@ -200,3 +200,30 @@ spendly completion fish
 ```
 
 </details>
+
+## Analytics privacy
+
+Inspect or withdraw your signed-in analytics preference:
+
+```bash
+spendly analytics status
+spendly analytics status --json
+spendly analytics withdraw
+```
+
+Status does not change your preference. Its JSON result contains only `allowed`,
+`decision` (`unknown`, `granted`, `denied`, or `withdrawn`), and `stale`, inside
+Spendly's versioned success envelope. Unknown or stale permission is not allowed.
+Withdrawal fetches the current preference first and binds the change to that
+signed-in account; it needs no confirmation and works even for a stale notice.
+Both commands require sign-in and a completed Spendly account. A failed request
+returns an error; an uncertain withdrawal can be checked with status or repeated.
+
+The CLI includes no analytics SDK, sends no client-side analytics, and never
+implicitly opts you in. There is no CLI grant command. To opt in, review the
+disclosure in signed-in Spendly Web Settings. That explicit user preference
+covers eligible backend events across web, CLI, and AI-agent use. Browser
+measurement separately requires local browser consent. Analytics must also be
+enabled in configuration; permission alone does not mean collection is running.
+Withdrawal stops future eligible collection, not deletion of already delivered
+events.

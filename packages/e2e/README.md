@@ -87,6 +87,8 @@ production CLI or a production database.
    `SPENDLY_E2E_ENABLED=true`. The internal `e2eFixtures:removeUser` mutation needs
    this flag and matching deployment URL before it can remove an exact synthetic
    fixture user's records. There is no public reset endpoint or user-auth bypass.
+   Fixture reset refuses analytics consent/measurement records or erasure markers;
+   analytics fixtures must complete the privacy erasure workflow instead.
    **Leave this flag unset in every production deployment.**
 4. If using the direct launcher, copy `packages/e2e/.env.example` to
    `packages/e2e/.env.local` and populate the E2E-specific values. If using root

@@ -5,6 +5,11 @@ export const env = createEnv({
 	client: {
 		NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: z.string().min(1),
 		NEXT_PUBLIC_CONVEX_URL: z.url(),
+		NEXT_PUBLIC_POSTHOG_ENABLED: z
+			.enum(["true", "false"])
+			.transform((value) => value === "true")
+			.optional(),
+		NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN: z.string().min(1).optional(),
 		NEXT_PUBLIC_SENTRY_DSN: z.url().optional(),
 		NEXT_PUBLIC_SENTRY_ENABLED: z
 			.enum(["true", "false"])
@@ -21,6 +26,9 @@ export const env = createEnv({
 		NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY:
 			process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
 		NEXT_PUBLIC_CONVEX_URL: process.env.NEXT_PUBLIC_CONVEX_URL,
+		NEXT_PUBLIC_POSTHOG_ENABLED: process.env.NEXT_PUBLIC_POSTHOG_ENABLED,
+		NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN:
+			process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN,
 		NEXT_PUBLIC_SENTRY_DSN: process.env.NEXT_PUBLIC_SENTRY_DSN,
 		NEXT_PUBLIC_SENTRY_ENABLED: process.env.NEXT_PUBLIC_SENTRY_ENABLED,
 		NEXT_PUBLIC_SENTRY_ENVIRONMENT: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT,

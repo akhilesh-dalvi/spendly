@@ -5,6 +5,7 @@ import { env } from "@spendly/env/web";
 import { ConvexReactClient } from "convex/react";
 import { ConvexProviderWithClerk } from "convex/react-clerk";
 
+import { AnalyticsConsentProvider } from "./analytics-consent-provider";
 import { ThemeProvider } from "./theme-provider";
 import { Toaster } from "./ui/sonner";
 import { UserSync } from "./user-sync";
@@ -21,7 +22,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
 		>
 			<ConvexProviderWithClerk client={convex} useAuth={useAuth}>
 				<UserSync />
-				{children}
+				<AnalyticsConsentProvider>{children}</AnalyticsConsentProvider>
 			</ConvexProviderWithClerk>
 			<Toaster richColors />
 		</ThemeProvider>

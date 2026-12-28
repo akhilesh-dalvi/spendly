@@ -65,6 +65,40 @@ export const removeUser = internalMutation({
 		if (user.email !== args.email) {
 			throw new Error("E2E cleanup user email mismatch");
 		}
+		// This fixture reset is not a substitute for linked vendor erasure.
+		if (user.analyticsIdentity || user.analyticsDeletionAt !== undefined) {
+			throw new Error(
+				"Analytics fixtures require the privacy erasure workflow"
+			);
+		}
+		const analyticsQueries = [
+			ctx.db
+				.query("analytics_consent")
+				.withIndex("by_userId", (q) => q.eq("userId", user._id)),
+			ctx.db
+				.query("analytics_consent_history")
+				.withIndex("by_userId", (q) => q.eq("userId", user._id)),
+			ctx.db
+				.query("analytics_attribution")
+				.withIndex("by_userId", (q) => q.eq("userId", user._id)),
+			ctx.db
+				.query("analytics_attribution_observations")
+				.withIndex("by_userId_generation_observationId", (q) =>
+					q.eq("userId", user._id)
+				),
+			ctx.db
+				.query("analytics_outbox")
+				.withIndex("by_userId_consentGeneration", (q) =>
+					q.eq("userId", user._id)
+				),
+		];
+		for (const query of analyticsQueries) {
+			if (await query.first()) {
+				throw new Error(
+					"Analytics fixtures require the privacy erasure workflow"
+				);
+			}
+		}
 		const ownedQueries = [
 			ctx.db
 				.query("accounts")

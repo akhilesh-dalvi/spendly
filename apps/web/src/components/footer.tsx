@@ -24,6 +24,10 @@ const links = [
 		title: "FAQs",
 	},
 	{
+		href: "/privacy",
+		title: "Privacy",
+	},
+	{
 		href: "/terms",
 		title: "Terms",
 	},

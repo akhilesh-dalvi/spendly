@@ -76,3 +76,26 @@ and recovery.
 
 Credentials use the OS credential store by default. Never share credentials,
 OAuth URLs, headers, environment files, or personal financial output in reports.
+
+## Analytics privacy
+
+Inspect or withdraw your signed-in analytics preference:
+
+```bash
+spendly analytics status
+spendly analytics status --json
+spendly analytics withdraw
+```
+
+Status is read-only. Withdrawal takes effect without accepting a new notice and
+requires no confirmation or opt-in. JSON contains only `allowed`, `decision`,
+and `stale`, never your identity. An unknown or stale preference does not allow
+analytics. Network failures return an error, not a successful withdrawal.
+
+The CLI has no analytics SDK and never implicitly opts you in. To opt in, review
+the disclosure in signed-in Spendly Web Settings. That explicit user preference
+controls eligible backend events across web, CLI, and agent use; the CLI sends
+no client-side analytics. Browser measurement has a separate local consent
+requirement. Permission does not guarantee collection: analytics configuration
+must also be enabled. Withdrawal stops future eligible collection; it does not
+claim to delete events already delivered.

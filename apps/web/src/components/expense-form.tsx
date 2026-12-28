@@ -30,6 +30,7 @@ import {
 import { toast } from "sonner";
 import { z } from "zod";
 import { AccountTypeIcon } from "@/components/account-type-icon";
+import { useExpenseCreationAnalytics } from "@/components/analytics-consent-provider";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -323,6 +324,7 @@ export function ExpenseForm({
 	const { currency, format: formatCurrency } = useCurrency();
 	const currencySymbol = getCurrencySymbol(currency);
 	const isEditing = Boolean(expenseId);
+	useExpenseCreationAnalytics(isEditing);
 	const accountSelectionExplicit = useRef(
 		defaultValues?.accountId !== undefined
 	);

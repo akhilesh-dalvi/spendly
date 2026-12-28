@@ -15,7 +15,7 @@ export async function getCurrentUser(ctx: QueryCtx | MutationCtx) {
 		.withIndex("by_clerkId", (q) => q.eq("clerkId", identity.subject))
 		.unique();
 
-	if (!user) {
+	if (!user || user.deletedAt !== undefined) {
 		throw new ConvexError("User not found");
 	}
 
@@ -28,10 +28,11 @@ export async function getCurrentUserOrNull(ctx: QueryCtx | MutationCtx) {
 		return null;
 	}
 
-	return await ctx.db
+	const user = await ctx.db
 		.query("users")
 		.withIndex("by_clerkId", (q) => q.eq("clerkId", identity.subject))
 		.unique();
+	return user?.deletedAt === undefined ? user : null;
 }
 
 export async function findCycleForDate(

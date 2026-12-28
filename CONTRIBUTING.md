@@ -46,6 +46,38 @@ OIDC-injected secrets instead. Lint and unit tests need no Infisical login.
 
 Keep workspace `.env.example` files synchronized with configuration changes.
 
+## Product analytics (in progress)
+
+Analytics is disabled by default, including production. Browser configuration is
+`NEXT_PUBLIC_POSTHOG_ENABLED` and `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` in the web
+workspace. Backend configuration is `POSTHOG_ENABLED` and `POSTHOG_PROJECT_TOKEN`
+**on the Convex deployment**, configured through its dashboard or `convex env
+set`; adding them to a local environment file alone does not enable Convex
+functions. Both tokens must reference the same EU PostHog project. They are
+public ingestion identifiers, not personal API keys.
+
+The two enable flags control separate surfaces. Disable both to disable backend
+delivery and newly loaded browser bundles. Browser configuration is compiled into
+the bundle: already-open pages still need reload or observed consent withdrawal;
+these flags are not an instantaneous remote browser kill switch. Enabling flags
+does not opt users in: browser measurement needs
+explicit local consent, signed-in browser usage additionally needs the separate
+user preference, and backend web/CLI/agent outcomes require that preference.
+Do not enable production before the deletion, vendor retention, and deployed
+privacy checks in `docs/features/posthog-analytics.md` are complete.
+
+Consent inspection/withdrawal is available through `spendly analytics status` and
+`spendly analytics withdraw`; grants remain an explicit signed-in web choice.
+Privacy management and erasure remain available while capture is disabled.
+Configure the Clerk deletion webhook and private Convex erasure credentials using
+[`docs/analytics-operations.md`](docs/analytics-operations.md). That runbook also
+covers offline dashboard manifests, explicitly gated external setup, staging
+verification, retention limitations and blocked-erasure support. Browser QA lives
+in [`apps/web/e2e/README.md`](apps/web/e2e/README.md). Do not interpret mocked tests,
+a queued vendor deletion, or dashboard creation as production-readiness approval.
+
+## Running the project
+
 ```bash
 pnpm dev          # All development tasks; web at http://localhost:3001
 pnpm dev:web      # Web only

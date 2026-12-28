@@ -3,6 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "analytics:manifest": "node scripts/analytics/cli.mjs manifest",
+    "analytics:readiness": "node scripts/analytics/cli.mjs readiness",
+    "analytics:setup": "node scripts/analytics/cli.mjs setup",
+    "analytics:test": "node --test scripts/analytics/*.test.mjs",
+    "analytics:verify": "node scripts/analytics/cli.mjs verify",
     "build": "turbo build",
     "build:cli": "turbo -F spendly build",
     "check:cli": "pnpm check-types:cli && pnpm test:cli && pnpm pack:cli",

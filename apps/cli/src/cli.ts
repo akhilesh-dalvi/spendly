@@ -1,5 +1,6 @@
 import { Command, CommanderError, Option } from "commander";
 import { repeatAsync } from "./async-iteration.js";
+import { registerAnalyticsCommands } from "./commands/analytics.js";
 import { registerAuthCommands } from "./commands/auth.js";
 import { registerCompletionCommand } from "./commands/completion.js";
 import { addCommandExamples } from "./commands/help.js";
@@ -314,6 +315,7 @@ const createProgram = (
 		}
 	});
 
+	registerAnalyticsCommands(program, runtime);
 	registerReadCommands(program, runtime);
 	registerAuthCommands(program, runtime);
 	registerSettingsCommands(program, runtime);

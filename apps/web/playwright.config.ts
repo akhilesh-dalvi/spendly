@@ -12,6 +12,7 @@ export default defineConfig({
 	],
 	retries: process.env.CI ? 1 : 0,
 	testDir: "./e2e",
+	testMatch: "browser-smoke.spec.ts",
 	timeout: 30_000,
 	use: {
 		baseURL: "http://localhost:3100",
@@ -28,6 +29,7 @@ export default defineConfig({
 			CLERK_SECRET_KEY: "sk_test_browser_smoke_not_a_real_secret",
 			NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_test_Y2xlcmsuZXhhbXBsZS5jb20k",
 			NEXT_PUBLIC_CONVEX_URL: "https://ci-placeholder.convex.cloud",
+			NEXT_PUBLIC_POSTHOG_ENABLED: "false",
 			NEXT_PUBLIC_SENTRY_ENABLED: "false",
 			NEXT_PUBLIC_SITE_URL: "https://spendly.example.com",
 			SENTRY_AUTH_TOKEN: "",
