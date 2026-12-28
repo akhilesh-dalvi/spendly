@@ -192,8 +192,10 @@ test("creates and edits a custom account type, then archives and reactivates it 
 		.getByRole("button", { exact: true, name: "Create type" })
 		.click();
 	await expect(creator).toBeHidden();
-	await page
-		.getByRole("button", { exact: true, name: "Edit Resource reserve" })
+	// Narrow screens list the same types instead of showing a table.
+	const rows = page.getByRole("row").or(page.getByRole("listitem"));
+	await rows
+		.filter({ has: page.getByText("Resource reserve", { exact: true }) })
 		.click();
 	const editor = page.getByRole("dialog", {
 		exact: true,
@@ -217,7 +219,7 @@ test("creates and edits a custom account type, then archives and reactivates it 
 	}
 	expect(type.balanceNature).toBe("asset");
 	expect(type.color?.toUpperCase()).toBe("#14B8A6");
-	const row = page.getByRole("row").filter({
+	const row = rows.filter({
 		has: page.getByText("Resource reserve revised", { exact: true }),
 	});
 	await expect(row.getByText("Archived", { exact: true })).toHaveCount(0);

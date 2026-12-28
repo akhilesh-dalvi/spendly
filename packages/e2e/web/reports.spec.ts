@@ -87,17 +87,17 @@ test("dashboard and category show exact fixture spending and planned totals @com
 		).toBeVisible();
 	}
 	await expect(page.getByText("2 expenses", { exact: true })).toBeVisible();
+	// Narrow screens list the same expenses instead of showing a table.
+	const rows = page.getByRole("row").or(page.getByRole("listitem"));
 	await expect(
-		page
-			.getByRole("row")
+		rows
 			.filter({ hasText: "Report lunch" })
-			.getByRole("cell", { exact: true, name: "$25.00" })
+			.getByText("$25.00", { exact: true })
 	).toBeVisible();
 	await expect(
-		page
-			.getByRole("row")
+		rows
 			.filter({ hasText: "Report dinner" })
-			.getByRole("cell", { exact: true, name: "$15.00" })
+			.getByText("$15.00", { exact: true })
 	).toBeVisible();
 	await page.reload();
 	await expect(
