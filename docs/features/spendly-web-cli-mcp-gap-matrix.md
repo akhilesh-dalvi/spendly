@@ -58,7 +58,7 @@ Deferred: 49 · —: 51.** These count affected feature rows, not unique tasks;
 summary gap/release rows are not added again. Validation is still required after
 code changes; the nine 🧪 rows are specifically validation-only work.
 
-**Original P1 sequence: 5/23 locally complete — F001 (`0aa6ec2`), F002 (`b43a3da`), F003 (`af9bf56`), F004 (read-only scope), F005 (read-only browsing); 18 remaining.**
+**Original P1 sequence: 6/23 locally complete — F001 (`0aa6ec2`), F002 (`b43a3da`), F003 (`af9bf56`), F004 (read-only scope), F005 (read-only browsing), F008 (read-only comparison); 17 remaining.**
 A **✅ Local complete** marker means the agreed feature slice is implemented,
 reviewed and committed. It does not complete shared gaps such as G01 or claim
 rollout, unrestricted legacy-data compatibility, or actual-host acceptance.
@@ -68,7 +68,7 @@ sequentially. Any item-specific thread must reuse that existing P1 checkout,
 not create another worktree. Explain the next user flow first, wait for approval
 before implementation, and commit only the current item's changes when asked.
 Update the local-completion markers without treating host validation as complete.
-Next in the original sequence: **P1 6/23 — F008**.
+Next in the original sequence: **P1 7/23 — F023**.
 
 Historical Web/CLI deferrals remain documented. These are proposed planning
 decisions, not permission to implement, deploy, publish or change live records.
@@ -237,7 +237,7 @@ G01/G06 where stored evidence or metadata is absent.
 | F005 | P1 · ✅ local scope | Browse recent expenses across cycles | ✅ | ✅ | Code† | Accepted read-only slice validates existing expense listing across cycles, including cycleless records; no new tool or financial logic. Seven [F005 regression tests](../../packages/backend/convex/mcp/recent-expenses.test.ts) verify the fictional Coffee/Groceries flow over SDK/HTTP, date/creation-time ties, continuation without duplicates/skips, empty filtered pages, owned references/isolation, recorded/mixed/unknown units, page-only counts/totals and native Web/CLI reads. Continuations are not immutable snapshots; unknown currency stays explicit and suppresses page totals. Standalone recent-activity reports retain their stricter evidence/source bounds; cycle owner confirmation is not expense-record evidence. Shared G01 and actual-host acceptance/rollout remain open. Existing repository lint debt still blocks the full gate. Sources E/R. |
 | F006 | Deferred | Save grouped-by-type vs simple-list view preference | ✅ | ❌ | N/A | Web display preference; MCP preference writes do not expose it. Presentation difference, not a financial tool gap. CLI previously deferred. |
 | F007 | Deferred | Expand/collapse category groups and sort dashboard categories | ✅ | ❌ | Partial | Structured report sorting/grouping exists; no expand/collapse widget or saved dashboard view. Sources R. CLI previously deferred. |
-| F008 | P1 | Compare 2–5 cycles side by side, including category plans and spending | ✅ | ✅ | Code† | Complete bounded reports/comparison, grouped by recorded currency; G01. Sources R. |
+| F008 | P1 · ✅ local scope | Compare 2–5 cycles side by side, including category plans and spending | ✅ | ✅ | Code† | Accepted read-only slice validates the existing 2–5-cycle comparison; no new tool or financial logic. Thirteen added cases in [report tests](../../packages/backend/convex/mcp/reports.test.ts) and [SDK/HTTP tests](../../packages/backend/convex/mcp/report-http.test.ts) verify the fictional Groceries pay-period flow, caller order, normalized-name merging with source IDs, hidden/untyped contributions, absent/unset/zero/partial plans, empty cycles, separate currency groups, complete bounded pagination and stale continuations after changes in either cycle. Unknown selected currency blocks comparison; single-cycle owner confirmation does not authorize it. Native Web/CLI preferred-label semantics remain unchanged. All 3,420 tests and coverage gates pass; 447 existing lint errors block check:pr, and the MCP coverage audit's 282 stale-manifest errors reproduce identically at baseline HEAD. Shared G01 and actual-host acceptance/rollout remain open. Sources R. |
 | F009 | Deferred | Share and restore a comparison selection through a URL | ✅ | ❌ | N/A | Web comparison interaction. MCP accepts cycle IDs and returns structured comparison data; cycle discovery is separate. Sources C/R. |
 | F010 | Deferred | Search the comparison cycle picker by name or dates | ✅ | ❌ | N/A | Web comparison interaction. MCP accepts cycle IDs and returns structured comparison data; cycle discovery is separate. Sources C/R. |
 | F011 | Deferred | Expand a category's cross-cycle comparison details | ✅ | ❌ | N/A | Web comparison interaction. MCP accepts cycle IDs and returns structured comparison data; cycle discovery is separate. Sources C/R. |

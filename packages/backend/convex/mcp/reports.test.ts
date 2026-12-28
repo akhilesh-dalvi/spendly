@@ -1196,6 +1196,412 @@ describe("category prior actuals and filtered expense reports", () => {
 });
 
 describe("comparison complete aggregation", () => {
+	it("distinguishes absent categories, unset/zero/partial plans and empty cycles without treating type labels as category identity", async () => {
+		const f = await fixture();
+		const sameLabelType = await f.t.run(
+			async (ctx) =>
+				await ctx.db.insert("category_types", {
+					createdAt: 1,
+					name: "Needs",
+					userId: f.userId,
+				})
+		);
+		const duplicate = await f.category({
+			categoryTypeId: sameLabelType,
+			isHidden: true,
+			name: " food ",
+		});
+		const zero = await f.category({
+			cycleId: f.priorCycleId,
+			name: "FOOD",
+			planCurrencySnapshot: "USD",
+			plannedAmount: 0,
+		});
+		const unset = await f.category({ name: "Unset" });
+		await f.category({ name: "No monetary sources" });
+		const empty = await f.cycle();
+		await f.add({ amount: 3 });
+		await f.add({ amount: 4, categoryId: duplicate, cycleId: undefined });
+		await f.add({ amount: 2, categoryId: unset });
+		await f.add({ amount: 1, categoryId: zero, cycleId: f.priorCycleId });
+		const input = {
+			...f.args,
+			cycleIds: [f.cycleId, f.priorCycleId, empty],
+		};
+		const report = await f.t.query(reportRefs.compare, input);
+		expect(cycleComparisonSchema.parse(report)).toEqual(report);
+		const food = report.rows.find((row) => row.key === "category:food");
+		expect(food?.cycles).toEqual([
+			expect.objectContaining({
+				duplicateNamesMerged: true,
+				metrics: expect.objectContaining({
+					categoryCount: 2,
+					groups: [
+						expect.objectContaining({ planned: 10, remaining: 3, spent: 7 }),
+					],
+					plannedCategoryCount: 1,
+					planState: "partial",
+					unplannedCategoryCount: 1,
+				}),
+				sourceCategoryIds: [f.categoryId, duplicate],
+				state: "present",
+			}),
+			expect.objectContaining({
+				metrics: expect.objectContaining({
+					groups: [
+						expect.objectContaining({
+							planned: 0,
+							progressPercent: null,
+							progressState: "unbounded",
+							remaining: -1,
+							spent: 1,
+						}),
+					],
+					planState: "complete",
+				}),
+				sourceCategoryIds: [zero],
+				state: "present",
+			}),
+			expect.objectContaining({
+				metrics: expect.objectContaining({ categoryCount: 0, groups: [] }),
+				sourceCategoryIds: [],
+				state: "missing_category",
+			}),
+		]);
+		expect(
+			report.rows.find((row) => row.key === "category:unset")?.cycles[0]
+		).toMatchObject({
+			metrics: {
+				groups: [
+					{ budgetStatus: "no_plan", planned: null, remaining: null, spent: 2 },
+				],
+				planState: "none",
+			},
+			state: "present",
+		});
+		expect(
+			report.rows.find((row) => row.key === "category:no monetary sources")
+				?.cycles[0]
+		).toMatchObject({
+			metrics: {
+				categoryCount: 1,
+				expenseCount: 0,
+				groups: [],
+				planState: "none",
+			},
+			state: "present",
+		});
+		expect(report.cycles[2].totals).toMatchObject({
+			categoryCount: 0,
+			expenseCount: 0,
+			groups: [],
+			planState: "none",
+		});
+		const hidden = await f.t.query(reportRefs.compare, {
+			...input,
+			visibility: "hidden",
+		});
+		expect(hidden.rows).toEqual([food]);
+		expect(hidden.aggregate).toEqual(report.aggregate);
+		expect(hidden.cycles).toEqual(report.cycles);
+	});
+	it("keeps per-cycle plan/expense currencies separate even when the same category name spans different units", async () => {
+		const f = await fixture();
+		const prior = await f.category({
+			cycleId: f.priorCycleId,
+			name: "FOOD",
+			planCurrencySnapshot: "EUR",
+			plannedAmount: 4,
+		});
+		await f.add({ amount: 3, currencySnapshot: "EUR" });
+		await f.add({ amount: 2, categoryId: prior, cycleId: f.priorCycleId });
+		const input = { ...f.args, cycleIds: [f.cycleId, f.priorCycleId] };
+		const report = await f.t.query(reportRefs.compare, input);
+		expect(report.cycles.map((row) => row.totals.groups)).toEqual([
+			[
+				expect.objectContaining({
+					currency: "EUR",
+					planned: null,
+					remaining: null,
+					spent: 3,
+				}),
+				expect.objectContaining({
+					currency: "USD",
+					planned: 10,
+					remaining: 10,
+					spent: 0,
+				}),
+			],
+			[
+				expect.objectContaining({
+					currency: "EUR",
+					planned: 4,
+					remaining: 4,
+					spent: 0,
+				}),
+				expect.objectContaining({
+					currency: "USD",
+					planned: null,
+					remaining: null,
+					spent: 2,
+				}),
+			],
+		]);
+		expect(report.rows[0].cycles.map((row) => row.metrics)).toEqual(
+			report.cycles.map((row) => row.totals)
+		);
+		expect(report.aggregate.groups).toEqual([
+			expect.objectContaining({
+				currency: "EUR",
+				planned: 4,
+				remaining: 1,
+				spent: 3,
+			}),
+			expect.objectContaining({
+				currency: "USD",
+				planned: 10,
+				remaining: 8,
+				spent: 2,
+			}),
+		]);
+		await expect(
+			f.t.query(reportRefs.compare, { ...input, sort: "spent_desc" })
+		).rejects.toThrow("CURRENCY_REQUIRED");
+		await expect(
+			f.t.query(reportRefs.compare, { ...input, budgetStatus: "overspent" })
+		).rejects.toThrow("CURRENCY_REQUIRED");
+		const ranked = await f.t.query(reportRefs.compare, {
+			...input,
+			sort: "spent_desc",
+			sortCurrency: "EUR",
+		});
+		expect(ranked.aggregate).toEqual(report.aggregate);
+		expect(ranked.rows).toEqual(report.rows);
+	});
+	it.each(["expense", "plan"])(
+		"withholds the whole comparison for an unknown zero-valued %s in the second cycle, even when breakdown filters hide it",
+		async (kind) => {
+			const f = await fixture();
+			const unselected = await f.cycle();
+			await f.add({
+				amount: 0,
+				categoryId: undefined,
+				currencySnapshot: undefined,
+				cycleId: unselected,
+			});
+			const input = {
+				...f.args,
+				cycleIds: [f.cycleId, f.priorCycleId],
+				query: "Food",
+				visibility: "visible",
+			};
+			const known = await f.t.query(reportRefs.compare, input);
+			expect(known.aggregate.groups).toMatchObject([
+				{ currency: "USD", planned: 10, spent: 0 },
+			]);
+			const categoryId = await f.category({
+				cycleId: f.priorCycleId,
+				isHidden: true,
+				name: "Hidden unknown",
+				...(kind === "plan" ? { plannedAmount: 0 } : {}),
+			});
+			if (kind === "expense") {
+				await f.add({
+					amount: 0,
+					categoryId,
+					currencySnapshot: undefined,
+					cycleId: f.priorCycleId,
+				});
+			}
+			await expect(f.t.query(reportRefs.compare, input)).rejects.toThrow(
+				"MONEY_CURRENCY_UNKNOWN"
+			);
+		}
+	);
+	it("exhausts comparison pages without missing rows or changing either cycle's complete totals", async () => {
+		const f = await fixture();
+		await forEachSequential(
+			Array.from({ length: 54 }).keys(),
+			async (index) => {
+				const categoryId = await f.category({
+					name: `Category ${index.toString().padStart(2, "0")}`,
+				});
+				await f.add({ categoryId });
+			}
+		);
+		const prior = await f.category({ cycleId: f.priorCycleId, name: "Food" });
+		await f.add({ amount: 2 });
+		await f.add({ amount: 3, categoryId: prior, cycleId: undefined });
+		const input = {
+			...f.args,
+			cycleIds: [f.priorCycleId, f.cycleId],
+			limit: 20,
+		};
+		// The 50-row ceiling does not override the independent byte-size limit.
+		await expect(
+			f.t.query(reportRefs.compare, { ...input, limit: 50 })
+		).rejects.toThrow("RESOURCE_LIMIT_EXCEEDED");
+		const first = await f.t.query(reportRefs.compare, input);
+		expect(first.page).toMatchObject({
+			isDone: false,
+			pageCount: 20,
+			totalRows: 55,
+		});
+		expect(first.page.nextCursor).not.toBeNull();
+		const middle = await f.t.query(reportRefs.compare, {
+			...input,
+			cursor: first.page.nextCursor,
+		});
+		expect(middle.page).toMatchObject({
+			isDone: false,
+			pageCount: 20,
+			totalRows: 55,
+		});
+		expect(middle.page.nextCursor).not.toBeNull();
+		const last = await f.t.query(reportRefs.compare, {
+			...input,
+			cursor: middle.page.nextCursor,
+		});
+		expect(last.page).toMatchObject({
+			isDone: true,
+			nextCursor: null,
+			pageCount: 15,
+			totalRows: 55,
+		});
+		expect(
+			new Set(
+				[...first.rows, ...middle.rows, ...last.rows].map((row) => row.key)
+			).size
+		).toBe(55);
+		expect(middle.cycles).toEqual(first.cycles);
+		expect(middle.aggregate).toEqual(first.aggregate);
+		expect(last.cycles).toEqual(first.cycles);
+		expect(last.aggregate).toEqual(first.aggregate);
+		expect(last.cycles.map((row) => row.totals.groups)).toEqual([
+			[expect.objectContaining({ planned: null, spent: 3 })],
+			[expect.objectContaining({ planned: 10, spent: 56 })],
+		]);
+		expect(last.aggregate).toMatchObject({
+			categoryCount: 56,
+			expenseCount: 56,
+			groups: [expect.objectContaining({ planned: 10, spent: 59 })],
+		});
+	});
+	it.each([
+		{ change: "cycle", side: "first" },
+		{ change: "cycle", side: "second" },
+		{ change: "plan", side: "first" },
+		{ change: "plan", side: "second" },
+		{ change: "expense", side: "first" },
+		{ change: "expense", side: "second" },
+	])(
+		"rejects a stale comparison page after the $side cycle's $change changes",
+		async ({ side, change }) => {
+			const f = await fixture();
+			const prior = await f.category({
+				cycleId: f.priorCycleId,
+				name: "Food",
+				planCurrencySnapshot: "USD",
+				plannedAmount: 8,
+			});
+			await f.category({ name: "Alpha" });
+			const expense = await f.add();
+			const priorExpense = await f.add({
+				amount: 2,
+				categoryId: prior,
+				cycleId: f.priorCycleId,
+			});
+			const input = {
+				...f.args,
+				cycleIds: [f.cycleId, f.priorCycleId],
+				limit: 1,
+			};
+			const first = await f.t.query(reportRefs.compare, input);
+			expect(first.page.nextCursor).not.toBeNull();
+			await f.t.run(async (ctx) => {
+				if (change === "cycle") {
+					await ctx.db.patch(side === "first" ? f.cycleId : f.priorCycleId, {
+						name: "Revised cycle",
+					});
+				} else if (change === "plan") {
+					await ctx.db.patch(side === "first" ? f.categoryId : prior, {
+						plannedAmount: 9,
+					});
+				} else {
+					await ctx.db.patch(side === "first" ? expense : priorExpense, {
+						amount: 4,
+					});
+				}
+			});
+			await expect(
+				f.t.query(reportRefs.compare, {
+					...input,
+					cursor: first.page.nextCursor,
+				})
+			).rejects.toThrow("REVISION_CONFLICT");
+			const fresh = await f.t.query(reportRefs.compare, input);
+			if (change === "cycle") {
+				expect(fresh.cycles[side === "first" ? 0 : 1].cycle.name).toBe(
+					"Revised cycle"
+				);
+			} else if (change === "plan") {
+				expect(fresh.aggregate.groups[0].planned).toBe(
+					side === "first" ? 17 : 19
+				);
+			} else {
+				expect(fresh.aggregate.groups[0].spent).toBe(side === "first" ? 6 : 5);
+			}
+		}
+	);
+	it("binds comparison continuations to cycle selection/order, selectors, date and credential", async () => {
+		const f = await fixture();
+		await f.category({ name: "Alpha" });
+		const extra = await f.cycle();
+		const input = {
+			...f.args,
+			cycleIds: [f.cycleId, f.priorCycleId],
+			limit: 1,
+		};
+		const first = await f.t.query(reportRefs.compare, input);
+		const cursor = first.page.nextCursor;
+		expect(cursor).not.toBeNull();
+		await forEachSequential(
+			[
+				{ cycleIds: [f.priorCycleId, f.cycleId] },
+				{ cycleIds: [f.cycleId, extra] },
+				{ cycleIds: [f.cycleId, f.priorCycleId, extra] },
+				{ sort: "spent_desc" },
+				{ visibility: "hidden" },
+				{ query: "Food" },
+				{ limit: 2 },
+				{ referenceDate: "2026-03-16" },
+			],
+			async (changed) => {
+				await expect(
+					f.t.query(reportRefs.compare, { ...input, ...changed, cursor })
+				).rejects.toThrow("INVALID_INPUT");
+			}
+		);
+		await f.t.run(async (ctx) => {
+			await ctx.db.insert("mcp_oauth_tokens", {
+				connectionId: f.connectionId,
+				expiresAt: Date.now() + 600_000,
+				kind: "access",
+				scopes: ["spendly:read"],
+				tokenHash: "b".repeat(64),
+			});
+		});
+		await expect(
+			f.t.query(reportRefs.compare, {
+				...input,
+				cursor,
+				tokenHash: "b".repeat(64),
+			})
+		).rejects.toThrow("INVALID_INPUT");
+		const next = await f.t.query(reportRefs.compare, { ...input, cursor });
+		expect(next.page.isDone).toBe(true);
+		expect(next.rows[0].key).not.toBe(first.rows[0].key);
+	});
 	it("compares 2–5 unique owned cycles in stable caller order, merging normalized names and retaining uncategorized", async () => {
 		const f = await fixture();
 		const duplicate = await f.category({
@@ -1827,5 +2233,19 @@ describe("bounded complete scans, cursors and local dates", () => {
 		await expect(
 			readAvailableCycle(f, { ...f.cycleArgs, limit: 50 })
 		).rejects.toThrow("RESOURCE_LIMIT_EXCEEDED");
+		const input = { ...f.args, cycleIds: [f.cycleId, f.priorCycleId] };
+		await expect(
+			f.t.query(reportRefs.compare, { ...input, limit: 50 })
+		).rejects.toThrow("RESOURCE_LIMIT_EXCEEDED");
+		const smaller = await f.t.query(reportRefs.compare, { ...input, limit: 1 });
+		expect(smaller.page).toMatchObject({
+			isDone: false,
+			pageCount: 1,
+			totalRows: 50,
+		});
+		expect(smaller.aggregate.groups[0]).toMatchObject({
+			planned: 500,
+			spent: 0,
+		});
 	});
 });

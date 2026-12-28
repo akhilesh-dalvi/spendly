@@ -7,6 +7,7 @@ import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { api } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import { forEachSequential } from "../lib/async";
 import schema from "../schema";
 import { modules } from "../test.setup";
@@ -663,6 +664,177 @@ describe("Phase 9 report and preference SDK integration", () => {
 			await client.close();
 		}
 	});
+	it("compares fictional Groceries plans/spending for two pay periods over SDK/HTTP and preserves native preferred-label semantics", async () => {
+		const f = await fixture();
+		const cycleIds = await f.t.run(async (ctx) => {
+			const ids: Id<"expense_cycles">[] = [];
+			await forEachSequential(
+				[
+					{
+						endDate: "2026-04-29",
+						name: "Pay period A",
+						planned: 5000,
+						spent: 2000,
+						startDate: "2026-04-15",
+					},
+					{
+						endDate: "2026-05-13",
+						name: "Pay period B",
+						planned: 6000,
+						spent: 2500,
+						startDate: "2026-04-29",
+					},
+				],
+				async ({ name, startDate, endDate, planned, spent }) => {
+					const cycleId = await ctx.db.insert("expense_cycles", {
+						createdAt: 1,
+						endDate,
+						name,
+						startDate,
+						userId: f.userId,
+					});
+					const categoryId = await ctx.db.insert("categories", {
+						createdAt: 1,
+						cycleId,
+						name: "Groceries",
+						order: 0,
+						planCurrencySnapshot: "INR",
+						plannedAmount: planned,
+						userId: f.userId,
+					});
+					await ctx.db.insert("expenses", {
+						amount: spent,
+						categoryId,
+						createdAt: 1,
+						currencySnapshot: "INR",
+						cycleId,
+						date: startDate,
+						userId: f.userId,
+					});
+					ids.push(cycleId);
+				}
+			);
+			return ids;
+		});
+		const input = { cycleIds, referenceDate: "2026-05-01" };
+		const client = await f.connect("read");
+		const native = f.t.withIdentity({ subject: "report-sdk-owner" });
+		const before = await f.money();
+		try {
+			const report = cycleComparisonSchema.parse(
+				(
+					await client.callTool({
+						arguments: input,
+						name: "spendly_compare_cycles",
+					})
+				).structuredContent
+			);
+			expect(report.cycles.map((row) => row.cycle)).toMatchObject([
+				{
+					durationDays: 14,
+					endDate: "2026-04-29",
+					id: cycleIds[0],
+					name: "Pay period A",
+					startDate: "2026-04-15",
+				},
+				{
+					durationDays: 14,
+					endDate: "2026-05-13",
+					id: cycleIds[1],
+					name: "Pay period B",
+					startDate: "2026-04-29",
+				},
+			]);
+			expect(report.cycles.map((row) => row.totals.groups)).toEqual([
+				[
+					expect.objectContaining({
+						currency: "INR",
+						planned: 5000,
+						remaining: 3000,
+						spent: 2000,
+					}),
+				],
+				[
+					expect.objectContaining({
+						currency: "INR",
+						planned: 6000,
+						remaining: 3500,
+						spent: 2500,
+					}),
+				],
+			]);
+			expect(report.rows).toHaveLength(1);
+			expect(report.rows[0]).toMatchObject({
+				key: "category:groceries",
+				name: "Groceries",
+			});
+			expect(report.rows[0].cycles.map((row) => row.metrics)).toEqual(
+				report.cycles.map((row) => row.totals)
+			);
+			expect(report.moneySource).toBe(
+				"persisted_expense_and_plan_snapshots_only"
+			);
+			expect(report).not.toHaveProperty("ownerConfirmation");
+			expect(report.page).toMatchObject({
+				isDone: true,
+				nextCursor: null,
+				totalRows: 1,
+			});
+			await forEachSequential(["USD", "JPY"], async (currency) => {
+				await f.t.run(
+					async (ctx) => await ctx.db.patch(f.userId, { currency })
+				);
+				const cli = await native.query(api.cli.v1.cycles.compare, { cycleIds });
+				const web = await native.query(api.aggregations.compareMultiple, {
+					cycleIds,
+				});
+				expect(cli.currency).toBe(currency);
+				expect(
+					cli.cycles.map(({ id, planned, spent }) => ({ id, planned, spent }))
+				).toEqual([
+					{ id: cycleIds[0], planned: 5000, spent: 2000 },
+					{ id: cycleIds[1], planned: 6000, spent: 2500 },
+				]);
+				expect(
+					web.map(({ totalPlanned, totalSpent }) => ({
+						totalPlanned,
+						totalSpent,
+					}))
+				).toEqual([
+					{ totalPlanned: 5000, totalSpent: 2000 },
+					{ totalPlanned: 6000, totalSpent: 2500 },
+				]);
+				expect(web.map((row) => row.categoryBreakdown)).toEqual([
+					[{ categoryName: "Groceries", planned: 5000, spent: 2000 }],
+					[{ categoryName: "Groceries", planned: 6000, spent: 2500 }],
+				]);
+				const reread = cycleComparisonSchema.parse(
+					(
+						await client.callTool({
+							arguments: input,
+							name: "spendly_compare_cycles",
+						})
+					).structuredContent
+				);
+				expect(reread).toEqual(report);
+			});
+			const reversed = cycleComparisonSchema.parse(
+				(
+					await client.callTool({
+						arguments: { ...input, cycleIds: [...cycleIds].reverse() },
+						name: "spendly_compare_cycles",
+					})
+				).structuredContent
+			);
+			expect(reversed.cycles).toEqual([...report.cycles].reverse());
+			expect(reversed.rows[0].cycles).toEqual(
+				[...report.rows[0].cycles].reverse()
+			);
+			expect(await f.money()).toEqual(before);
+		} finally {
+			await client.close();
+		}
+	});
 	it("discloses duplicate-name comparison merging and prior actuals, not prior plans", async () => {
 		const f = await fixture();
 		const client = await f.connect("read");
@@ -804,6 +976,21 @@ describe("Phase 9 report and preference SDK integration", () => {
 			expect(recovery.reviewUrl).toBe(
 				`https://spendly.test/mcp/cycle-money/${f.cycleId}`
 			);
+			const comparisonInput = {
+				cycleIds: [f.cycleId, f.nextCycleId],
+				referenceDate: "2026-01-15",
+			};
+			const blockedComparison = await client.callTool({
+				arguments: comparisonInput,
+				name: "spendly_compare_cycles",
+			});
+			expect(blockedComparison.isError).toBe(true);
+			expect(blockedComparison.structuredContent).toMatchObject({
+				code: "MONEY_CURRENCY_UNKNOWN",
+			});
+			expect(blockedComparison.structuredContent).not.toHaveProperty(
+				"aggregate"
+			);
 			vi.stubEnv("CLERK_JWT_ISSUER_DOMAIN", "https://clerk.test");
 			const web = f.t.withIdentity({
 				azp: "https://spendly.test",
@@ -842,6 +1029,20 @@ describe("Phase 9 report and preference SDK integration", () => {
 				reviewed.recentActivity.find((row) => row.id === unknownId)
 					?.currencySource
 			).toBe("cycle_owner_confirmation");
+			const afterReview = await f.money();
+			const stillBlocked = await client.callTool({
+				arguments: comparisonInput,
+				name: "spendly_compare_cycles",
+			});
+			expect(stillBlocked.isError).toBe(true);
+			expect(stillBlocked.structuredContent).toEqual(
+				blockedComparison.structuredContent
+			);
+			expect(stillBlocked.structuredContent).not.toHaveProperty(
+				"cycleCurrencyReview"
+			);
+			expect(stillBlocked.structuredContent).not.toHaveProperty("cycles");
+			expect(await f.money()).toEqual(afterReview);
 			await f.t.run(async (ctx) => {
 				await ctx.db.patch(unknownId, { currencySnapshot: "EUR" });
 			});
