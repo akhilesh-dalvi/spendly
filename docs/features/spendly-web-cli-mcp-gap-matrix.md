@@ -58,7 +58,7 @@ Deferred: 49 · —: 51.** These count affected feature rows, not unique tasks;
 summary gap/release rows are not added again. Validation is still required after
 code changes; the nine 🧪 rows are specifically validation-only work.
 
-**Original P1 sequence: 11/23 locally complete — F001 (`0aa6ec2`), F002 (`b43a3da`), F003 (`af9bf56`), F004 (read-only scope), F005 (read-only browsing), F008 (read-only comparison), F023 (read-only filtered totals), F027 (known-currency creation verification), F028 (known-currency edit verification), F039 (known-currency deletion verification), F040 (recorded expense provenance verification); 12 remaining.**
+**Original P1 sequence: 12/23 locally complete — F001 (`0aa6ec2`), F002 (`b43a3da`), F003 (`af9bf56`), F004 (read-only scope), F005 (read-only browsing), F008 (read-only comparison), F023 (read-only filtered totals), F027 (known-currency creation verification), F028 (known-currency edit verification), F039 (known-currency deletion verification), F040 (recorded expense provenance verification), F050 (known-currency cycle-plan copy/override verification); 11 remaining.**
 A **✅ Local complete** marker means the agreed feature slice is implemented,
 reviewed and committed. It does not complete shared gaps such as G01 or claim
 rollout, unrestricted legacy-data compatibility, or actual-host acceptance.
@@ -68,7 +68,7 @@ sequentially. Any item-specific thread must reuse that existing P1 checkout,
 not create another worktree. Explain the next user flow first, wait for approval
 before implementation, and commit only the current item's changes when asked.
 Update the local-completion markers without treating host validation as complete.
-Next in the original sequence: **P1 12/23 — F050**.
+Next in the original sequence: **P1 13/23 — F052**.
 
 Historical Web/CLI deferrals remain documented. These are proposed planning
 decisions, not permission to implement, deploy, publish or change live records.
@@ -289,7 +289,7 @@ G01/G06 where stored evidence or metadata is absent.
 | F047 | — | Create a cycle with name and date range | ✅ | ✅ | Code | Cycle creation, guarded copy, selection, rename/dates and eligible deletion exist; prepare/commit contracts differ. Sources C/H. |
 | F048 | — | Copy category configuration from another cycle during creation | ✅ | ✅ | Code | Cycle creation, guarded copy, selection, rename/dates and eligible deletion exist; prepare/commit contracts differ. Sources C/H. |
 | F049 | — | Select which source categories to copy | ✅ | ✅ | Code | Cycle creation, guarded copy, selection, rename/dates and eligible deletion exist; prepare/commit contracts differ. Sources C/H. |
-| F050 | P1 | Copy or override planned amounts during cycle creation | ✅ | ✅ | Code† | Copy/override/clear plans exists, subject to recorded plan units and precision; G01. Sources C. |
+| F050 | P1 · ✅ local scope | Copy or override planned amounts during cycle creation | ✅ | ✅ | Code† | Accepted test-only slice verifies existing new-cycle plan copying/overrides, not new financial behavior. Twenty-two added [plan-copy regressions](../../packages/backend/convex/mcp/cycle-plan-copy-flow.test.ts) verify the fictional custom pay-period cycle with Groceries 5,000 → 5,500 INR and retained Travel 2,000 INR, exact selection/dates/metadata/type associations, unchanged source/expenses/accounts/ledger, omitted/default copy behavior, unset/zero plans and exact INR/JPY new overrides. Actual Web/CLI plan edits invalidate MCP preparations, including overridden source plans; incompatible new units remain blocked. Create-only authority, permission withdrawal, post-write atomic rollback and same-ID SDK/HTTP status/retry are verified. Cycle-report owner declarations cannot authorize copying unknown plans; copyPlans=false permits explicit new intent without relabeling history. Native copies under changed preferences preserve inherited numbers without compatible unit snapshots; MCP refuses to treat them as converted/verified money. All 1,969 backend tests, backend types and new-file lint pass; existing 447 repository lint errors still block check:pr. Individual plan clearing remains F052. Shared G01, native preferred-label semantics, actual-host acceptance and rollout remain unchanged/open. Sources C/U. |
 | F051 | — | Explicitly copy no categories even when a source cycle is supplied | ✅ | ✅ | Code | Cycle creation, guarded copy, selection, rename/dates and eligible deletion exist; prepare/commit contracts differ. Sources C/H. |
 | F052 | P1 | Explicitly clear an individual copied plan during creation | ✅ | ✅ | Code† | Copy/override/clear plans exists, subject to recorded plan units and precision; G01. Sources C. |
 | F053 | — | Edit cycle name and dates | ✅ | ✅ | Code | Cycle creation, guarded copy, selection, rename/dates and eligible deletion exist; prepare/commit contracts differ. Sources C/H. |
