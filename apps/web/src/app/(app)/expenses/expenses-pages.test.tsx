@@ -253,6 +253,10 @@ beforeEach(() => {
 	fixture(api.expenses.get, lunch);
 });
 afterEach(() => vi.useRealTimers());
+function lastExpenseListArgs() {
+	const listName = getFunctionName(api.expenses.list);
+	return mocks.query.mock.calls.findLast(([name]) => name === listName)?.[1];
+}
 function combobox(label: string): HTMLElement {
 	const trigger = screen
 		.getAllByRole("combobox")
@@ -261,6 +265,14 @@ function combobox(label: string): HTMLElement {
 		throw new Error(`Missing combobox: ${label}`);
 	}
 	return trigger;
+}
+async function chooseTag(name: string) {
+	const interaction = userEvent.setup();
+	await interaction.click(
+		screen.getByRole("button", { name: "Filter by tags" })
+	);
+	await interaction.click(screen.getByRole("menuitemcheckbox", { name }));
+	await interaction.keyboard("{Escape}");
 }
 async function renderDetail(modal = false) {
 	const params = Promise.resolve({ id: "lunch" });
@@ -277,16 +289,6 @@ async function renderDetail(modal = false) {
 		);
 	});
 }
-async function deleteRow(description = "Lunch lunch") {
-	const interaction = userEvent.setup();
-	const row = screen.getByText(description).closest("tr");
-	if (!row) {
-		throw new Error("Expense row missing");
-	}
-	await interaction.click(within(row).getByRole("button"));
-	return interaction;
-}
-
 describe("expenses index route", () => {
 	it("applies preset dates as explicit URL bounds while preserving all other filters", async () => {
 		mocks.search = new URLSearchParams(
@@ -297,42 +299,26 @@ describe("expenses index route", () => {
 		await interaction.click(screen.getByRole("button", { name: "Date range" }));
 		await interaction.click(screen.getByRole("radio", { name: "Last month" }));
 		expect(mocks.urlUpdate).not.toHaveBeenCalled();
-		expect(mocks.query).toHaveBeenLastCalledWith(
-			getFunctionName(api.expenses.list),
-			{ categoryId, cycleId, tagIds: [tagId], unassigned: true }
-		);
+		expect(lastExpenseListArgs()).toEqual({
+			categoryId,
+			cycleId,
+			tagIds: [tagId],
+			unassigned: true,
+		});
 		await interaction.click(screen.getByRole("button", { name: "Apply" }));
 		expect(mocks.urlUpdate).toHaveBeenLastCalledWith(
 			"?cycle=july&category=food&account=unassigned&tag=work&keep=1&from=2026-06-01&to=2026-06-30"
 		);
-		expect(mocks.query).toHaveBeenLastCalledWith(
-			getFunctionName(api.expenses.list),
-			{
-				categoryId,
-				cycleId,
-				endDate: "2026-07-01",
-				startDate: "2026-06-01",
-				tagIds: [tagId],
-				unassigned: true,
-			}
-		);
+		expect(lastExpenseListArgs()).toEqual({
+			categoryId,
+			cycleId,
+			endDate: "2026-07-01",
+			startDate: "2026-06-01",
+			tagIds: [tagId],
+			unassigned: true,
+		});
 		expect(combobox("July budget")).toBeInTheDocument();
 	}, 15_000);
-
-	it("uses the same 40px control size for search, date and all filter dropdowns", () => {
-		render(<ExpensesPage />);
-		expect(screen.getByPlaceholderText("Search description...")).toHaveClass(
-			"h-10"
-		);
-		expect(screen.getByRole("button", { name: "Date range" })).toHaveClass(
-			"h-10"
-		);
-		for (const label of ["Cycle", "Category", "Account"]) {
-			const trigger = screen.getByRole("combobox", { name: label });
-			expect(trigger).toHaveAttribute("data-size", "lg");
-			expect(trigger).not.toHaveClass("h-10");
-		}
-	});
 
 	it("restores all URL filters and sends inclusive From/Through as the existing half-open backend contract", async () => {
 		const otherTag = "travel" as Id<"tags">;
@@ -349,24 +335,23 @@ describe("expenses index route", () => {
 		expect(
 			screen.getByRole("button", { name: "Date range" })
 		).toHaveTextContent("Jul 10, 2026");
-		expect(mocks.query).toHaveBeenLastCalledWith(
-			getFunctionName(api.expenses.list),
-			{
-				categoryId,
-				cycleId,
-				endDate: "2026-07-11",
-				startDate: "2026-07-10",
-				tagIds: [tagId, otherTag],
-				unassigned: true,
-			}
-		);
+		expect(lastExpenseListArgs()).toEqual({
+			categoryId,
+			cycleId,
+			endDate: "2026-07-11",
+			startDate: "2026-07-10",
+			tagIds: [tagId, otherTag],
+			unassigned: true,
+		});
 		await userEvent
 			.setup()
 			.click(screen.getByRole("button", { name: "Remove date filter" }));
-		expect(mocks.query).toHaveBeenLastCalledWith(
-			getFunctionName(api.expenses.list),
-			{ categoryId, cycleId, tagIds: [tagId, otherTag], unassigned: true }
-		);
+		expect(lastExpenseListArgs()).toEqual({
+			categoryId,
+			cycleId,
+			tagIds: [tagId, otherTag],
+			unassigned: true,
+		});
 		expect(mocks.urlUpdate).toHaveBeenLastCalledWith(
 			"?cycle=july&category=food&account=unassigned&tag=work&tag=travel&keep=1"
 		);
@@ -381,10 +366,7 @@ describe("expenses index route", () => {
 		await interaction.type(screen.getByLabelText("From"), "2026-06-01");
 		await interaction.type(screen.getByLabelText("Through"), "2026-06-30");
 		expect(mocks.urlUpdate).not.toHaveBeenCalled();
-		expect(mocks.query).toHaveBeenLastCalledWith(
-			getFunctionName(api.expenses.list),
-			{ cycleId, unassigned: true }
-		);
+		expect(lastExpenseListArgs()).toEqual({ cycleId, unassigned: true });
 		await interaction.click(screen.getByRole("button", { name: "Apply" }));
 		expect(mocks.urlEvent).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({
@@ -393,15 +375,12 @@ describe("expenses index route", () => {
 					"?cycle=july&account=unassigned&keep=1&from=2026-06-01&to=2026-06-30",
 			})
 		);
-		expect(mocks.query).toHaveBeenLastCalledWith(
-			getFunctionName(api.expenses.list),
-			{
-				cycleId,
-				endDate: "2026-07-01",
-				startDate: "2026-06-01",
-				unassigned: true,
-			}
-		);
+		expect(lastExpenseListArgs()).toEqual({
+			cycleId,
+			endDate: "2026-07-01",
+			startDate: "2026-06-01",
+			unassigned: true,
+		});
 		expect(combobox("July budget")).toBeInTheDocument();
 		expect(screen.getByText("No expenses found")).toBeInTheDocument();
 		await interaction.click(screen.getByRole("button", { name: "Date range" }));
@@ -416,34 +395,28 @@ describe("expenses index route", () => {
 			"cycle=july&category=uncategorized&from=2026-07-01&to=2026-07-31&tag=work"
 		);
 		const view = render(<ExpensesPage />);
-		expect(mocks.query).toHaveBeenLastCalledWith(
-			getFunctionName(api.expenses.list),
-			{
-				cycleId,
-				endDate: "2026-08-01",
-				startDate: "2026-07-01",
-				tagIds: [tagId],
-				uncategorized: true,
-			}
-		);
+		expect(lastExpenseListArgs()).toEqual({
+			cycleId,
+			endDate: "2026-08-01",
+			startDate: "2026-07-01",
+			tagIds: [tagId],
+			uncategorized: true,
+		});
 		mocks.search = new URLSearchParams(
 			"cycle=july&category=food&account=archived&to=2026-07-10"
 		);
 		view.rerender(<ExpensesPage />);
 		await waitFor(() =>
-			expect(mocks.query).toHaveBeenLastCalledWith(
-				getFunctionName(api.expenses.list),
-				{ accountId: archivedId, categoryId, cycleId, endDate: "2026-07-11" }
-			)
+			expect(lastExpenseListArgs()).toEqual({
+				accountId: archivedId,
+				categoryId,
+				cycleId,
+				endDate: "2026-07-11",
+			})
 		);
 		mocks.search = new URLSearchParams();
 		view.rerender(<ExpensesPage />);
-		await waitFor(() =>
-			expect(mocks.query).toHaveBeenLastCalledWith(
-				getFunctionName(api.expenses.list),
-				{}
-			)
-		);
+		await waitFor(() => expect(lastExpenseListArgs()).toEqual({}));
 		expect(screen.getByText("Lunch lunch")).toBeInTheDocument();
 		expect(
 			screen.queryByRole("button", { name: "Remove date filter" })
@@ -458,10 +431,7 @@ describe("expenses index route", () => {
 			expect(
 				screen.getByRole("heading", { name: "Invalid date range" })
 			).toBeInTheDocument();
-			expect(mocks.query).toHaveBeenLastCalledWith(
-				getFunctionName(api.expenses.list),
-				"skip"
-			);
+			expect(lastExpenseListArgs()).toEqual("skip");
 			expect(screen.queryByText("Lunch lunch")).not.toBeInTheDocument();
 			await userEvent
 				.setup()
@@ -484,10 +454,7 @@ describe("expenses index route", () => {
 			expect(
 				screen.getByRole("heading", { name: "Expense filter unavailable" })
 			).toBeInTheDocument();
-			expect(mocks.query).toHaveBeenLastCalledWith(
-				getFunctionName(api.expenses.list),
-				"skip"
-			);
+			expect(lastExpenseListArgs()).toEqual("skip");
 			await userEvent
 				.setup()
 				.click(screen.getByRole("button", { name: "Clear all filters" }));
@@ -506,10 +473,10 @@ describe("expenses index route", () => {
 		await interaction.click(
 			screen.getByRole("option", { name: "August budget" })
 		);
-		expect(mocks.query).toHaveBeenLastCalledWith(
-			getFunctionName(api.expenses.list),
-			{ cycleId: "aug", startDate: "2026-07-01" }
-		);
+		expect(lastExpenseListArgs()).toEqual({
+			cycleId: "aug",
+			startDate: "2026-07-01",
+		});
 		expect(mocks.urlUpdate).toHaveBeenLastCalledWith(
 			"?cycle=aug&from=2026-07-01"
 		);
@@ -521,10 +488,7 @@ describe("expenses index route", () => {
 		await interaction.click(
 			screen.getByRole("button", { name: "Remove cycle filter" })
 		);
-		expect(mocks.query).toHaveBeenLastCalledWith(
-			getFunctionName(api.expenses.list),
-			{ startDate: "2026-07-01" }
-		);
+		expect(lastExpenseListArgs()).toEqual({ startDate: "2026-07-01" });
 		expect(mocks.urlUpdate).toHaveBeenLastCalledWith("?from=2026-07-01");
 	});
 
@@ -537,10 +501,10 @@ describe("expenses index route", () => {
 		const interaction = userEvent.setup();
 		await interaction.click(screen.getByRole("button", { name: "Next" }));
 		expect(screen.getByText("Lunch row-10")).toBeInTheDocument();
-		await interaction.click(screen.getByRole("button", { name: "Work" }));
+		await chooseTag("Work");
 		expect(screen.getByText("Lunch row-0")).toBeInTheDocument();
 		await interaction.type(
-			screen.getByPlaceholderText("Search description..."),
+			screen.getByPlaceholderText("Search expenses..."),
 			"row-0"
 		);
 		expect(mocks.urlUpdate).toHaveBeenCalledTimes(1);
@@ -555,15 +519,27 @@ describe("expenses index route", () => {
 		expect(screen.getByRole("status")).toHaveTextContent(
 			"Showing up to 500 expenses."
 		);
-		expect(screen.getByText("Loaded total")).toBeInTheDocument();
+		expect(screen.getByText("500 expenses")).toBeInTheDocument();
+	});
+
+	it("offers to clear the filters, not add an expense, when they hide everything", async () => {
+		mocks.search = new URLSearchParams("account=unassigned&tag=work&keep=1");
+		fixture(api.expenses.list, []);
+		render(<ExpensesPage />);
+		expect(screen.getByText("No expenses found")).toBeInTheDocument();
+		expect(screen.getAllByRole("link", { name: "Add Expense" })).toHaveLength(
+			1
+		);
+		await userEvent
+			.setup()
+			.click(screen.getByRole("button", { name: "Clear filters" }));
+		expect(mocks.urlUpdate).toHaveBeenLastCalledWith("?keep=1");
 	});
 
 	it("waits for queries and offers expense creation when the list is empty", () => {
 		fixture(api.expenses.list, undefined);
 		const view = render(<ExpensesPage />);
-		expect(
-			screen.queryByRole("heading", { name: "Expenses" })
-		).not.toBeInTheDocument();
+		expect(screen.queryByText("No expenses found")).not.toBeInTheDocument();
 		fixture(api.expenses.list, []);
 		view.rerender(<ExpensesPage />);
 		expect(screen.getByText("No expenses found")).toBeInTheDocument();
@@ -578,7 +554,7 @@ describe("expenses index route", () => {
 			uncategorized,
 		]);
 		render(<ExpensesPage />);
-		expect(screen.getAllByText("$40.00")).toHaveLength(2);
+		expect(screen.getAllByText("$40.00")).toHaveLength(1);
 		expect(screen.getByText("Uncategorized")).toBeInTheDocument();
 		expect(screen.getByText("🍲")).toBeInTheDocument();
 		expect(
@@ -594,24 +570,74 @@ describe("expenses index route", () => {
 		render(<ExpensesPage />);
 		const interaction = userEvent.setup();
 		await interaction.type(
-			screen.getByPlaceholderText("Search description..."),
+			screen.getByPlaceholderText("Search expenses..."),
 			"Taxi"
 		);
 		expect(screen.getByText("Taxi")).toBeInTheDocument();
 		expect(screen.queryByText("Lunch lunch")).not.toBeInTheDocument();
-		const footer = screen.getByText("Total").closest("tr");
+		const footer = screen.getByText("1 expense").closest("tr");
 		if (!footer) {
 			throw new Error("Total row missing");
 		}
 		expect(within(footer).getByText("$15.00")).toBeInTheDocument();
-		await interaction.clear(
-			screen.getByPlaceholderText("Search description...")
-		);
+		await interaction.clear(screen.getByPlaceholderText("Search expenses..."));
 		await interaction.type(
-			screen.getByPlaceholderText("Search description..."),
+			screen.getByPlaceholderText("Search expenses..."),
 			"no match"
 		);
 		expect(screen.getByText("No results.")).toBeInTheDocument();
+	});
+
+	it("ends each row with its amount, above the total", () => {
+		render(<ExpensesPage />);
+		const lastCells = screen
+			.getAllByRole("row")
+			.slice(1)
+			.map((row) => within(row).getAllByRole("cell").at(-1)?.textContent);
+		expect(lastCells).toEqual(["$25.00", "$15.00", "$40.00"]);
+	});
+
+	it("searches every column even when the first expense leaves it blank", async () => {
+		fixture(api.expenses.list, [
+			{ ...uncategorized, spentOn: undefined },
+			lunch,
+		]);
+		render(<ExpensesPage />);
+		const interaction = userEvent.setup();
+		const search = screen.getByPlaceholderText("Search expenses...");
+		const searchFor = async (text: string) => {
+			await interaction.clear(search);
+			await interaction.type(search, text);
+			return within(screen.getByRole("table")).queryAllByText("Lunch lunch");
+		};
+		expect(await searchFor("lunch")).toHaveLength(1);
+		expect(await searchFor("cash")).toHaveLength(1);
+		expect(await searchFor("work")).toHaveLength(1);
+		expect(await searchFor("uncategorized")).toHaveLength(0);
+	});
+
+	it("shows a sortable list instead of a table on phones", async () => {
+		vi.stubGlobal("innerWidth", 390);
+		try {
+			render(<ExpensesPage />);
+			const interaction = userEvent.setup();
+			expect(screen.queryByRole("table")).not.toBeInTheDocument();
+			expect(screen.getByText("Jul 10 · Food · Cash")).toBeVisible();
+			await interaction.click(screen.getByRole("button", { name: "Sort by" }));
+			await interaction.click(
+				screen.getByRole("menuitemradio", { name: "Lowest amount" })
+			);
+			expect(
+				screen.getByRole("button", { name: "Sort by: Lowest amount" })
+			).toBeInTheDocument();
+			const cards = screen.getAllByRole("listitem");
+			expect(cards[0]).toHaveTextContent("Taxi");
+			expect(cards[1]).toHaveTextContent("Lunch lunch");
+			await interaction.click(screen.getByText("Taxi"));
+			expect(mocks.push).toHaveBeenCalledWith("/expenses/taxi");
+		} finally {
+			vi.stubGlobal("innerWidth", 1024);
+		}
 	});
 
 	it("honors an uncategorized/account URL and clears filters while preserving unrelated parameters", async () => {
@@ -638,8 +664,8 @@ describe("expenses index route", () => {
 	it("lists current/upcoming/history cycles and sends category filters to Convex", async () => {
 		render(<ExpensesPage />);
 		const interaction = userEvent.setup();
-		expect(combobox("All categories")).toBeEnabled();
-		await interaction.click(combobox("All cycles"));
+		expect(combobox("Category")).toBeEnabled();
+		await interaction.click(combobox("Cycle"));
 		expect(
 			screen.getByRole("option", { name: "August budget" })
 		).toBeInTheDocument();
@@ -649,8 +675,8 @@ describe("expenses index route", () => {
 		await interaction.click(
 			screen.getByRole("option", { name: "July budget" })
 		);
-		expect(combobox("All categories")).toBeEnabled();
-		await interaction.click(combobox("All categories"));
+		expect(combobox("Category")).toBeEnabled();
+		await interaction.click(combobox("Category"));
 		await interaction.click(screen.getByRole("option", { name: "Food" }));
 		expect(mocks.query).toHaveBeenCalledWith(
 			getFunctionName(api.expenses.list),
@@ -670,7 +696,7 @@ describe("expenses index route", () => {
 	it("selects archived accounts, updates the URL and removes the account filter", async () => {
 		render(<ExpensesPage />);
 		const interaction = userEvent.setup();
-		await interaction.click(combobox("All accounts"));
+		await interaction.click(combobox("Account"));
 		expect(screen.getByText("Active")).toBeInTheDocument();
 		expect(screen.getByText("Archived")).toBeInTheDocument();
 		await interaction.click(
@@ -693,9 +719,8 @@ describe("expenses index route", () => {
 		);
 		fixture(api.expenses.list, [uncategorized]);
 		render(<ExpensesPage />);
-		expect(combobox("Unassigned")).toBeInTheDocument();
-		expect(screen.getByText("Loaded total").parentElement).toHaveTextContent(
-			"$15.00"
+		expect(screen.getAllByRole("row").at(-1)).toHaveTextContent(
+			"1 expense$15.00"
 		);
 		expect(screen.queryByText("Lunch lunch")).not.toBeInTheDocument();
 		expect(mocks.query).toHaveBeenCalledWith(
@@ -707,33 +732,32 @@ describe("expenses index route", () => {
 				name: "Remove Unassigned account filter",
 			})
 		);
-		expect(combobox("All accounts")).toBeInTheDocument();
+		expect(combobox("Account")).toBeInTheDocument();
 		expect(mocks.urlUpdate).toHaveBeenLastCalledWith(
 			"?category=uncategorized&keep=1"
 		);
-		expect(mocks.query).toHaveBeenLastCalledWith(
-			getFunctionName(api.expenses.list),
-			{ uncategorized: true }
-		);
+		expect(lastExpenseListArgs()).toEqual({ uncategorized: true });
 	});
 
 	it("switches between unassigned and specific accounts and combines other filters", async () => {
 		mocks.search = new URLSearchParams("keep=1");
 		render(<ExpensesPage />);
 		const interaction = userEvent.setup();
-		await interaction.click(combobox("All cycles"));
+		await interaction.click(combobox("Cycle"));
 		await interaction.click(
 			screen.getByRole("option", { name: "July budget" })
 		);
-		await interaction.click(combobox("All categories"));
+		await interaction.click(combobox("Category"));
 		await interaction.click(screen.getByRole("option", { name: "Food" }));
-		await interaction.click(screen.getByRole("button", { name: "Work" }));
-		await interaction.click(combobox("All accounts"));
+		await chooseTag("Work");
+		await interaction.click(combobox("Account"));
 		await interaction.click(screen.getByRole("option", { name: "Unassigned" }));
-		expect(mocks.query).toHaveBeenLastCalledWith(
-			getFunctionName(api.expenses.list),
-			{ categoryId, cycleId, tagIds: [tagId], unassigned: true }
-		);
+		expect(lastExpenseListArgs()).toEqual({
+			categoryId,
+			cycleId,
+			tagIds: [tagId],
+			unassigned: true,
+		});
 		expect(mocks.urlUpdate).toHaveBeenLastCalledWith(
 			"?keep=1&cycle=july&category=food&tag=work&account=unassigned"
 		);
@@ -741,19 +765,18 @@ describe("expenses index route", () => {
 		await interaction.click(
 			screen.getByRole("option", { name: "Cash · Bank" })
 		);
-		expect(mocks.query).toHaveBeenLastCalledWith(
-			getFunctionName(api.expenses.list),
-			{ accountId, categoryId, cycleId, tagIds: [tagId] }
-		);
+		expect(lastExpenseListArgs()).toEqual({
+			accountId,
+			categoryId,
+			cycleId,
+			tagIds: [tagId],
+		});
 		await interaction.click(combobox("Cash"));
 		await interaction.click(screen.getByRole("option", { name: "Unassigned" }));
 		await interaction.click(screen.getByRole("button", { name: "Clear all" }));
-		expect(combobox("All accounts")).toBeInTheDocument();
+		expect(combobox("Account")).toBeInTheDocument();
 		expect(mocks.urlUpdate).toHaveBeenLastCalledWith("?keep=1");
-		expect(mocks.query).toHaveBeenLastCalledWith(
-			getFunctionName(api.expenses.list),
-			{}
-		);
+		expect(lastExpenseListArgs()).toEqual({});
 	});
 
 	it("offers unassigned by keyboard even with no accounts or matching expenses", async () => {
@@ -770,10 +793,7 @@ describe("expenses index route", () => {
 		expect(
 			screen.getByRole("button", { name: "Remove Unassigned account filter" })
 		).toBeInTheDocument();
-		expect(mocks.query).toHaveBeenLastCalledWith(
-			getFunctionName(api.expenses.list),
-			{ unassigned: true }
-		);
+		expect(lastExpenseListArgs()).toEqual({ unassigned: true });
 	});
 
 	it("restores account URL changes on the mounted page", async () => {
@@ -783,20 +803,14 @@ describe("expenses index route", () => {
 		mocks.search = new URLSearchParams("account=archived");
 		view.rerender(<ExpensesPage />);
 		await waitFor(() => expect(combobox("Old account")).toBeInTheDocument());
-		expect(mocks.query).toHaveBeenLastCalledWith(
-			getFunctionName(api.expenses.list),
-			{ accountId: archivedId }
-		);
+		expect(lastExpenseListArgs()).toEqual({ accountId: archivedId });
 		mocks.search = new URLSearchParams("account=unassigned");
 		view.rerender(<ExpensesPage />);
 		await waitFor(() => expect(combobox("Unassigned")).toBeInTheDocument());
 		mocks.search = new URLSearchParams();
 		view.rerender(<ExpensesPage />);
-		await waitFor(() => expect(combobox("All accounts")).toBeInTheDocument());
-		expect(mocks.query).toHaveBeenLastCalledWith(
-			getFunctionName(api.expenses.list),
-			{}
-		);
+		await waitFor(() => expect(combobox("Account")).toBeInTheDocument());
+		expect(lastExpenseListArgs()).toEqual({});
 	});
 
 	it("does not request unfiltered results while resolving an account URL", () => {
@@ -804,17 +818,13 @@ describe("expenses index route", () => {
 		fixture(api.accounts.list, undefined);
 		const view = render(<ExpensesPage />);
 		expect(screen.queryByText("Lunch lunch")).not.toBeInTheDocument();
-		expect(mocks.query).toHaveBeenLastCalledWith(
-			getFunctionName(api.expenses.list),
-			"skip"
-		);
+		expect(lastExpenseListArgs()).toEqual("skip");
 		fixture(api.accounts.list, accounts);
 		view.rerender(<ExpensesPage />);
-		expect(combobox("Cash")).toBeInTheDocument();
-		expect(mocks.query).toHaveBeenLastCalledWith(
-			getFunctionName(api.expenses.list),
-			{ accountId }
-		);
+		expect(
+			screen.getByRole("button", { name: "Remove Cash account filter" })
+		).toBeInTheDocument();
+		expect(lastExpenseListArgs()).toEqual({ accountId });
 	});
 
 	it("explains an unavailable account URL instead of silently showing all expenses", async () => {
@@ -822,43 +832,81 @@ describe("expenses index route", () => {
 		render(<ExpensesPage />);
 		expect(screen.getByText("Account filter unavailable")).toBeInTheDocument();
 		expect(screen.queryByText("Lunch lunch")).not.toBeInTheDocument();
-		expect(mocks.query).toHaveBeenLastCalledWith(
-			getFunctionName(api.expenses.list),
-			"skip"
-		);
+		expect(lastExpenseListArgs()).toEqual("skip");
 		await userEvent
 			.setup()
 			.click(screen.getByRole("button", { name: "Clear account filter" }));
 		expect(mocks.urlUpdate).toHaveBeenLastCalledWith("?keep=1");
-		expect(combobox("All accounts")).toBeInTheDocument();
+		expect(combobox("Account")).toBeInTheDocument();
 	});
 
-	it("toggles quick tags and sends only selected IDs", async () => {
+	it("adds and removes several tags without closing the tag menu", async () => {
+		const travel = "travel" as Id<"tags">;
+		fixture(api.tags.list, [
+			{ _creationTime: 0, _id: tagId, createdAt: 0, name: "Work", userId },
+			{ _creationTime: 0, _id: travel, createdAt: 0, name: "Travel", userId },
+		]);
 		render(<ExpensesPage />);
 		const interaction = userEvent.setup();
-		await interaction.click(screen.getByRole("button", { name: "Work" }));
-		expect(mocks.query).toHaveBeenCalledWith(
-			getFunctionName(api.expenses.list),
-			{ tagIds: [tagId] }
+		const option = (name: string) =>
+			screen.getByRole("menuitemcheckbox", { name });
+		await interaction.click(
+			screen.getByRole("button", { name: "Filter by tags" })
 		);
+		await interaction.click(option("Work"));
+		await interaction.click(option("Travel"));
+		expect(option("Work")).toBeChecked();
+		expect(lastExpenseListArgs()).toEqual({ tagIds: [tagId, travel] });
+		await interaction.click(option("Work"));
+		expect(lastExpenseListArgs()).toEqual({ tagIds: [travel] });
+		await interaction.keyboard("{Escape}");
 		expect(
-			screen.getByRole("button", { name: "Clear all" })
+			screen.getByRole("button", { name: "Filter by tags: Travel" })
 		).toBeInTheDocument();
-		// The selected tag's clear icon has no accessible name; scope to its visible pill.
-		const badge = screen
-			.getAllByText("Work", { selector: "span" })
-			.find((label) =>
-				label.parentElement?.querySelector("button")
-			)?.parentElement;
-		if (!badge) {
-			throw new Error("Tag filter missing");
-		}
-		await interaction.click(within(badge).getByRole("button"));
-		expect(mocks.query).toHaveBeenLastCalledWith(
-			getFunctionName(api.expenses.list),
-			{}
+		await interaction.click(
+			screen.getByRole("button", { name: "Remove tag filter" })
 		);
-		expect(screen.getByRole("button", { name: "Work" })).toBeInTheDocument();
+		expect(lastExpenseListArgs()).toEqual({});
+	});
+
+	it("keeps the filters in place while the rows for a new filter load", async () => {
+		render(<ExpensesPage />);
+		const interaction = userEvent.setup();
+		fixture(api.expenses.list, undefined);
+		fixture(api.categories.list, undefined);
+		await interaction.click(combobox("Cycle"));
+		await interaction.click(
+			screen.getByRole("option", { name: "July budget" })
+		);
+		expect(screen.queryByText("Lunch lunch")).not.toBeInTheDocument();
+		expect(screen.queryByText("No expenses found")).not.toBeInTheDocument();
+		expect(combobox("July budget")).toBeEnabled();
+	});
+
+	it("shows each used filter's value with its own way to remove it", async () => {
+		mocks.search = new URLSearchParams(
+			"cycle=july&category=food&account=archived&tag=work&from=2026-07-01"
+		);
+		render(<ExpensesPage />);
+		for (const value of ["July budget", "Food", "Old account"]) {
+			expect(combobox(value)).toBeInTheDocument();
+		}
+		const interaction = userEvent.setup();
+		for (const name of [
+			"Remove date filter",
+			"Remove category filter",
+			"Remove Old account account filter",
+			"Remove tag filter",
+			"Remove cycle filter",
+		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Each removal changes the page.
+			await interaction.click(screen.getByRole("button", { name }));
+			expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+		}
+		expect(lastExpenseListArgs()).toEqual({});
+		expect(
+			screen.queryByRole("button", { name: "Clear all" })
+		).not.toBeInTheDocument();
 	});
 
 	it("paginates a real twelve-expense table and changes its page size", async () => {
@@ -883,54 +931,15 @@ describe("expenses index route", () => {
 		await interaction.click(screen.getByRole("option", { name: "5" }));
 		expect(screen.getByText("Page 1 of 3")).toBeInTheDocument();
 		expect(screen.queryByText("Expense 6")).not.toBeInTheDocument();
+		const amountHeader = () =>
+			screen.getByRole("columnheader", { name: "Amount" });
 		await interaction.click(screen.getByRole("button", { name: "Amount" }));
-		await interaction.click(screen.getByRole("button", { name: "Amount" }));
+		await interaction.click(
+			screen.getByRole("menuitemradio", { name: "Highest amount" })
+		);
+		expect(amountHeader()).toHaveAttribute("aria-sort", "descending");
 		expect(screen.getByText("Expense 12")).toBeInTheDocument();
 	});
-
-	it("cancels and confirms deletion without triggering row navigation", async () => {
-		render(<ExpensesPage />);
-		let interaction = await deleteRow();
-		expect(screen.getByRole("alertdialog")).toHaveAccessibleName(
-			"Delete expense?"
-		);
-		await interaction.click(screen.getByRole("button", { name: "Cancel" }));
-		expect(mocks.remove).not.toHaveBeenCalled();
-		interaction = await deleteRow();
-		await interaction.click(
-			within(screen.getByRole("alertdialog")).getByRole("button", {
-				name: "Delete",
-			})
-		);
-		await waitFor(() =>
-			expect(mocks.remove).toHaveBeenCalledWith({ id: "lunch" })
-		);
-		expect(mocks.success).toHaveBeenCalledWith("Expense deleted");
-		expect(mocks.push).not.toHaveBeenCalled();
-	});
-
-	it.each([new Error("Cannot delete"), "offline"])(
-		"reports row deletion failure (%s)",
-		async (error) => {
-			mocks.remove.mockRejectedValue(error);
-			render(<ExpensesPage />);
-			const interaction = await deleteRow();
-			await interaction.click(
-				within(screen.getByRole("alertdialog")).getByRole("button", {
-					name: "Delete",
-				})
-			);
-			await waitFor(() =>
-				expect(mocks.error).toHaveBeenCalledWith(
-					error instanceof Error ? "Cannot delete" : "Failed to delete expense"
-				)
-			);
-			expect(mocks.report).toHaveBeenCalledWith(error, {
-				feature: "expenses",
-				operation: "delete",
-			});
-		}
-	);
 });
 
 describe("new and detail expense routes", () => {

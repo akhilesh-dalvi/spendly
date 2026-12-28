@@ -86,7 +86,7 @@ test("dashboard and category show exact fixture spending and planned totals @com
 			page.getByRole("heading", { exact: true, name: amount })
 		).toBeVisible();
 	}
-	await expect(page.getByText("2 total", { exact: true })).toBeVisible();
+	await expect(page.getByText("2 expenses", { exact: true })).toBeVisible();
 	await expect(
 		page
 			.getByRole("row")
@@ -111,24 +111,25 @@ test("expense filters intersect cycle, category, account and tag and recover fro
 }) => {
 	await seedReports(user);
 	await page.goto("/expenses");
-	const total = page.getByText("Loaded total", { exact: true }).locator("..");
-	const count = page.getByText("Loaded count", { exact: true }).locator("..");
-	await expect(total).toHaveText("Loaded total$105.00");
-	await expect(count).toHaveText("Loaded count4");
-	await page.getByRole("combobox").filter({ hasText: "All cycles" }).click();
+	const summary = page.getByRole("row").last();
+	const filter = (name: string) =>
+		page.getByRole("combobox", { exact: true, name });
+	await expect(summary).toHaveText("4 expenses$105.00");
+	await filter("Cycle").click();
 	await page.getByRole("option", { exact: true, name: "E2E tracking" }).click();
-	await page
-		.getByRole("combobox")
-		.filter({ hasText: "All categories" })
-		.click();
+	await filter("Category").click();
 	await page.getByRole("option", { name: FOOD_OPTION }).click();
-	await expect(total).toHaveText("Loaded total$40.00");
-	await expect(count).toHaveText("Loaded count2");
-	await page.getByRole("combobox").filter({ hasText: "All accounts" }).click();
+	await expect(summary).toHaveText("2 expenses$40.00");
+	await filter("Account").click();
 	await page.getByRole("option", { name: WALLET_OPTION }).click();
-	await page.getByRole("button", { exact: true, name: "Report work" }).click();
-	await expect(count).toHaveText("Loaded count1");
-	await expect(total).toHaveText("Loaded total$25.00");
+	await page
+		.getByRole("button", { exact: true, name: "Filter by tags" })
+		.click();
+	await page
+		.getByRole("menuitemcheckbox", { exact: true, name: "Report work" })
+		.click();
+	await page.keyboard.press("Escape");
+	await expect(summary).toHaveText("1 expense$25.00");
 	await expect(
 		page.getByRole("row").filter({ hasText: "Report lunch" })
 	).toHaveCount(1);
@@ -137,44 +138,33 @@ test("expense filters intersect cycle, category, account and tag and recover fro
 	).toHaveCount(0);
 
 	await page
-		.getByPlaceholder("Search description...", { exact: true })
+		.getByPlaceholder("Search expenses...", { exact: true })
 		.fill("no-matching-report-expense");
-	await expect(
-		page.getByRole("cell", { exact: true, name: "No results." })
-	).toBeVisible();
+	await expect(page.getByText("No results.", { exact: true })).toBeVisible();
 	await expect(
 		page.getByRole("row").filter({ hasText: "Report lunch" })
 	).toHaveCount(0);
-	await page
-		.getByPlaceholder("Search description...", { exact: true })
-		.fill("");
+	await page.getByPlaceholder("Search expenses...", { exact: true }).fill("");
 	await expect(
 		page.getByRole("row").filter({ hasText: "Report lunch" })
 	).toHaveCount(1);
 	// An impossible account/category intersection uses the page-level empty
 	// state, unlike text search's table-level empty state.
-	await page.getByRole("combobox").filter({ hasText: "E2E Wallet" }).click();
+	await filter("Account").click();
 	await page.getByRole("option", { name: SAVINGS_OPTION }).click();
 	await expect(
 		page.getByRole("heading", { exact: true, name: "No expenses found" })
 	).toBeVisible();
-	await expect(total).toHaveText("Loaded total$0.00");
-	await expect(count).toHaveText("Loaded count0");
 	await page.getByRole("button", { exact: true, name: "Clear all" }).click();
-	await expect(count).toHaveText("Loaded count4");
-	await expect(total).toHaveText("Loaded total$105.00");
+	await expect(summary).toHaveText("4 expenses$105.00");
 
-	await page.getByRole("combobox").filter({ hasText: "All cycles" }).click();
+	await filter("Cycle").click();
 	await page.getByRole("option", { exact: true, name: "E2E tracking" }).click();
-	await page
-		.getByRole("combobox")
-		.filter({ hasText: "All categories" })
-		.click();
+	await filter("Category").click();
 	await page
 		.getByRole("option", { exact: true, name: "Uncategorized" })
 		.click();
-	await expect(count).toHaveText("Loaded count1");
-	await expect(total).toHaveText("Loaded total$5.00");
+	await expect(summary).toHaveText("1 expense$5.00");
 	await expect(
 		page.getByRole("row").filter({ hasText: "Report uncategorized" })
 	).toHaveCount(1);

@@ -497,9 +497,6 @@ test("CLI transfer appears in Web balances and history without creating an expen
 	await expect(
 		page.getByRole("heading", { exact: true, name: "No expenses found" })
 	).toBeVisible();
-	await expect(
-		page.getByText("Loaded total", { exact: true }).locator("..")
-	).toHaveText("Loaded total$0.00");
 });
 
 test("Web default-account change is used by fresh CLI processes unless --without-account overrides it", async ({
@@ -611,8 +608,8 @@ test("Web default-account change is used by fresh CLI processes unless --without
 	).toBeVisible();
 	await page.goto("/expenses");
 	await expect(
-		page.getByText("Loaded total", { exact: true }).locator("..")
-	).toHaveText("Loaded total$30.00");
+		page.getByRole("cell", { exact: true, name: "$30.00" }).last()
+	).toBeVisible();
 	await expect(
 		page
 			.getByRole("row")
