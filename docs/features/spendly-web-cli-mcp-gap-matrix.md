@@ -58,7 +58,7 @@ Deferred: 49 · —: 51.** These count affected feature rows, not unique tasks;
 summary gap/release rows are not added again. Validation is still required after
 code changes; the nine 🧪 rows are specifically validation-only work.
 
-**Original P1 sequence: 7/23 locally complete — F001 (`0aa6ec2`), F002 (`b43a3da`), F003 (`af9bf56`), F004 (read-only scope), F005 (read-only browsing), F008 (read-only comparison), F023 (read-only filtered totals); 16 remaining.**
+**Original P1 sequence: 8/23 locally complete — F001 (`0aa6ec2`), F002 (`b43a3da`), F003 (`af9bf56`), F004 (read-only scope), F005 (read-only browsing), F008 (read-only comparison), F023 (read-only filtered totals), F027 (known-currency creation verification); 15 remaining.**
 A **✅ Local complete** marker means the agreed feature slice is implemented,
 reviewed and committed. It does not complete shared gaps such as G01 or claim
 rollout, unrestricted legacy-data compatibility, or actual-host acceptance.
@@ -68,7 +68,7 @@ sequentially. Any item-specific thread must reuse that existing P1 checkout,
 not create another worktree. Explain the next user flow first, wait for approval
 before implementation, and commit only the current item's changes when asked.
 Update the local-completion markers without treating host validation as complete.
-Next in the original sequence: **P1 8/23 — F027**.
+Next in the original sequence: **P1 9/23 — F028**.
 
 Historical Web/CLI deferrals remain documented. These are proposed planning
 decisions, not permission to implement, deploy, publish or change live records.
@@ -261,7 +261,7 @@ G01/G06 where stored evidence or metadata is absent.
 | F024 | Deferred | Remove individual expense filter pills or clear all filters/search | ✅ | ❌ | N/A | Web filter widgets/routes; equivalent selectors are tool arguments. Sources E. |
 | F025 | Deferred | Open account-filtered or Uncategorized history through a URL | ✅ | ❌ | N/A | Web filter widgets/routes; equivalent selectors are tool arguments. Sources E. |
 | F026 | — | Search account/category/tag selectors while entering an expense | ✅ | ✅ | Code | Dedicated bounded choice/discovery tools; host supplies the interaction, not a web picker. Sources E/K/A/T. |
-| F027 | P1 | Create an expense with amount, date, note, category, account, and existing tags | ✅ | ✅ | Code† | Implemented, but assigned-account corrections/refunds need recorded money evidence; G01. Sources E/H. |
+| F027 | P1 · ✅ local scope | Create an expense with amount, date, note, category, account, and existing tags | ✅ | ✅ | Code† | Accepted test-only slice verifies existing known-currency creation, not a new tool or financial behavior. Fifteen added [creation regressions](../../packages/backend/convex/mcp/expense-create-flow.test.ts) verify all explicit fields for a fictional 350 INR lunch, the selected non-default account's exact 1,000 → 650 balance and single ledger debit, unchanged existing tags/default account/preference, dropped-response same-ID status/retry, create-disabled denial and terminal recovery, minimum/invalid amounts, category/date boundaries, foreign/stale tags and atomic rollback/recovery. Existing suites retain default/accountless creation, unknown/mismatched currency rejection and read-only/tenant guards. All 1,884 backend tests, backend types and new-file lint pass; existing 447 repository lint errors still block check:pr. Unknown legacy account units remain blocked; neither current preference nor cycle review authorizes debits. Native preferred-label semantics, shared G01, actual-host acceptance and rollout remain unchanged/open. Sources E/H. |
 | F028 | P1 | Edit expense amount, date, note, category, account, and tags | ✅ | ✅ | Code† | Implemented, but assigned-account corrections/refunds need recorded money evidence; G01. Sources E/H. |
 | F029 | — | Edit an existing expense without a cycle for its date | ✅ | ✅ | Code | Explicit cycle/category/account/tag/note changes and cycleless behavior are supported; clearing differs from omission. Sources E. |
 | F030 | — | Resolve an incompatible category explicitly when changing an expense date | ✅ | ✅ | Code | Explicit cycle/category/account/tag/note changes and cycleless behavior are supported; clearing differs from omission. Sources E. |
