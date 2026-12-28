@@ -58,7 +58,7 @@ Deferred: 49 · —: 51.** These count affected feature rows, not unique tasks;
 summary gap/release rows are not added again. Validation is still required after
 code changes; the nine 🧪 rows are specifically validation-only work.
 
-**Original P1 sequence: 9/23 locally complete — F001 (`0aa6ec2`), F002 (`b43a3da`), F003 (`af9bf56`), F004 (read-only scope), F005 (read-only browsing), F008 (read-only comparison), F023 (read-only filtered totals), F027 (known-currency creation verification), F028 (known-currency edit verification); 14 remaining.**
+**Original P1 sequence: 10/23 locally complete — F001 (`0aa6ec2`), F002 (`b43a3da`), F003 (`af9bf56`), F004 (read-only scope), F005 (read-only browsing), F008 (read-only comparison), F023 (read-only filtered totals), F027 (known-currency creation verification), F028 (known-currency edit verification), F039 (known-currency deletion verification); 13 remaining.**
 A **✅ Local complete** marker means the agreed feature slice is implemented,
 reviewed and committed. It does not complete shared gaps such as G01 or claim
 rollout, unrestricted legacy-data compatibility, or actual-host acceptance.
@@ -68,7 +68,7 @@ sequentially. Any item-specific thread must reuse that existing P1 checkout,
 not create another worktree. Explain the next user flow first, wait for approval
 before implementation, and commit only the current item's changes when asked.
 Update the local-completion markers without treating host validation as complete.
-Next in the original sequence: **P1 10/23 — F039**.
+Next in the original sequence: **P1 11/23 — F040**.
 
 Historical Web/CLI deferrals remain documented. These are proposed planning
 decisions, not permission to implement, deploy, publish or change live records.
@@ -273,7 +273,7 @@ G01/G06 where stored evidence or metadata is absent.
 | F036 | P3 (Web) | Read whether creation used an explicit/default account or explicit/history-inferred category | ❌ | ✅ | Code | Proposal discloses assignment/default/inference sources. Web does not expose equivalent details. Sources E. Web previously deferred. |
 | F037 | P2 | Create a new tag inline while entering/editing an expense | ✅ | ✅ | Partial | Create-tag then expense is possible, but tags are separate writes, unlike CLI's atomic draft save. G04. Sources E/T/U. |
 | F038 | Deferred | Keep entering expenses with retained form selections using Add another | ✅ | ❌ | N/A | Web repeat-entry UX; repeated chat requests are possible, but no retained-form mode is provided by MCP. CLI previously deferred. |
-| F039 | P1 | Delete an expense, refunding its account and retaining compensating ledger history | ✅ | ✅ | Code† | Implemented, but assigned-account corrections/refunds need recorded money evidence; G01. Sources E/H. |
+| F039 | P1 · ✅ local scope | Delete an expense, refunding its account and retaining compensating ledger history | ✅ | ✅ | Code† | Accepted test-only slice verifies existing known-currency deletion, not new financial behavior. Twenty added [deletion regressions](../../packages/backend/convex/mcp/expense-delete-flow.test.ts) verify the exact 350 INR lunch preview, saved allow/review/blocked deletion policy, one +350 refund (650 → 1,000), immutable original ledger history, archived account/type and default preservation, and same-ID status/retry without duplicate effects. Actual native Web/CLI edits invalidate approved previews; compatible history permits fresh deletion, while changed-preference amount edits leave unknown units blocked. Native detachment/deletion cannot cause a second refund. Unknown/mismatched/inexact money rejects without effects, and an injected post-deletion commit failure rolls back approval consumption and all writes before same-ID recovery. Existing suites retain separate high-impact grant/rollout, browser identity, ownership, permission revision, expiry and revocation guards. All 1,921 backend tests, backend types and new-file lint pass; existing 447 repository lint errors still block check:pr. No bank payment or historical-unit inference; cycle-report review is not deletion authority. Shared G01, native preferred-label semantics, actual-host acceptance and rollout remain unchanged/open. Sources E/H. |
 | F040 | P1 | Read non-web change/provenance information | ✅ | ✅ (by expense ID, opt-in) | Partial | Recorded expense provenance is exposed; older/missing metadata and cross-surface tracking remain uneven. G06. Sources E/U. |
 | F041 | Deferred | Inspect CLI vs AI-agent origin through hover/keyboard-focus tooltips | ✅ | ❌ | N/A | Hover/focus tooltip is Web UI; underlying origin fields are exposed. Sources E. |
 
