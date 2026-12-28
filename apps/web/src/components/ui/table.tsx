@@ -4,11 +4,21 @@ import type * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-function Table({ className, ...props }: React.ComponentProps<"table">) {
+function Table({
+	className,
+	containerRef,
+	containerStyle,
+	...props
+}: React.ComponentProps<"table"> & {
+	containerRef?: React.Ref<HTMLDivElement>;
+	containerStyle?: React.CSSProperties;
+}) {
 	return (
 		<div
-			className="relative w-full overflow-x-auto"
+			className="relative w-full overflow-auto [scrollbar-color:var(--border)_transparent] [scrollbar-width:thin]"
 			data-slot="table-container"
+			ref={containerRef}
+			style={containerStyle}
 		>
 			<table
 				className={cn("w-full caption-bottom text-sm", className)}

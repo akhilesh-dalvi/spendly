@@ -29,9 +29,9 @@ import {
 import { Loader } from "@/components/loader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { DataTable } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
+import { DataTable } from "@/components/ui/legacy-data-table";
 import {
 	Select,
 	SelectContent,
