@@ -13,21 +13,24 @@ const createFixture = (version = "0.1.0") => {
 	const ref = `refs/tags/v${version}`;
 	const refPath = `git/ref/tags/v${version}`;
 	const commitPath = `commits/refs%2Ftags%2Fv${version}`;
+	const passingRuns = {
+		workflow_runs: [
+			{
+				conclusion: "success",
+				event: "push",
+				head_branch: "master",
+				head_repository: { full_name: environment.GITHUB_REPOSITORY },
+				head_sha: commit,
+				status: "completed",
+			},
+		],
+	};
 	const responses = {
 		"commits/master": { sha: commit },
 		[`actions/workflows/cli-ci.yml/runs?head_sha=${commit}&event=push&per_page=100`]:
-			{
-				workflow_runs: [
-					{
-						conclusion: "success",
-						event: "push",
-						head_branch: "master",
-						head_repository: { full_name: environment.GITHUB_REPOSITORY },
-						head_sha: commit,
-						status: "completed",
-					},
-				],
-			},
+			passingRuns,
+		[`actions/workflows/cli-macos.yml/runs?head_sha=${commit}&event=push&per_page=100`]:
+			passingRuns,
 		[refPath]: null,
 		[commitPath]: { sha: commit },
 	};

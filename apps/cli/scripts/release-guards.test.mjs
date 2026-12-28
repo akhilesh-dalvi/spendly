@@ -266,6 +266,8 @@ const createSourceFixture = () => {
 		},
 		[`actions/workflows/cli-ci.yml/runs?head_sha=${commit}&event=push&per_page=100`]:
 			{ workflow_runs: [run] },
+		[`actions/workflows/cli-macos.yml/runs?head_sha=${commit}&event=push&per_page=100`]:
+			{ workflow_runs: [{ ...run }] },
 		"actions/runs/42": {
 			...run,
 			event: "workflow_dispatch",
@@ -370,6 +372,17 @@ describe("hosted release identity guards", () => {
 			verifyReleaseSource(fixture.environment, fixture.request, "candidate")
 		).rejects.toThrow("complete CLI readiness suite");
 	});
+	it.each(["candidate", "publish"])(
+		"requires macOS evidence in %s mode when the main suite passed",
+		async (mode) => {
+			const { environment, request, responses } = createSourceFixture();
+			const path = `actions/workflows/cli-macos.yml/runs?head_sha=${environment.SOURCE_COMMIT}&event=push&per_page=100`;
+			responses[path].workflow_runs[0].conclusion = "failure";
+			await expect(
+				verifyReleaseSource(environment, request, mode)
+			).rejects.toThrow("CLI macOS readiness suite must pass");
+		}
+	);
 	it.each([
 		{ head_branch: "feature/unreviewed" },
 		{ head_sha: "b".repeat(40) },

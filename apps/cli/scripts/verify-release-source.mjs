@@ -7,6 +7,26 @@ import {
 
 const runIdPattern = /^[1-9]\d*$/u;
 
+const assertWorkflowPassed = async (environment, request, workflow, suite) => {
+	const { SOURCE_COMMIT: commit } = environment;
+	// GitHub's status=success filter can omit completed, successful runs.
+	const runs = await request(
+		`actions/workflows/${workflow}/runs?head_sha=${commit}&event=push&per_page=100`
+	);
+	assertRelease(
+		runs.workflow_runs.some(
+			(workflowRun) =>
+				workflowRun.head_sha === commit &&
+				workflowRun.head_branch === "master" &&
+				workflowRun.event === "push" &&
+				workflowRun.status === "completed" &&
+				workflowRun.conclusion === "success" &&
+				workflowRun.head_repository?.full_name === environment.GITHUB_REPOSITORY
+		),
+		`The ${suite} must pass on this master commit`
+	);
+};
+
 export const readCandidateRun = async (environment, request) => {
 	assertRelease(
 		runIdPattern.test(environment.CANDIDATE_RUN ?? ""),
@@ -69,21 +89,17 @@ export const verifyReleaseSource = async (environment, request, mode) => {
 	if (mode === "identity") {
 		return;
 	}
-	// GitHub's status=success filter can omit completed, successful runs.
-	const runs = await request(
-		`actions/workflows/cli-ci.yml/runs?head_sha=${commit}&event=push&per_page=100`
+	await assertWorkflowPassed(
+		environment,
+		request,
+		"cli-ci.yml",
+		"complete CLI readiness suite"
 	);
-	assertRelease(
-		runs.workflow_runs.some(
-			(workflowRun) =>
-				workflowRun.head_sha === commit &&
-				workflowRun.head_branch === "master" &&
-				workflowRun.event === "push" &&
-				workflowRun.status === "completed" &&
-				workflowRun.conclusion === "success" &&
-				workflowRun.head_repository?.full_name === environment.GITHUB_REPOSITORY
-		),
-		"The complete CLI readiness suite must pass on this master commit"
+	await assertWorkflowPassed(
+		environment,
+		request,
+		"cli-macos.yml",
+		"CLI macOS readiness suite"
 	);
 	if (mode === "candidate") {
 		return;
