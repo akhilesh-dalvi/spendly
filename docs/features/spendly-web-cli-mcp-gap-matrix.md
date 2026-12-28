@@ -58,7 +58,7 @@ Deferred: 49 · —: 51.** These count affected feature rows, not unique tasks;
 summary gap/release rows are not added again. Validation is still required after
 code changes; the nine 🧪 rows are specifically validation-only work.
 
-**Original P1 sequence: 15/23 locally complete — F001 (`0aa6ec2`), F002 (`b43a3da`), F003 (`af9bf56`), F004 (read-only scope), F005 (read-only browsing), F008 (read-only comparison), F023 (read-only filtered totals), F027 (known-currency creation verification), F028 (known-currency edit verification), F039 (known-currency deletion verification), F040 (recorded expense provenance verification), F050 (known-currency cycle-plan copy/override verification), F052 (individual copied-plan clearing verification), F058 (cycle category details verification), F060 (category budget metrics verification); 8 remaining.**
+**Original P1 sequence: 16/23 locally complete — F001 (`0aa6ec2`), F002 (`b43a3da`), F003 (`af9bf56`), F004 (read-only scope), F005 (read-only browsing), F008 (read-only comparison), F023 (read-only filtered totals), F027 (known-currency creation verification), F028 (known-currency edit verification), F039 (known-currency deletion verification), F040 (recorded expense provenance verification), F050 (known-currency cycle-plan copy/override verification), F052 (individual copied-plan clearing verification), F058 (cycle category details verification), F060 (category budget metrics verification), F079 (read-only account detail verification); 7 remaining.**
 A **✅ Local complete** marker means the agreed feature slice is implemented,
 reviewed and committed. It does not complete shared gaps such as G01 or claim
 rollout, unrestricted legacy-data compatibility, or actual-host acceptance.
@@ -68,7 +68,7 @@ sequentially. Any item-specific thread must reuse that existing P1 checkout,
 not create another worktree. Explain the next user flow first, wait for approval
 before implementation, and commit only the current item's changes when asked.
 Update the local-completion markers without treating host validation as complete.
-Next in the original sequence: **P1 16/23 — F079**.
+Next in the original sequence: **P1 17/23 — F082**.
 
 Historical Web/CLI deferrals remain documented. These are proposed planning
 decisions, not permission to implement, deploy, publish or change live records.
@@ -333,7 +333,7 @@ G01/G06 where stored evidence or metadata is absent.
 | ID | Work | Feature | Web | CLI | MCP | Gap / equivalence note |
 | --- | --- | --- | --- | --- | --- | --- |
 | F078 | — | List active and archived accounts | ✅ | ✅ | Code | Active/archived account discovery exists. Sources A. |
-| F079 | P1 | View account details, balance, type, currency, and default status | ✅ | ✅ | Partial | Details/default/balance exist, but native Web/CLI accounts can lack recorded currency; G01. Sources A. |
+| F079 | P1 · ✅ local scope | View account details, balance, type, currency, and default status | ✅ | ✅ | Partial | Accepted test-only slice verifies existing account detail by ID, not a new tool or currency migration. Eight [SDK/HTTP regressions](../../packages/backend/convex/mcp/account-detail-flow.test.ts) verify Cash at 1,000 INR, Wallet/asset metadata, current default, same-name choices, archived details, and fresh Web/CLI account and type edits. Signed current balances remain distinct from opening and filtered ledger values. Unknown or unsupported units stay unlabelled; a native preferred label or opening ledger snapshot does not establish account currency. Read-only access cannot write; foreign or missing accounts and broken type references fail safely. Reads leave financial data and metadata unchanged. All 2,027 backend tests, focused Web/CLI tests, backend types and scoped lint pass; 447 existing lint errors still block check:pr. Shared G01, actual-host acceptance and rollout remain open. Sources A. |
 | F080 | P2 | View total account balances in the preferred currency | ✅ | ✅ | Partial | Tool returns matched-page currency-group totals, not a single preferred-label global total; G01, G07. Sources A. |
 | F081 | — | View paginated account ledger history | ✅ | ✅ | Code† | Per-account paginated ledger with recorded units/history; unknown units remain explicit. Sources A. |
 | F082 | P1 | Read non-web provenance on accounts and individual ledger entries | ✅ | ✅ (account detail and ledger, opt-in) | Partial | Account and ledger source fields exist, but origin is not verified actor identity; cross-surface metadata gaps remain. G06. Sources A/U. |
