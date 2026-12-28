@@ -193,9 +193,8 @@ test("creates and edits a custom account type, then archives and reactivates it 
 		.click();
 	await expect(creator).toBeHidden();
 	await page
-		.getByRole("button", { exact: true, name: "Manage Resource reserve" })
+		.getByRole("button", { exact: true, name: "Edit Resource reserve" })
 		.click();
-	await page.getByRole("menuitem", { exact: true, name: "Edit" }).click();
 	const editor = page.getByRole("dialog", {
 		exact: true,
 		name: "Edit account type",
@@ -218,13 +217,12 @@ test("creates and edits a custom account type, then archives and reactivates it 
 	}
 	expect(type.balanceNature).toBe("asset");
 	expect(type.color?.toUpperCase()).toBe("#14B8A6");
-	await page
-		.getByRole("button", {
-			exact: true,
-			name: "Manage Resource reserve revised",
-		})
-		.click();
-	await page.getByRole("menuitem", { exact: true, name: "Archive" }).click();
+	const row = page.getByRole("row").filter({
+		has: page.getByText("Resource reserve revised", { exact: true }),
+	});
+	await expect(row.getByText("Archived", { exact: true })).toHaveCount(0);
+	await row.click();
+	await editor.getByRole("button", { exact: true, name: "Archive" }).click();
 	const confirmation = page.getByRole("alertdialog", {
 		exact: true,
 		name: "Archive Resource reserve revised?",
@@ -233,37 +231,33 @@ test("creates and edits a custom account type, then archives and reactivates it 
 		.getByRole("button", { exact: true, name: "Archive type" })
 		.click();
 	await expect(confirmation).toBeHidden();
-	const card = page.getByRole("listitem").filter({
-		has: page.getByRole("button", {
-			exact: true,
-			name: "Manage Resource reserve revised",
-		}),
+	const reactivate = editor.getByRole("button", {
+		exact: true,
+		name: "Reactivate",
 	});
-	await expect(card.getByText("Archived", { exact: true })).toBeVisible();
+	await expect(reactivate).toBeEnabled();
 	expect(
 		(await user.query(api.accountTypes.list, {})).some(
 			(candidate) => candidate._id === type._id
 		)
 	).toBe(false);
-	await card
-		.getByRole("button", {
-			exact: true,
-			name: "Manage Resource reserve revised",
-		})
-		.click();
-	await page.getByRole("menuitem", { exact: true, name: "Reactivate" }).click();
+	await page.keyboard.press("Escape");
+	await expect(row.getByText("Archived", { exact: true })).toBeVisible();
+	await row.click();
+	await reactivate.click();
 	await expect(
-		card.getByText("Available for accounts", { exact: true })
-	).toBeVisible();
+		editor.getByRole("button", { exact: true, name: "Archive" })
+	).toBeEnabled();
+	await page.keyboard.press("Escape");
+	await expect(row.getByText("Archived", { exact: true })).toHaveCount(0);
 	expect(
 		(await user.query(api.accountTypes.list, {})).find(
 			(candidate) => candidate._id === type._id
 		)
 	).toMatchObject({ isArchived: false });
 	await page.reload();
-	await expect(
-		card.getByText("Available for accounts", { exact: true })
-	).toBeVisible();
+	await expect(row).toBeVisible();
+	await expect(row.getByText("Archived", { exact: true })).toHaveCount(0);
 });
 
 publicTest(

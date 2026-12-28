@@ -32,6 +32,13 @@ vi.mock("convex/react", () => ({
 			"accountTypes:seedDefaults": mocks.seed,
 			"accountTypes:update": mocks.update,
 		})[getFunctionName(reference)],
+	useQueries: (queries: Record<string, { args: unknown; query: unknown }>) =>
+		Object.fromEntries(
+			Object.entries(queries).map(([key, { args, query }]) => [
+				key,
+				mocks.query(query, args),
+			])
+		),
 	useQuery: (...args: unknown[]) => mocks.query(...args),
 }));
 vi.mock("sonner", () => ({
@@ -66,6 +73,7 @@ const unused: Doc<"account_types"> = {
 	name: "Travel",
 };
 const LIABILITY_DESCRIPTION = /Negative balances represent money owed/;
+const EDIT_BUTTON = /^Edit /;
 const USAGE_DESCRIPTION = /This type is assigned to/;
 const queryValues = (
 	types: Doc<"account_types">[] | undefined,
@@ -78,11 +86,19 @@ const queryValues = (
 			getFunctionName(reference) === "accountTypes:list" ? types : usage
 	);
 };
-const openMenu = async (
+const openEditor = async (
 	user: ReturnType<typeof userEvent.setup>,
 	name: string
 ) => {
-	await user.click(screen.getByRole("button", { name: `Manage ${name}` }));
+	await user.click(screen.getByRole("button", { name: `Edit ${name}` }));
+	return screen.getByRole("dialog", { name: "Edit account type" });
+};
+const row = (name: string) => {
+	const match = screen.getByText(name).closest("tr");
+	if (!match) {
+		throw new Error(`Missing row: ${name}`);
+	}
+	return match;
 };
 
 beforeEach(() => {
@@ -101,9 +117,7 @@ describe("AccountTypesPage", () => {
 		queryValues(undefined);
 		const { rerender } = render(<AccountTypesPage />);
 		expect(screen.queryByText("No account types yet")).not.toBeInTheDocument();
-		expect(
-			screen.queryByLabelText("Account type overview")
-		).not.toBeInTheDocument();
+		expect(screen.queryByRole("table")).not.toBeInTheDocument();
 		queryValues([]);
 		rerender(<AccountTypesPage />);
 		expect(screen.getByText("No account types yet")).toBeVisible();
@@ -119,9 +133,8 @@ describe("AccountTypesPage", () => {
 		expect(mocks.create).not.toHaveBeenCalled();
 	});
 
-	it("summarizes active and liability types and blocks deletion while usage is unknown or in use", async () => {
+	it("shows balance, archived state and usage, and blocks deletion while usage is unknown or in use", async () => {
 		const user = userEvent.setup();
-		queryValues([bank, debt], undefined);
 		// Explicitly simulate a loading usage response rather than the helper's default value.
 		mocks.query.mockImplementation(
 			(reference: Parameters<typeof getFunctionName>[0]) =>
@@ -130,28 +143,64 @@ describe("AccountTypesPage", () => {
 					: undefined
 		);
 		const { rerender } = render(<AccountTypesPage />);
-		const summary = screen.getByLabelText("Account type overview");
-		expect(within(summary).getByText("Total Types")).toBeVisible();
-		expect(within(summary).getByText("2")).toBeVisible();
-		expect(screen.getByText("Historical use only")).toBeVisible();
-		expect(screen.getByText("Money owed")).toBeVisible();
-		await openMenu(user, "Bank");
-		expect(
-			screen.getByRole("menuitem", { name: "Delete permanently" })
-		).toHaveAttribute("aria-disabled", "true");
-		await user.keyboard("{Escape}");
+		expect(screen.getByText("2 types")).toBeVisible();
+		expect(row("Bank")).toHaveTextContent("Asset");
+		expect(row("Bank")).not.toHaveTextContent("Archived");
+		expect(row("Debt")).toHaveTextContent("Liability");
+		expect(row("Debt")).toHaveTextContent("Archived");
+		expect(row("Bank")).not.toHaveTextContent("accounts");
+		const editor = await openEditor(user, "Bank");
+		const remove = within(editor).getByRole("button", { name: "Delete" });
+		expect(remove).toBeDisabled();
 		queryValues([bank, debt], { accountCount: 1, canDelete: false });
 		rerender(<AccountTypesPage />);
-		expect(screen.getAllByText("1 account · deletion blocked")).toHaveLength(2);
+		expect(remove).toBeDisabled();
+		await user.keyboard("{Escape}");
+		expect(screen.getAllByText("1 account")).toHaveLength(2);
 		queryValues([bank, debt], {
 			accountCount: 100,
 			canDelete: false,
 			hasMoreAccounts: true,
 		});
 		rerender(<AccountTypesPage />);
-		expect(
-			screen.getAllByText("100+ accounts · deletion blocked")
-		).toHaveLength(2);
+		expect(screen.getAllByText("100+ accounts")).toHaveLength(2);
+	});
+
+	it("filters by usage and finds types by name, balance or archived state", async () => {
+		const user = userEvent.setup();
+		mocks.query.mockImplementation(
+			(
+				reference: Parameters<typeof getFunctionName>[0],
+				args: { accountTypeId?: string }
+			) => {
+				if (getFunctionName(reference) === "accountTypes:list") {
+					return [bank, debt, unused];
+				}
+				const accountCount = args.accountTypeId === bank._id ? 3 : 0;
+				return { accountCount, canDelete: accountCount === 0 };
+			}
+		);
+		render(<AccountTypesPage />);
+		const names = () =>
+			screen
+				.getAllByRole("button", { name: EDIT_BUTTON })
+				.map((button) => button.getAttribute("aria-label"));
+		await user.click(screen.getByRole("radio", { name: "In use 1" }));
+		expect(names()).toEqual(["Edit Bank"]);
+		await user.click(screen.getByRole("radio", { name: "Unused 2" }));
+		expect(names()).toEqual(["Edit Debt", "Edit Travel"]);
+		const search = screen.getByPlaceholderText("Search types...");
+		await user.type(search, "archived");
+		expect(names()).toEqual(["Edit Debt"]);
+		await user.clear(search);
+		await user.type(search, "LIABILITY");
+		expect(names()).toEqual(["Edit Debt"]);
+		await user.type(search, "x");
+		await user.click(screen.getByRole("button", { name: "Clear filters" }));
+		expect(names()).toHaveLength(3);
+		await user.click(screen.getByRole("button", { name: "Usage" }));
+		await user.click(screen.getByRole("menuitemradio", { name: "Most used" }));
+		expect(names()[0]).toBe("Edit Bank");
 	});
 
 	it.each([
@@ -228,7 +277,7 @@ describe("AccountTypesPage", () => {
 		await user.click(
 			screen.getByRole("option", { name: "Liability · money owed" })
 		);
-		expect(screen.getAllByText(LIABILITY_DESCRIPTION)).toHaveLength(2);
+		expect(screen.getByText(LIABILITY_DESCRIPTION)).toBeVisible();
 		await user.click(screen.getByRole("button", { name: "Create type" }));
 		await waitFor(() =>
 			expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
@@ -274,8 +323,7 @@ describe("AccountTypesPage", () => {
 	it("edits an unused type and clears appearance with null instead of omitting update fields", async () => {
 		const user = userEvent.setup();
 		render(<AccountTypesPage />);
-		await openMenu(user, "Bank");
-		await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+		await openEditor(user, "Bank");
 		expect(screen.getByLabelText("Name")).toHaveValue("Bank");
 		expect(screen.getByLabelText("Balance nature")).toBeEnabled();
 		await user.clear(screen.getByLabelText("Name"));
@@ -306,14 +354,13 @@ describe("AccountTypesPage", () => {
 					getFunctionName(reference) === "accountTypes:list" ? [debt] : usage
 			);
 			render(<AccountTypesPage />);
-			await openMenu(user, "Debt");
-			await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+			await openEditor(user, "Debt");
 			expect(screen.getByLabelText("Balance nature")).toBeDisabled();
 			expect(screen.getByText("Balance nature is locked")).toBeVisible();
 			expect(screen.getByText(USAGE_DESCRIPTION)).toHaveTextContent(
 				usage ? "2 accounts" : "one or more accounts"
 			);
-			await user.click(screen.getByRole("button", { name: "Cancel" }));
+			await user.keyboard("{Escape}");
 			expect(mocks.update).not.toHaveBeenCalled();
 		}
 	);
@@ -327,8 +374,7 @@ describe("AccountTypesPage", () => {
 			);
 			render(<AccountTypesPage />);
 			if (editing) {
-				await openMenu(user, "Bank");
-				await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+				await openEditor(user, "Bank");
 			} else {
 				await user.click(screen.getByRole("button", { name: "New type" }));
 				await user.type(screen.getByLabelText("Name"), "Bank");
@@ -352,18 +398,21 @@ describe("AccountTypesPage", () => {
 		}
 	);
 
-	it("confirms archive and deletion boundaries and supports cancelling both", async () => {
+	it("confirms archiving, can cancel it, and keeps the editor open with its edits", async () => {
 		const user = userEvent.setup();
-		render(<AccountTypesPage />);
-		await openMenu(user, "Bank");
-		await user.click(screen.getByRole("menuitem", { name: "Archive" }));
-		expect(
-			screen.getByRole("alertdialog", { name: "Archive Bank?" })
-		).toBeVisible();
-		await user.click(screen.getByRole("button", { name: "Cancel" }));
+		const { rerender } = render(<AccountTypesPage />);
+		const editor = await openEditor(user, "Bank");
+		await user.type(within(editor).getByLabelText("Name"), " draft");
+		const archive = within(editor).getByRole("button", { name: "Archive" });
+		await user.click(archive);
+		const confirmation = screen.getByRole("alertdialog", {
+			name: "Archive Bank?",
+		});
+		await user.click(
+			within(confirmation).getByRole("button", { name: "Cancel" })
+		);
 		expect(mocks.archive).not.toHaveBeenCalled();
-		await openMenu(user, "Bank");
-		await user.click(screen.getByRole("menuitem", { name: "Archive" }));
+		await user.click(archive);
 		await user.click(screen.getByRole("button", { name: "Archive type" }));
 		await waitFor(() =>
 			expect(mocks.success).toHaveBeenCalledWith("Account type archived")
@@ -372,34 +421,48 @@ describe("AccountTypesPage", () => {
 			accountTypeId: bank._id,
 			isArchived: true,
 		});
-		await openMenu(user, "Travel");
-		await user.click(
-			screen.getByRole("menuitem", { name: "Delete permanently" })
-		);
+		queryValues([{ ...bank, isArchived: true }, debt, unused]);
+		rerender(<AccountTypesPage />);
+		expect(within(editor).getByLabelText("Name")).toHaveValue("Bank draft");
 		expect(
-			screen.getByRole("alertdialog", { name: "Delete Travel permanently?" })
-		).toBeVisible();
-		expect(screen.getByText("Permanent deletion")).toBeVisible();
-		await user.click(screen.getByRole("button", { name: "Cancel" }));
-		expect(mocks.remove).not.toHaveBeenCalled();
-		await openMenu(user, "Travel");
+			within(editor).getByRole("button", { name: "Reactivate" })
+		).toBeEnabled();
+	});
+
+	it("confirms deletion, can cancel it, and closes the editor afterwards", async () => {
+		const user = userEvent.setup();
+		render(<AccountTypesPage />);
+		const editor = await openEditor(user, "Travel");
+		const remove = within(editor).getByRole("button", { name: "Delete" });
+		await user.click(remove);
+		const confirmation = screen.getByRole("alertdialog", {
+			name: "Delete Travel permanently?",
+		});
+		expect(confirmation).toHaveTextContent("Archive it instead");
 		await user.click(
-			screen.getByRole("menuitem", { name: "Delete permanently" })
+			within(confirmation).getByRole("button", { name: "Cancel" })
 		);
+		expect(mocks.remove).not.toHaveBeenCalled();
+		await user.click(remove);
 		await user.click(
-			screen.getByRole("button", { name: "Delete permanently" })
+			within(screen.getByRole("alertdialog")).getByRole("button", {
+				name: "Delete",
+			})
 		);
 		await waitFor(() =>
 			expect(mocks.success).toHaveBeenCalledWith("Account type deleted")
 		);
 		expect(mocks.remove).toHaveBeenCalledWith({ accountTypeId: unused._id });
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 	});
 
 	it("reactivates archived types without losing their identity", async () => {
 		const user = userEvent.setup();
 		render(<AccountTypesPage />);
-		await openMenu(user, "Debt");
-		await user.click(screen.getByRole("menuitem", { name: "Reactivate" }));
+		const editor = await openEditor(user, "Debt");
+		await user.click(
+			within(editor).getByRole("button", { name: "Reactivate" })
+		);
 		await waitFor(() =>
 			expect(mocks.success).toHaveBeenCalledWith("Account type reactivated")
 		);
@@ -409,11 +472,15 @@ describe("AccountTypesPage", () => {
 		});
 	});
 
-	it.each(["archive", "reactivate", "delete"])(
-		"reports %s mutation failures and releases the pending guard",
-		async (operation) => {
+	it.each([
+		{ action: "Archive", confirm: "Archive type", name: "Bank" },
+		{ action: "Reactivate", name: "Debt" },
+		{ action: "Delete", confirm: "Delete", name: "Bank" },
+	])(
+		"holds the editor while $action is pending and reports a failure",
+		async ({ action, confirm, name }) => {
 			const user = userEvent.setup();
-			const mutation = operation === "delete" ? mocks.remove : mocks.archive;
+			const mutation = action === "Delete" ? mocks.remove : mocks.archive;
 			let reject: (error: Error) => void = () => undefined;
 			mutation.mockReturnValueOnce(
 				new Promise((_, rejectPromise) => {
@@ -421,37 +488,28 @@ describe("AccountTypesPage", () => {
 				})
 			);
 			render(<AccountTypesPage />);
-			const name = operation === "reactivate" ? "Debt" : "Bank";
-			await openMenu(user, name);
-			await user.click(
-				screen.getByRole("menuitem", {
-					name: {
-						archive: "Archive",
-						delete: "Delete permanently",
-						reactivate: "Reactivate",
-					}[operation],
-				})
-			);
-			if (operation !== "reactivate") {
+			const editor = await openEditor(user, name);
+			const button = within(editor).getByRole("button", { name: action });
+			await user.click(button);
+			if (confirm) {
 				await user.click(
-					screen.getByRole("button", {
-						name:
-							operation === "delete" ? "Delete permanently" : "Archive type",
+					within(screen.getByRole("alertdialog")).getByRole("button", {
+						name: confirm,
 					})
 				);
 			}
-			const pendingControl = screen.getByRole("button", {
-				hidden: true,
-				name: `Manage ${name}`,
-			});
-			expect(pendingControl).toBeDisabled();
+			expect(button).toBeDisabled();
+			expect(
+				within(editor).getByRole("button", { name: "Save changes" })
+			).toBeDisabled();
 			reject(new Error("offline"));
 			await waitFor(() =>
 				expect(mocks.error).toHaveBeenCalledWith(
-					`Failed to ${operation} the account type`
+					`Failed to ${action.toLowerCase()} the account type`
 				)
 			);
-			expect(pendingControl).toBeEnabled();
+			expect(button).toBeEnabled();
+			expect(editor).toBeVisible();
 		}
 	);
 });

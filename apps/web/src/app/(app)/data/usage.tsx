@@ -75,15 +75,18 @@ function openLinkOnly(event: React.MouseEvent) {
 
 export function UsageStatus({
 	count,
+	hasMore = false,
 	href,
 	noun,
 }: {
 	count: number;
+	/** The count stopped at a limit, so there are at least this many. */
+	hasMore?: boolean;
 	/** Where to see what uses this row, when there is such a page. */
 	href?: Route;
 	noun: { one: string; other: string };
 }) {
-	const label = `${count} ${count === 1 ? noun.one : noun.other}`;
+	const label = `${count}${hasMore ? "+" : ""} ${count === 1 ? noun.one : noun.other}`;
 	if (count === 0) {
 		return <span className="text-muted-foreground text-sm">{label}</span>;
 	}

@@ -320,7 +320,7 @@ test("CLI edits a referenced account type and Web shows the new metadata without
 	await expect(
 		page.getByRole("button", {
 			exact: true,
-			name: "Manage Cross-surface reserve",
+			name: "Edit Cross-surface reserve",
 		})
 	).toBeVisible();
 	expect(await user.query(api.accountTypes.get, typeArgs)).toMatchObject({
