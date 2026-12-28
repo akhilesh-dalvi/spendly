@@ -18,6 +18,7 @@ import {
 	type ResolvedGlobalOptions,
 	resolveGlobalOptions,
 } from "./options.js";
+import { writeStartupBanner } from "./output/banner.js";
 import { writeDebugError } from "./output/debug.js";
 import { writeError } from "./output/index.js";
 import { createJsonSuccessEnvelope, writeJson } from "./output/json.js";
@@ -399,6 +400,19 @@ const getLauncherInvocation = async (
 const hasPromptTerminal = (runtime: CliRuntime): boolean =>
 	runtime.promptInput?.isTTY === true && runtime.promptOutput?.isTTY === true;
 
+const maybeWriteStartupBanner = (runtime: CliRuntime): void => {
+	if (!runtime.promptOutput) {
+		return;
+	}
+	const globalOptions = getFallbackOptions([], runtime);
+	writeStartupBanner({
+		accessible: globalOptions.accessible,
+		color: globalOptions.color,
+		environment: runtime.environment,
+		output: runtime.promptOutput,
+	});
+};
+
 export const runCli = async (
 	args: readonly string[],
 	runtime: CliRuntime
@@ -409,6 +423,7 @@ export const runCli = async (
 	});
 	if (args.length === 0) {
 		if (hasPromptTerminal(runtime)) {
+			maybeWriteStartupBanner(runtime);
 			return await runCli(["--interactive"], runtime);
 		}
 		program.outputHelp();
