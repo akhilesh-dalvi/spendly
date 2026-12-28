@@ -2,24 +2,18 @@
 
 import { api } from "@spendly/backend/convex/_generated/api";
 import type { Id } from "@spendly/backend/convex/_generated/dataModel";
-import type { ColumnDef } from "@tanstack/react-table";
 import { useMutation, useQuery } from "convex/react";
 import { format } from "date-fns";
-import {
-	ChevronLeft,
-	MoreHorizontal,
-	Pencil,
-	Plus,
-	Search,
-	Tag,
-	Trash2,
-} from "lucide-react";
+import { Calendar, ChevronLeft, Plus, ReceiptText, Tag } from "lucide-react";
+import type { Route } from "next";
 import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { DataSummaryStrip } from "@/components/data-summary-strip";
-import { Badge } from "@/components/ui/badge";
+import { DeleteButton } from "@/components/delete-button";
+import { TagBadge } from "@/components/tag-badge";
 import { Button } from "@/components/ui/button";
+import { DataTable } from "@/components/ui/data-table";
+import type { DataTableColumn } from "@/components/ui/data-table-columns";
 import {
 	Dialog,
 	DialogContent,
@@ -29,18 +23,18 @@ import {
 	DialogTitle,
 	DialogTrigger,
 } from "@/components/ui/dialog";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
+import { ItemActions, ItemContent } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
-import { DataTable } from "@/components/ui/legacy-data-table";
+import { SearchInput } from "@/components/ui/search-input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { SortHeader } from "../sort-header";
+import {
+	matchesUsage,
+	UsageFilter,
+	type UsageFilterValue,
+	UsageStatus,
+} from "../usage";
 
 interface TagItem {
 	_id: Id<"tags">;
@@ -52,7 +46,6 @@ interface TagItem {
 interface TagViewModel {
 	createdAt: number;
 	id: Id<"tags">;
-	isInUse: boolean;
 	name: string;
 	usageCount: number;
 }
@@ -75,12 +68,6 @@ interface TagFormFieldsProps {
 	suggestions?: readonly string[];
 }
 
-interface MobileTagCardProps {
-	onDelete: (tag: TagViewModel) => void;
-	onEdit: (tag: TagViewModel) => void;
-	tag: TagViewModel;
-}
-
 const getErrorMessage = (error: unknown, fallback: string) => {
 	if (error instanceof Error && error.message.trim().length > 0) {
 		return error.message.replace("ConvexError: ", "");
@@ -92,7 +79,6 @@ const getErrorMessage = (error: unknown, fallback: string) => {
 function TagsLoadingState() {
 	return (
 		<div className="space-y-4">
-			<Skeleton className="h-36 w-full rounded-2xl" />
 			<Skeleton className="h-10 w-full max-w-sm" />
 			<Skeleton className="hidden h-64 w-full rounded-lg md:block" />
 			<div className="space-y-3 md:hidden">
@@ -102,34 +88,6 @@ function TagsLoadingState() {
 			</div>
 		</div>
 	);
-}
-
-interface TagsSummaryStripProps {
-	inUse: number;
-	total: number;
-	unused: number;
-}
-
-function TagsSummaryStrip({ total, inUse, unused }: TagsSummaryStripProps) {
-	const summaryItems = [
-		{
-			description: "Available global tags",
-			label: "Total Tags",
-			value: total,
-		},
-		{
-			description: "Applied to at least one expense",
-			label: "In Use",
-			value: inUse,
-		},
-		{
-			description: "Ready to be reused or removed",
-			label: "Unused",
-			value: unused,
-		},
-	] as const;
-
-	return <DataSummaryStrip ariaLabel="Tag overview" items={summaryItems} />;
 }
 
 function SuggestionButton({
@@ -152,26 +110,6 @@ function SuggestionButton({
 		>
 			{suggestion}
 		</Button>
-	);
-}
-
-function TagActions({ tag, onEdit, onDelete }: MobileTagCardProps) {
-	const edit = useCallback(() => onEdit(tag), [onEdit, tag]);
-	const remove = useCallback(() => onDelete(tag), [onDelete, tag]);
-	return (
-		<>
-			<DropdownMenuItem onClick={edit}>
-				<Pencil className="mr-2 h-4 w-4" />
-				Edit
-			</DropdownMenuItem>
-			<DropdownMenuItem
-				className="text-destructive focus:text-destructive"
-				onClick={remove}
-			>
-				<Trash2 className="mr-2 h-4 w-4" />
-				Delete
-			</DropdownMenuItem>
-		</>
 	);
 }
 
@@ -221,45 +159,74 @@ function TagFormFields({
 	);
 }
 
-function MobileTagCard({ tag, onEdit, onDelete }: MobileTagCardProps) {
-	const usageStatusText = tag.isInUse ? "In use" : "Unused";
+const getExpensesHref = (tag: TagViewModel): Route => `/expenses?tag=${tag.id}`;
+const USAGE_NOUN = { one: "expense", other: "expenses" };
+const formatCreated = (tag: TagViewModel) =>
+	format(tag.createdAt, "MMM d, yyyy");
+/** The backend lists them in the order they were added. */
+const DEFAULT_SORT = { desc: false, id: "createdAt" };
+const ROW_NOUN = { one: "tag", other: "tags" };
+const getLabel = (tag: TagViewModel) => tag.name;
+const getRowId = (tag: TagViewModel) => tag.id;
 
-	return (
-		<div className="rounded-lg border bg-card/40 p-4">
-			<div className="flex items-start justify-between gap-3">
-				<div className="space-y-2">
-					<div className="flex items-center gap-2">
-						<Tag className="h-3.5 w-3.5 text-muted-foreground" />
-						<Badge className="font-medium" variant="secondary">
-							{tag.name}
-						</Badge>
-					</div>
-					<div className="flex items-center gap-2">
-						<Badge variant={tag.isInUse ? "default" : "outline"}>
-							{tag.usageCount} {tag.usageCount === 1 ? "expense" : "expenses"}
-						</Badge>
-						<span className="text-muted-foreground text-xs">
-							{usageStatusText}
-						</span>
-					</div>
-					<p className="text-muted-foreground text-xs">
-						Created {format(tag.createdAt, "MMM d, yyyy")}
-					</p>
-				</div>
+const COLUMNS: DataTableColumn<TagViewModel>[] = [
+	{
+		accessorKey: "name",
+		cell: ({ row }) => <TagBadge name={row.original.name} />,
+		grow: true,
+		header: "Tag name",
+		icon: Tag,
+		id: "name",
+		sortingFn: "text",
+		sortLabels: { asc: "Name A–Z", desc: "Name Z–A" },
+		width: 180,
+	},
+	{
+		accessorKey: "usageCount",
+		cell: ({ row }) => (
+			<UsageStatus
+				count={row.original.usageCount}
+				href={getExpensesHref(row.original)}
+				noun={USAGE_NOUN}
+			/>
+		),
+		header: "Usage",
+		icon: ReceiptText,
+		id: "usageCount",
+		sortLabels: { asc: "Least used", desc: "Most used" },
+		width: 150,
+	},
+	{
+		accessorKey: "createdAt",
+		cell: ({ row }) => formatCreated(row.original),
+		header: "Created",
+		icon: Calendar,
+		id: "createdAt",
+		sortLabels: { asc: "Oldest first", desc: "Newest first" },
+		width: 144,
+	},
+];
 
-				<DropdownMenu>
-					<DropdownMenuTrigger asChild>
-						<Button size="icon" variant="ghost">
-							<MoreHorizontal className="h-4 w-4" />
-						</Button>
-					</DropdownMenuTrigger>
-					<DropdownMenuContent align="end">
-						<TagActions onDelete={onDelete} onEdit={onEdit} tag={tag} />
-					</DropdownMenuContent>
-				</DropdownMenu>
-			</div>
-		</div>
-	);
+const renderTagItem = (tag: TagViewModel) => (
+	<>
+		<ItemContent className="min-w-0 items-start">
+			<TagBadge name={tag.name} />
+		</ItemContent>
+		<ItemActions>
+			<UsageStatus
+				count={tag.usageCount}
+				href={getExpensesHref(tag)}
+				noun={USAGE_NOUN}
+			/>
+		</ItemActions>
+	</>
+);
+
+function getDeleteDescription({ name, usageCount }: TagViewModel) {
+	if (usageCount === 0) {
+		return `"${name}" is not on any expenses. This action cannot be undone.`;
+	}
+	return `"${name}" is on ${usageCount} ${usageCount === 1 ? "expense" : "expenses"}. Your expenses are kept, without this tag. This action cannot be undone.`;
 }
 
 export default function TagsPage() {
@@ -276,7 +243,7 @@ export default function TagsPage() {
 	} | null>(null);
 	const [newTagName, setNewTagName] = useState("");
 	const [searchValue, setSearchValue] = useState("");
-	const [filterMode, setFilterMode] = useState<"all" | "inUse">("all");
+	const [filterMode, setFilterMode] = useState<UsageFilterValue>("all");
 	const [isSubmitting, setIsSubmitting] = useState(false);
 
 	const viewTags = useMemo<TagViewModel[]>(() => {
@@ -287,7 +254,6 @@ export default function TagsPage() {
 		return tags.map((tag) => ({
 			createdAt: tag.createdAt,
 			id: tag._id,
-			isInUse: tag.usageCount > 0,
 			name: tag.name,
 			usageCount: tag.usageCount,
 		}));
@@ -297,24 +263,13 @@ export default function TagsPage() {
 		const searchTerm = searchValue.trim().toLowerCase();
 
 		return viewTags.filter((tag) => {
-			const matchesFilter = filterMode === "all" || tag.isInUse;
+			const matchesFilter = matchesUsage(filterMode, tag.usageCount);
 			const matchesSearch =
 				searchTerm.length === 0 || tag.name.toLowerCase().includes(searchTerm);
 
 			return matchesFilter && matchesSearch;
 		});
 	}, [filterMode, searchValue, viewTags]);
-
-	const kpis = useMemo(() => {
-		const total = viewTags.length;
-		const inUse = viewTags.filter((tag) => tag.isInUse).length;
-
-		return {
-			inUse,
-			total,
-			unused: Math.max(total - inUse, 0),
-		};
-	}, [viewTags]);
 
 	const createSuggestions = useMemo(() => {
 		const existingTagNames = new Set(
@@ -337,19 +292,12 @@ export default function TagsPage() {
 		},
 		[resetAddForm]
 	);
-	const changeEditOpen = useCallback((open: boolean) => {
-		setIsEditOpen(open);
-		if (!open) {
+	const changeEditOpen = useCallback((nextOpen: boolean) => {
+		setIsEditOpen(nextOpen);
+		if (!nextOpen) {
 			setEditingTag(null);
 		}
 	}, []);
-	const changeSearch = useCallback(
-		(event: React.ChangeEvent<HTMLInputElement>) =>
-			setSearchValue(event.target.value),
-		[]
-	);
-	const showAll = useCallback(() => setFilterMode("all"), []);
-	const showInUse = useCallback(() => setFilterMode("inUse"), []);
 	const changeEditName = useCallback(
 		(value: string) =>
 			setEditingTag((prev) => (prev ? { ...prev, name: value } : null)),
@@ -405,17 +353,21 @@ export default function TagsPage() {
 		}
 	};
 
-	const handleDeleteTag = useCallback(
-		async (tag: TagViewModel) => {
-			try {
-				await deleteTag({ tagId: tag.id });
-				toast.success("Tag deleted");
-			} catch (error) {
-				toast.error(getErrorMessage(error, "Failed to delete tag"));
-			}
-		},
-		[deleteTag]
-	);
+	const handleDeleteTag = useCallback(async () => {
+		if (!editingTag) {
+			return;
+		}
+		try {
+			await deleteTag({ tagId: editingTag.id });
+			setEditingTag(null);
+			setIsEditOpen(false);
+			toast.success("Tag deleted");
+		} catch (error) {
+			toast.error(getErrorMessage(error, "Failed to delete tag"));
+		}
+	}, [deleteTag, editingTag]);
+	// The saved row, so the warning ignores unsaved edits in the form.
+	const savedTag = viewTags.find((tag) => tag.id === editingTag?.id);
 
 	const openEditDialog = useCallback((tag: TagViewModel) => {
 		setEditingTag({
@@ -425,121 +377,44 @@ export default function TagsPage() {
 		setIsEditOpen(true);
 	}, []);
 
-	const columns = useMemo<ColumnDef<TagViewModel>[]>(
-		() => [
-			{
-				accessorKey: "name",
-				cell: ({ row }) => {
-					const tag = row.original;
-
-					return (
-						<div className="flex items-center gap-2">
-							<Tag className="h-3.5 w-3.5 text-muted-foreground" />
-							<Badge className="font-medium" variant="secondary">
-								{tag.name}
-							</Badge>
-						</div>
-					);
-				},
-				className: "pl-5",
-				header: ({ column }) => (
-					<SortHeader className="h-8 px-0" column={column}>
-						Tag name
-					</SortHeader>
-				),
-				headerClassName: "pl-5",
-			},
-			{
-				accessorKey: "usageCount",
-				cell: ({ row }) => {
-					const tag = row.original;
-
-					return (
-						<div className="flex items-center gap-2">
-							<Badge variant={tag.isInUse ? "default" : "outline"}>
-								{tag.usageCount} {tag.usageCount === 1 ? "expense" : "expenses"}
-							</Badge>
-							<span className="text-muted-foreground text-xs">
-								{tag.isInUse ? "In use" : "Unused"}
-							</span>
-						</div>
-					);
-				},
-				header: ({ column }) => (
-					<SortHeader className="-ml-4 h-8" column={column}>
-						Usage
-					</SortHeader>
-				),
-			},
-			{
-				accessorKey: "createdAt",
-				cell: ({ row }) => format(row.original.createdAt, "MMM d, yyyy"),
-				header: ({ column }) => (
-					<SortHeader className="-ml-4 h-8" column={column}>
-						Created
-					</SortHeader>
-				),
-			},
-			{
-				cell: ({ row }) => {
-					const tag = row.original;
-
-					return (
-						<div className="flex justify-end pr-2">
-							<DropdownMenu>
-								<DropdownMenuTrigger asChild>
-									<Button
-										className="h-8 w-8 text-muted-foreground hover:text-foreground"
-										size="icon"
-										variant="ghost"
-									>
-										<MoreHorizontal className="h-4 w-4" />
-									</Button>
-								</DropdownMenuTrigger>
-								<DropdownMenuContent align="end">
-									<TagActions
-										onDelete={handleDeleteTag}
-										onEdit={openEditDialog}
-										tag={tag}
-									/>
-								</DropdownMenuContent>
-							</DropdownMenu>
-						</div>
-					);
-				},
-				id: "actions",
-			},
-		],
-		[handleDeleteTag, openEditDialog]
-	);
-
-	const hasNoTags = tags !== undefined && viewTags.length === 0;
-	const hasNoSearchResults = !hasNoTags && filteredTags.length === 0;
+	const clearFilters = useCallback(() => {
+		setSearchValue("");
+		setFilterMode("all");
+	}, []);
+	const hasNoTags = tags?.length === 0;
 
 	let content: React.ReactNode = (
-		<>
-			<div className="hidden md:block">
-				<DataTable
-					columns={columns}
-					data={filteredTags}
-					deleteDescription="This will permanently remove the tag and detach it from all expenses."
-					deleteTitle="Delete tag?"
-					externalSearchValue={searchValue}
-					onExternalSearchChange={setSearchValue}
-				/>
-			</div>
-
-			<div className="space-y-3 md:hidden">
-				{filteredTags.map((tag) => (
-					<MobileTagCard
-						key={tag.id}
-						onDelete={handleDeleteTag}
-						onEdit={openEditDialog}
-						tag={tag}
+		<DataTable
+			columns={COLUMNS}
+			data={filteredTags}
+			defaultSort={DEFAULT_SORT}
+			emptyAction={
+				<Button onClick={clearFilters} size="sm" variant="outline">
+					Clear filters
+				</Button>
+			}
+			emptyMessage="No matching tags"
+			getLabel={getLabel}
+			getRowId={getRowId}
+			id="tags"
+			noun={ROW_NOUN}
+			onOpen={openEditDialog}
+			renderItem={renderTagItem}
+			toolbar={
+				<>
+					<SearchInput
+						onValueChange={setSearchValue}
+						placeholder="Search tags..."
+						value={searchValue}
 					/>
-				))}
-			</div>
-		</>
+					<UsageFilter
+						items={viewTags}
+						onValueChange={setFilterMode}
+						value={filterMode}
+					/>
+				</>
+			}
+		/>
 	);
 
 	if (hasNoTags) {
@@ -556,21 +431,13 @@ export default function TagsPage() {
 				title="No tags found"
 			/>
 		);
-	}
-
-	if (!hasNoTags && hasNoSearchResults) {
-		content = (
-			<EmptyState
-				description="Try a different search term or switch back to All tags."
-				icon={<Search className="h-10 w-10" />}
-				title="No matching tags"
-			/>
-		);
+	} else if (tags === undefined) {
+		content = <TagsLoadingState />;
 	}
 
 	return (
 		<div className="space-y-8 py-3">
-			<div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+			<div className="flex items-center justify-between gap-4">
 				<div className="flex items-center gap-4">
 					<Button asChild size="icon" variant="ghost">
 						<Link aria-label="Back to dashboard" href="/dashboard">
@@ -579,7 +446,7 @@ export default function TagsPage() {
 					</Button>
 					<div>
 						<h1 className="font-bold text-3xl tracking-tight">Tags</h1>
-						<p className="text-muted-foreground text-sm">
+						<p className="text-muted-foreground text-sm max-sm:hidden">
 							Manage global tags for adding context to your expenses.
 						</p>
 					</div>
@@ -587,9 +454,9 @@ export default function TagsPage() {
 
 				<Dialog onOpenChange={changeAddOpen} open={isAddOpen}>
 					<DialogTrigger asChild>
-						<Button size="sm">
-							<Plus className="mr-2 h-4 w-4" />
-							New tag
+						<Button className="max-sm:size-9 max-sm:has-[>svg]:px-0">
+							<Plus data-icon="inline-start" />
+							<span className="max-sm:sr-only">New tag</span>
 						</Button>
 					</DialogTrigger>
 					<DialogContent>
@@ -620,48 +487,7 @@ export default function TagsPage() {
 				</Dialog>
 			</div>
 
-			{tags === undefined ? (
-				<TagsLoadingState />
-			) : (
-				<>
-					<TagsSummaryStrip
-						inUse={kpis.inUse}
-						total={kpis.total}
-						unused={kpis.unused}
-					/>
-
-					<div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-						<div className="relative w-full sm:max-w-sm">
-							<Search className="absolute top-2.5 left-2.5 h-4 w-4 text-muted-foreground" />
-							<Input
-								className="pl-9"
-								onChange={changeSearch}
-								placeholder="Search tags..."
-								type="search"
-								value={searchValue}
-							/>
-						</div>
-						<div className="flex gap-2">
-							<Button
-								onClick={showAll}
-								size="sm"
-								variant={filterMode === "all" ? "default" : "outline"}
-							>
-								All
-							</Button>
-							<Button
-								onClick={showInUse}
-								size="sm"
-								variant={filterMode === "inUse" ? "default" : "outline"}
-							>
-								In use
-							</Button>
-						</div>
-					</div>
-
-					{content}
-				</>
-			)}
+			{content}
 
 			<Dialog onOpenChange={changeEditOpen} open={isEditOpen}>
 				<DialogContent>
@@ -675,7 +501,13 @@ export default function TagsPage() {
 							nameId="edit-tag-name"
 							onNameChange={changeEditName}
 						/>
-						<DialogFooter>
+						<DialogFooter className="sm:justify-between">
+							<DeleteButton
+								description={savedTag ? getDeleteDescription(savedTag) : ""}
+								disabled={isSubmitting}
+								onDelete={handleDeleteTag}
+								title="Delete tag?"
+							/>
 							<Button
 								disabled={isSubmitting || !editingTag?.name.trim()}
 								type="submit"

@@ -203,7 +203,6 @@ test("a tag created by the CLI appears unused in Web", async ({
 		has: page.getByText(name, { exact: true }),
 	});
 	await expect(row.getByText("0 expenses", { exact: true })).toBeVisible();
-	await expect(row.getByText("Unused", { exact: true })).toBeVisible();
 });
 
 test("CLI renames a linked tag in Web without changing its expense links or ledger", async ({

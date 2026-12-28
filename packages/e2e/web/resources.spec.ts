@@ -148,8 +148,7 @@ test("creates, renames and removes an unused global tag through Web", async ({
 		.getByRole("row")
 		.filter({ has: page.getByText("Resource errands", { exact: true }) });
 	await expect(row.getByText("0 expenses", { exact: true })).toBeVisible();
-	await row.getByRole("button").click();
-	await page.getByRole("menuitem", { exact: true, name: "Edit" }).click();
+	await row.click();
 	const editor = page.getByRole("dialog", { exact: true, name: "Edit tag" });
 	await editor
 		.getByLabel("Tag name", { exact: true })
@@ -165,8 +164,12 @@ test("creates, renames and removes an unused global tag through Web", async ({
 	await expect(revised).toBeVisible();
 	const tags = await user.query(api.tags.list, {});
 	expect(tags.map((tag) => tag.name)).toEqual(["Resource errands revised"]);
-	await revised.getByRole("button").click();
-	await page.getByRole("menuitem", { exact: true, name: "Delete" }).click();
+	await revised.click();
+	await editor.getByRole("button", { exact: true, name: "Delete" }).click();
+	await page
+		.getByRole("alertdialog", { exact: true, name: "Delete tag?" })
+		.getByRole("button", { exact: true, name: "Delete" })
+		.click();
 	await expect(
 		page.getByRole("heading", { exact: true, name: "No tags found" })
 	).toBeVisible();
