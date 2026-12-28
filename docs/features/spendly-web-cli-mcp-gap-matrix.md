@@ -58,7 +58,7 @@ Deferred: 49 · —: 51.** These count affected feature rows, not unique tasks;
 summary gap/release rows are not added again. Validation is still required after
 code changes; the nine 🧪 rows are specifically validation-only work.
 
-**Original P1 sequence: 13/23 locally complete — F001 (`0aa6ec2`), F002 (`b43a3da`), F003 (`af9bf56`), F004 (read-only scope), F005 (read-only browsing), F008 (read-only comparison), F023 (read-only filtered totals), F027 (known-currency creation verification), F028 (known-currency edit verification), F039 (known-currency deletion verification), F040 (recorded expense provenance verification), F050 (known-currency cycle-plan copy/override verification), F052 (individual copied-plan clearing verification); 10 remaining.**
+**Original P1 sequence: 14/23 locally complete — F001 (`0aa6ec2`), F002 (`b43a3da`), F003 (`af9bf56`), F004 (read-only scope), F005 (read-only browsing), F008 (read-only comparison), F023 (read-only filtered totals), F027 (known-currency creation verification), F028 (known-currency edit verification), F039 (known-currency deletion verification), F040 (recorded expense provenance verification), F050 (known-currency cycle-plan copy/override verification), F052 (individual copied-plan clearing verification), F058 (cycle category details verification); 9 remaining.**
 A **✅ Local complete** marker means the agreed feature slice is implemented,
 reviewed and committed. It does not complete shared gaps such as G01 or claim
 rollout, unrestricted legacy-data compatibility, or actual-host acceptance.
@@ -68,7 +68,7 @@ sequentially. Any item-specific thread must reuse that existing P1 checkout,
 not create another worktree. Explain the next user flow first, wait for approval
 before implementation, and commit only the current item's changes when asked.
 Update the local-completion markers without treating host validation as complete.
-Next in the original sequence: **P1 14/23 — F058**.
+Next in the original sequence: **P1 15/23 — F060**.
 
 Historical Web/CLI deferrals remain documented. These are proposed planning
 decisions, not permission to implement, deploy, publish or change live records.
@@ -302,7 +302,7 @@ G01/G06 where stored evidence or metadata is absent.
 
 | ID | Work | Feature | Web | CLI | MCP | Gap / equivalence note |
 | --- | --- | --- | --- | --- | --- | --- |
-| F058 | P1 | List a cycle's categories, including names, icons, types, plans, and hidden state | ✅ | ✅ | Code† | Category metadata, usage and metrics exist; legacy money and completeness constraints apply. Sources K/R. |
+| F058 | P1 · ✅ local scope | List a cycle's categories, including names, icons, types, plans, and hidden state | ✅ | ✅ | Code† | Accepted test-only slice verifies the existing category listing, not a new tool or financial behavior. Nineteen added [category-list regressions](../../packages/backend/convex/mcp/category-list-flow.test.ts) verify the fictional named-cycle flow over SDK/HTTP: exact names, icons, owned types/colors, INR plans, unset versus zero and hidden state in saved order, matching native Web/CLI reads without record changes. Default hidden exclusion is disclosed; deleted categories never appear and their expenses become uncategorized, not a category. Cycle/owner isolation, same-label types by ID, untyped selection, bounded pages and page-only counts are verified. Actual Web/CLI category edits, visibility changes, type rename/recolor/deletion and category deletion appear on fresh reads; continuations are not frozen snapshots. Plans keep recorded units after preference changes; unknown/unsupported history stays unlabelled, and cycle-report review remains report-only evidence. Bounds fail closed instead of truncating: an ordinary 50-row page can exceed 32 KiB, and pages linked to roughly 2,000 expenses are refused; smaller pages recover, but a category with more than 500 expenses cannot be listed. All 2,002 backend tests, backend types and new-file lint pass; existing 447 repository lint errors still block check:pr. Spending/utilization metrics remain F060. Shared G01, actual-host acceptance and rollout remain unchanged/open. Sources K/R. |
 | F059 | — | View a category's expenses | ✅ | ✅ | Code | Category-filtered expense listing and category report exist. Sources E/R. |
 | F060 | P1 | View category spending, planned, remaining, and utilization metrics | ✅ | ✅ | Code† | Category metadata, usage and metrics exist; legacy money and completeness constraints apply. Sources K/R. |
 | F061 | — | Create a single category in an existing cycle | ✅ | ✅ | Code | Single category creation/edit/hide/delete and type references are supported. Sources K/H. |
