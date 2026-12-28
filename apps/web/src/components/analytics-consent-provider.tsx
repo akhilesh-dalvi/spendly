@@ -221,14 +221,17 @@ export function AnalyticsConsentProvider({
 		const initialize = async () => {
 			await initializeBrowserConsent();
 		};
-		initialize().catch(() => adapter.stop());
+		// Nothing to consent to while capture is off, so do not prompt.
+		if (enabled) {
+			initialize().catch(() => adapter.stop());
+		}
 		return () => {
 			unwatch();
 			unsubscribe();
 			syncTransport.current?.abort();
 			adapter.stop();
 		};
-	}, [adapter]);
+	}, [adapter, enabled]);
 
 	useEffect(() => {
 		// Permission loss must abort retries even while another tab owns the lock.
@@ -458,11 +461,13 @@ export function AnalyticsConsentProvider({
 			<Suspense fallback={null}>
 				<AnalyticsNavigation onEntry={setNavigation} />
 			</Suspense>
-			<div className="flex justify-center p-2">
-				<Button onClick={showBrowserPreferences} size="sm" variant="ghost">
-					Privacy preferences
-				</Button>
-			</div>
+			{enabled && (
+				<div className="flex justify-center p-2">
+					<Button onClick={showBrowserPreferences} size="sm" variant="ghost">
+						Privacy preferences
+					</Button>
+				</div>
+			)}
 		</ConsentContext>
 	);
 }
