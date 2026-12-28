@@ -774,6 +774,25 @@ before a request, so late ingestion is the likely cause, but arrival times were
 unavailable and this is unproven. Those fixtures still need cleanup, and
 fresh-identity regrant is still untested.
 
+### Regrant and funnel check — 2026-12-28
+
+Run against the PR code on isolated staging with real PostHog traffic. Capture was
+on only during the journeys and is off again.
+
+- After completed erasure, an explicit new grant advanced the consent generation and
+  used a fresh analytics identity. No erased distinct ID or person was reused, no
+  earlier expense was replayed, and existing expenses were unchanged.
+- An untagged visitor who consented, signed up, granted account consent in Settings,
+  and recorded a first expense appeared as one person from landing to activation.
+- Nothing was sent before browser consent, or while signed in without account consent.
+  Stored properties matched the allowlist, with no email, note, or amount.
+- A full page reload between sign-in and the account grant drops the link by design,
+  so the funnel undercounts those visitors.
+
+The project runs on PostHog's free plan with one project, reserved for production once
+staging is retired. Its fixed one-year retention applies; there is no separate staging
+project afterwards.
+
 ## Local release review follow-up — 2026-11-08
 
 Fetched origin and inspected its sole new commit, `9a6b904` (mobile CLI docs test
