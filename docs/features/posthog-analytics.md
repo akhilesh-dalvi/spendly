@@ -758,6 +758,20 @@ operational scratch, not committed setup tooling. Keep capture off while waiting
 for verified vendor erasure; re-enablement requires another controlled staging
 QA window, not production approval.
 
+### Recheck — 2026-12-28
+
+This supersedes the pending vendor status above. All eight receipts are completed,
+with vendor verification dated 2026-11-13. Both application erasure jobs completed
+through vendor verification, without an operator override. No profiles or queried
+identity mappings remain, and every event from the deployed app journeys is gone.
+
+Seven synthetic operations fixtures remain queryable out of the 34 earlier events.
+They came from the direct ingestion tool, not the application, and were created
+about 30 seconds before their deletion requests. PostHog deletes only events stored
+before a request, so late ingestion is the likely cause, but arrival times were
+unavailable and this is unproven. Those fixtures still need cleanup, and
+fresh-identity regrant is still untested.
+
 ## Local release review follow-up — 2026-11-08
 
 Fetched origin and inspected its sole new commit, `9a6b904` (mobile CLI docs test

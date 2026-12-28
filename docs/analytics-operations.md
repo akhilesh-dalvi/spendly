@@ -306,6 +306,10 @@ observed request silence before any production enablement.
 
 ## Vendor escalation draft — not sent
 
+**Outdated as of 2026-12-28:** the receipts have since completed. Do not send this
+draft as written. See the
+[recheck](features/posthog-analytics.md#recheck--2026-12-28).
+
 Use the vendor's private support channel only after authorization. Do not open a
 public GitHub issue, attach credentials/auth state, or publish account identities,
 person UUIDs, event payloads, query results, or private journals. If support needs
