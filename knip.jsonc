@@ -8,6 +8,10 @@
       // to apps/web (Next.js) and packages/e2e (Playwright).
       "ignoreBinaries": ["next", "playwright"]
     },
+    "apps/web": {
+      // Vite loads these browser-QA stand-ins through dynamically configured aliases.
+      "entry": ["e2e/fixtures/*.{ts,tsx}"]
+    },
     "apps/cli": {
       // The development build has a separate source entry behind generated output.
       "entry": ["development/index.ts"]

@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
+import { scheduleAnalyticsOutcome } from "./domain/analyticsQueue";
 import {
 	commitCycleCreate,
 	commitCycleDelete,
@@ -87,6 +88,15 @@ export const saveOnboardingCycle = mutation({
 			onboardingCycleId: cycleId,
 			onboardingStep: user.onboardingPath === "plan" ? "categories" : "account",
 		});
+		if (!savedCycleId || user.onboardingStep === "cycle") {
+			await scheduleAnalyticsOutcome(ctx, {
+				deduplicationKey: `onboarding:cycle:${cycleId}`,
+				event: "onboarding_step_completed",
+				flags: { path: user.onboardingPath, step: "cycle" },
+				source: "web",
+				userId: user._id,
+			});
+		}
 		return cycleId;
 	},
 	returns: v.id("expense_cycles"),

@@ -14,6 +14,8 @@ const completionWords = [
 	"tags",
 	"account-types",
 	"auth",
+	"analytics",
+	"withdraw",
 	"completion",
 	"list",
 	"get",

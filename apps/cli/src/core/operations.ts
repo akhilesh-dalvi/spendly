@@ -379,6 +379,27 @@ export const operationDefinitions = {
 		mode: "query",
 		outputSchema: accountTypeSchema.array(),
 	},
+	"analytics.status": {
+		functionName: "consent:get",
+		inputSchema: noArgumentsSchema,
+		mode: "query",
+		outputSchema: z.object({
+			allowed: z.boolean(),
+			decision: z.enum(["unknown", "granted", "denied", "withdrawn"]),
+			generation: z.number().nullable(),
+			noticeVersion: z.string().nullable(),
+			requiredNoticeVersion: z.string(),
+			stale: z.boolean(),
+			subject: z.string().min(1).nullable(),
+			updatedAt: z.number().nullable(),
+		}),
+	},
+	"analytics.withdraw": {
+		functionName: "consent:withdraw",
+		inputSchema: z.object({ expectedSubject: idSchema }).strict(),
+		mode: "mutation",
+		outputSchema: z.null(),
+	},
 	"context.get": {
 		functionName: "cli/v1/context:get",
 		inputSchema: contextInputSchema,
@@ -707,6 +728,14 @@ export const createSpendlyOperations = (
 				error instanceof CliError &&
 				error.code === "NETWORK_ERROR"
 			) {
+				if (name === "analytics.withdraw") {
+					// biome-ignore lint/style/useErrorCause: CliError receives the cause through its existing structured options.
+					throw new CliError(
+						"NETWORK_ERROR",
+						"Withdrawal outcome is uncertain; check analytics status or repeat analytics withdraw",
+						{ cause: error, details: { outcome: "unknown" }, retryable: true }
+					);
+				}
 				throw toUncertainMutationError(
 					error,
 					typeof parsedInput.idempotencyKey === "string"

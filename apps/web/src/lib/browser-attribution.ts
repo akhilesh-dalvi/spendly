@@ -1,0 +1,427 @@
+import {
+	type AnalyticsCampaign,
+	parseAnalyticsCampaign,
+} from "@spendly/backend/convex/domain/analyticsPolicy";
+
+const KEY = "spendly_analytics_attribution_v1";
+const BRIDGE = "spendly_analytics_identity_bridge_v1";
+const SDK_ID =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export interface Attribution {
+	consentGeneration: number | null;
+	expiresAt: number;
+	first: AnalyticsCampaign;
+	latest: AnalyticsCampaign;
+	observationId: string;
+}
+interface Stored extends Attribution {
+	collectedAt: number;
+	subject: string | null;
+}
+
+/** Reconstruct approved tuples even when reading untrusted browser storage. */
+export function validateCampaign(value: unknown): AnalyticsCampaign | null {
+	if (typeof value !== "object" || value === null) {
+		return null;
+	}
+	if (
+		!(
+			"source" in value &&
+			typeof value.source === "string" &&
+			"medium" in value &&
+			typeof value.medium === "string" &&
+			"campaign" in value &&
+			typeof value.campaign === "string"
+		)
+	) {
+		return null;
+	}
+	return parseAnalyticsCampaign(
+		new URLSearchParams({
+			utm_campaign: value.campaign,
+			utm_medium: value.medium,
+			utm_source: value.source,
+		})
+	);
+}
+
+/** Six UTC calendar months, clamped to the target month's last day. */
+export function attributionDeadline(now: number): number {
+	const date = new Date(now);
+	const day = date.getUTCDate();
+	date.setUTCDate(1);
+	date.setUTCMonth(date.getUTCMonth() + 6);
+	const lastDay = new Date(
+		Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)
+	).getUTCDate();
+	date.setUTCDate(Math.min(day, lastDay));
+	return date.getTime();
+}
+
+function validGeneration(value: unknown): value is number {
+	return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+/** Call transitions inside coordinateAttribution in the browser. */
+export function createAttributionStore(storage: Storage, clock = Date.now) {
+	let memory: Stored | null = null;
+	let pendingOwner: string | null = null;
+	let pendingObservation: string | null = null;
+	let lastEntry: unknown;
+	let lastCampaign: string | null = null;
+	let handoffSubject: string | null = null;
+	let anonymousIdentity: string | null = null;
+	let storageAvailable = true;
+
+	const removeBridge = () => {
+		anonymousIdentity = null;
+		handoffSubject = null;
+		try {
+			storage.removeItem(BRIDGE);
+		} catch {
+			storageAvailable = false;
+		}
+	};
+	const readShared = () => {
+		// Once this store observes a storage failure, never revive shared tracking
+		// state later. Local approved observations remain usable, imports do not.
+		if (!storageAvailable) {
+			return true;
+		}
+		try {
+			const claimed = storage.getItem(`${KEY}_claimed`) === "true";
+			const value = JSON.parse(storage.getItem(KEY) ?? "null");
+			const first = validateCampaign(value?.first);
+			const latest = validateCampaign(value?.latest);
+			const validDeadline =
+				Number.isFinite(value?.collectedAt) &&
+				value.collectedAt <= clock() &&
+				value.expiresAt === attributionDeadline(value.collectedAt) &&
+				value.expiresAt > clock();
+			memory =
+				first &&
+				latest &&
+				validDeadline &&
+				UUID.test(value.observationId) &&
+				(value.subject === null || typeof value.subject === "string") &&
+				(value.subject === null
+					? value.consentGeneration === null
+					: validGeneration(value.consentGeneration))
+					? {
+							collectedAt: value.collectedAt,
+							consentGeneration: value.consentGeneration,
+							expiresAt: value.expiresAt,
+							first,
+							latest,
+							observationId: value.observationId,
+							subject: value.subject,
+						}
+					: null;
+			// A pending owner is deliberately not persisted. Reload must discard rather
+			// than assign the reserved anonymous observation to another account.
+			if (
+				claimed &&
+				memory?.subject === null &&
+				memory.observationId !== pendingObservation
+			) {
+				memory = null;
+			}
+			if (!memory) {
+				removeBridge();
+			}
+			return claimed;
+		} catch {
+			storageAvailable = false;
+			memory = null;
+			return true;
+		}
+	};
+	const persist = () => {
+		try {
+			if (memory) {
+				storage.setItem(KEY, JSON.stringify(memory));
+			} else {
+				storage.removeItem(KEY);
+			}
+		} catch {
+			storageAvailable = false;
+		}
+	};
+	const reserve = () => {
+		try {
+			storage.setItem(`${KEY}_claimed`, "true");
+			return storage.getItem(`${KEY}_claimed`) === "true";
+		} catch {
+			storageAvailable = false;
+			return false;
+		}
+	};
+	const hasTrackingState = () => {
+		if (memory || pendingOwner) {
+			return true;
+		}
+		try {
+			return storage.getItem(KEY) !== null || storage.getItem(BRIDGE) !== null;
+		} catch {
+			return false;
+		}
+	};
+	const clear = () => {
+		const shouldReserve = hasTrackingState();
+		memory = null;
+		pendingOwner = null;
+		pendingObservation = null;
+		removeBridge();
+		if (shouldReserve) {
+			reserve();
+		}
+		persist();
+	};
+	const readBridge = (observation: Stored) => {
+		try {
+			const value = JSON.parse(storage.getItem(BRIDGE) ?? "null");
+			return value?.observationId === observation.observationId &&
+				value.collectedAt === observation.collectedAt &&
+				value.expiresAt === observation.expiresAt &&
+				value.expiresAt === attributionDeadline(value.collectedAt) &&
+				value.expiresAt > clock() &&
+				typeof value.identity === "string" &&
+				SDK_ID.test(value.identity)
+				? (value.identity as string)
+				: null;
+		} catch {
+			return null;
+		}
+	};
+	const importAnonymous = (subject: string, generation: number) => {
+		if (!memory) {
+			return;
+		}
+		anonymousIdentity = readBridge(memory);
+		handoffSubject = subject;
+		memory = {
+			...memory,
+			consentGeneration: generation,
+			observationId: crypto.randomUUID(),
+			subject,
+		};
+		// Delete the durable bridge before any SDK identify; at most once.
+		try {
+			storage.removeItem(BRIDGE);
+		} catch {
+			anonymousIdentity = null;
+		}
+	};
+	const isOwnedBy = (
+		observation: Stored,
+		subject: string | null,
+		generation: number | null,
+		awaitingConsent: boolean
+	) =>
+		observation.subject === subject &&
+		(awaitingConsent || observation.consentGeneration === generation);
+	const reconcileOwner = (
+		subject: string | null,
+		allowed: boolean | null,
+		generation: number | null,
+		awaitingConsent: boolean
+	): boolean => {
+		const claimed = readShared();
+		if (
+			memory &&
+			memory.subject !== null &&
+			!isOwnedBy(memory, subject, generation, awaitingConsent)
+		) {
+			clear();
+		}
+		if (!subject) {
+			return true;
+		}
+		if (memory?.subject !== null) {
+			reserve();
+			return true;
+		}
+		const ownPending =
+			pendingOwner === subject && pendingObservation === memory.observationId;
+		if (!storageAvailable) {
+			clear();
+			return false;
+		}
+		if (claimed && !ownPending) {
+			clear();
+			return true;
+		}
+		if (!reserve() || (pendingOwner !== null && pendingOwner !== subject)) {
+			clear();
+			return false;
+		}
+		pendingOwner = subject;
+		pendingObservation = memory.observationId;
+		if (allowed === true && validGeneration(generation)) {
+			importAnonymous(subject, generation);
+		}
+		return true;
+	};
+	const persistBridge = (identity: string, observation: Stored) => {
+		try {
+			storage.setItem(
+				BRIDGE,
+				JSON.stringify({
+					collectedAt: observation.collectedAt,
+					expiresAt: observation.expiresAt,
+					identity,
+					observationId: observation.observationId,
+				})
+			);
+		} catch {
+			storageAvailable = false;
+		}
+	};
+	const recordCampaign = (
+		subject: string | null,
+		generation: number | null,
+		campaign: AnalyticsCampaign
+	) => {
+		const originalAnonymous =
+			memory?.subject === null ? readBridge(memory) : null;
+		if (!handoffSubject) {
+			removeBridge();
+		}
+		const collectedAt = memory?.collectedAt ?? clock();
+		memory = {
+			collectedAt,
+			consentGeneration: subject ? generation : null,
+			expiresAt: attributionDeadline(collectedAt),
+			first: memory?.first ?? campaign,
+			latest: campaign,
+			observationId: crypto.randomUUID(),
+			subject,
+		};
+		if (subject === null && originalAnonymous) {
+			persistBridge(originalAnonymous, memory);
+		}
+	};
+	const observeCampaign = (
+		subject: string | null,
+		generation: number | null,
+		search: () => string,
+		entry: unknown
+	) => {
+		const campaign = parseAnalyticsCampaign(new URLSearchParams(search()));
+		const tuple = campaign ? JSON.stringify(campaign) : null;
+		const newEntry =
+			entry === undefined ? tuple !== lastCampaign : entry !== lastEntry;
+		if (campaign && (newEntry || !memory)) {
+			recordCampaign(subject, generation, campaign);
+		}
+		lastEntry = entry;
+		lastCampaign = tuple;
+		persist();
+		return memory;
+	};
+	return {
+		anonymousBootstrapIdentity(): string | null {
+			if (!storageAvailable || memory?.subject !== null) {
+				return null;
+			}
+			try {
+				return storage.getItem(`${KEY}_claimed`) === "true"
+					? null
+					: readBridge(memory);
+			} catch {
+				return null;
+			}
+		},
+		clear,
+		observe(
+			subject: string | null,
+			allowed: boolean | null,
+			search: () => string,
+			generation: number | null = null,
+			entry?: unknown,
+			awaitingConsent = false
+		): Attribution | null {
+			if (allowed === false) {
+				clear();
+				return null;
+			}
+			// Unresolved authentication: do not read, parse, persist, or consume load.
+			if (allowed === null && subject === null) {
+				return null;
+			}
+			if (memory && memory.expiresAt <= clock()) {
+				memory = null;
+				removeBridge();
+				persist();
+			}
+			if (
+				!reconcileOwner(
+					subject,
+					allowed,
+					generation,
+					awaitingConsent && allowed === null
+				)
+			) {
+				return null;
+			}
+			if (allowed === null) {
+				persist();
+				return null;
+			}
+			if (subject && !validGeneration(generation)) {
+				clear();
+				return null;
+			}
+			return observeCampaign(subject, generation, search, entry);
+		},
+		rememberAnonymousIdentity(identity: string | null) {
+			if (
+				!storageAvailable ||
+				memory?.subject !== null ||
+				!identity ||
+				!SDK_ID.test(identity)
+			) {
+				return;
+			}
+			try {
+				if (storage.getItem(`${KEY}_claimed`) === "true") {
+					return;
+				}
+				persistBridge(readBridge(memory) ?? identity, memory);
+			} catch {
+				storageAvailable = false;
+			}
+		},
+		takeIdentityHandoff(subject: string): string | null {
+			if (
+				!storageAvailable ||
+				handoffSubject !== subject ||
+				memory?.subject !== subject
+			) {
+				return null;
+			}
+			const identity = anonymousIdentity;
+			removeBridge();
+			return identity;
+		},
+	};
+}
+
+/** No check-then-write fallback: unsupported/blocked coordination cannot import. */
+export async function coordinateAttribution<T>(
+	operation: () => T | Promise<T>
+): Promise<T | null> {
+	try {
+		if (!navigator.locks?.request) {
+			return null;
+		}
+		return await navigator.locks.request(
+			"spendly-analytics-ownership-v1",
+			operation
+		);
+	} catch {
+		return null;
+	}
+}

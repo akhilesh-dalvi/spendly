@@ -8,6 +8,7 @@ import {
 	validateAccountOwnership,
 } from "../helpers";
 import type { ActionSource } from "./actionSource";
+import { scheduleAnalyticsOutcome } from "./analyticsQueue";
 import { resolveLocalDate } from "./dates";
 import { assertRevision, INITIAL_REVISION, nextRevision } from "./revisions";
 
@@ -138,6 +139,12 @@ export const commitAccountCreate = async (
 	if (!(account && openingTransaction)) {
 		throw new ConvexError("ACCOUNT_NOT_FOUND");
 	}
+	await scheduleAnalyticsOutcome(ctx, {
+		deduplicationKey: `account:created:${accountId}`,
+		event: "account_created",
+		source: options.source,
+		userId: options.user._id,
+	});
 	return { account, openingTransaction };
 };
 
@@ -536,6 +543,12 @@ export const commitTransfer = async (
 	) {
 		throw new ConvexError("TRANSFER_NOT_FOUND");
 	}
+	await scheduleAnalyticsOutcome(ctx, {
+		deduplicationKey: `transfer:created:${transferId}`,
+		event: "transfer_created",
+		source,
+		userId: prepared.fromAccount.userId,
+	});
 	return {
 		fromAccount,
 		fromTransaction,

@@ -71,7 +71,9 @@ test("docs search hydrates and returns local results", async ({ page }) => {
 		.getByRole("button", { exact: true, name: "Open Search" })
 		.last()
 		.press("ControlOrMeta+k");
-	const dialog = page.getByRole("dialog");
+	const dialog = page.getByRole("dialog").filter({
+		has: page.getByRole("combobox", { name: "Search" }),
+	});
 	await expect(dialog).toBeVisible();
 	await dialog.getByRole("combobox", { name: "Search" }).fill("accounts");
 	await expect(dialog.getByRole("option").first()).toBeVisible();

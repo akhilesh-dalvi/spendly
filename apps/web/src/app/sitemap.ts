@@ -9,6 +9,7 @@ const publicRoutes = [
 	"/about",
 	"/faqs",
 	"/terms",
+	"/privacy",
 ] as const;
 
 export default function sitemap(): MetadataRoute.Sitemap {

@@ -2,8 +2,18 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { accountTypeBalanceNatureValidator } from "./accountTypeValidators";
 import { actionSourceValidator } from "./domain/actionSource";
+import {
+	attributionValidator,
+	backendEventValidator,
+	outcomeFlagsValidator,
+} from "./domain/analyticsEvents";
 
 export default defineSchema({
+	account_deletion_guards: defineTable({
+		createdAt: v.number(),
+		subjectHash: v.string(),
+	}).index("by_subjectHash", ["subjectHash"]),
+
 	account_transactions: defineTable({
 		accountId: v.id("accounts"),
 		amount: v.number(),
@@ -77,6 +87,124 @@ export default defineSchema({
 		.index("by_userId", ["userId"])
 		.index("by_userId_archived", ["userId", "isArchived"])
 		.index("by_accountTypeId", ["accountTypeId"]),
+
+	analytics_attribution: defineTable({
+		userId: v.id("users"),
+		...attributionValidator.fields,
+		expiresAt: v.number(),
+		firstAcceptedAt: v.number(),
+		latestAcceptedAt: v.number(),
+		latestObservationId: v.string(),
+	})
+		.index("by_userId", ["userId"])
+		.index("by_expiresAt", ["expiresAt"]),
+
+	analytics_attribution_observations: defineTable({
+		consentGeneration: v.number(),
+		expiresAt: v.number(),
+		observationId: v.string(),
+		userId: v.id("users"),
+	})
+		.index("by_userId_generation_observationId", [
+			"userId",
+			"consentGeneration",
+			"observationId",
+		])
+		.index("by_expiresAt", ["expiresAt"]),
+
+	analytics_consent: defineTable({
+		decision: v.union(
+			v.literal("granted"),
+			v.literal("denied"),
+			v.literal("withdrawn")
+		),
+		generation: v.optional(v.number()),
+		noticeVersion: v.string(),
+		updatedAt: v.number(),
+		userId: v.id("users"),
+	}).index("by_userId", ["userId"]),
+
+	analytics_consent_history: defineTable({
+		createdAt: v.number(),
+		decision: v.union(
+			v.literal("granted"),
+			v.literal("denied"),
+			v.literal("withdrawn")
+		),
+		expiresAt: v.number(),
+		noticeVersion: v.string(),
+		purpose: v.literal("product_analytics"),
+		userId: v.id("users"),
+	})
+		.index("by_userId", ["userId"])
+		.index("by_expiresAt", ["expiresAt"]),
+
+	analytics_deletions: defineTable({
+		attempts: v.number(),
+		blockedReason: v.optional(
+			v.union(
+				v.literal("configuration"),
+				v.literal("vendor"),
+				v.literal("verification")
+			)
+		),
+		cleanupTable: v.number(),
+		completedAt: v.optional(v.number()),
+		// Retained only until vendor erasure is confirmed, never a capture identity.
+		distinctId: v.optional(v.string()),
+		leaseUntil: v.optional(v.number()),
+		localComplete: v.boolean(),
+		mode: v.union(v.literal("analytics"), v.literal("account")),
+		nextAttemptAt: v.number(),
+		personIds: v.array(v.string()),
+		phase: v.union(
+			v.literal("lookup"),
+			v.literal("delete"),
+			v.literal("verify")
+		),
+		requestedAt: v.number(),
+		status: v.union(
+			v.literal("pending"),
+			v.literal("blocked"),
+			v.literal("complete")
+		),
+		subjectHash: v.string(),
+		userId: v.optional(v.id("users")),
+		vendorQueuedAt: v.optional(v.number()),
+		verificationMethod: v.optional(
+			v.union(v.literal("vendor"), v.literal("operator"))
+		),
+	})
+		.index("by_subjectHash", ["subjectHash"])
+		.index("by_status_nextAttemptAt", ["status", "nextAttemptAt"]),
+
+	analytics_outbox: defineTable({
+		attempts: v.number(),
+		attribution: v.optional(attributionValidator),
+		consentGeneration: v.number(),
+		deduplicationKey: v.string(),
+		event: backendEventValidator,
+		eventId: v.string(),
+		existingUser: v.boolean(),
+		expiresAt: v.number(),
+		flags: outcomeFlagsValidator,
+		leaseUntil: v.optional(v.number()),
+		nextAttemptAt: v.number(),
+		occurredAt: v.number(),
+		source: actionSourceValidator,
+		status: v.union(
+			v.literal("pending"),
+			v.literal("sending"),
+			v.literal("sent"),
+			v.literal("discarded")
+		),
+		userId: v.id("users"),
+	})
+		.index("by_userId_deduplicationKey", ["userId", "deduplicationKey"])
+		.index("by_userId_consentGeneration", ["userId", "consentGeneration"])
+		.index("by_status_nextAttemptAt", ["status", "nextAttemptAt"])
+		.index("by_status_leaseUntil", ["status", "leaseUntil"])
+		.index("by_expiresAt", ["expiresAt"]),
 
 	categories: defineTable({
 		categoryTypeId: v.optional(v.id("category_types")),
@@ -189,12 +317,17 @@ export default defineSchema({
 				v.literal("completed")
 			)
 		),
+		analyticsDeletionAt: v.optional(v.number()),
+		analyticsIdentity: v.optional(v.string()),
 		clerkId: v.string(),
 		createdAt: v.number(),
 		currency: v.optional(v.string()),
 		dashboardViewMode: v.optional(v.string()),
 		defaultAccountId: v.optional(v.id("accounts")),
+		deletedAt: v.optional(v.number()),
 		email: v.string(),
+		expenseRecordingVersion: v.optional(v.literal(1)),
+		firstExpenseCreatedAt: v.optional(v.number()),
 		name: v.optional(v.string()),
 		onboardingCompletedAt: v.optional(v.number()),
 		onboardingCycleId: v.optional(v.id("expense_cycles")),

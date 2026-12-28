@@ -9,12 +9,13 @@ export const identity = query({
 			throw new Error("UNAUTHENTICATED");
 		}
 
-		const user = await ctx.db
+		const candidate = await ctx.db
 			.query("users")
 			.withIndex("by_clerkId", (queryBuilder) =>
 				queryBuilder.eq("clerkId", userIdentity.subject)
 			)
 			.unique();
+		const user = candidate?.deletedAt === undefined ? candidate : null;
 
 		return {
 			authenticated: true,

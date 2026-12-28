@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useTheme } from "next-themes";
 import { useCallback } from "react";
 import { toast } from "sonner";
+import { AnalyticsSettings } from "@/components/analytics-settings";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -97,6 +98,8 @@ export default function SettingsPage() {
 						</div>
 					</CardContent>
 				</Card>
+
+				<AnalyticsSettings />
 
 				<section className="space-y-4">
 					<div className="flex items-center gap-2">

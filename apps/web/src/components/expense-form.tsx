@@ -29,6 +29,7 @@ import {
 import { toast } from "sonner";
 import { z } from "zod";
 import { AccountTypeIcon } from "@/components/account-type-icon";
+import { useExpenseCreationAnalytics } from "@/components/analytics-consent-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -199,6 +200,7 @@ export function ExpenseForm({
 	const user = useQuery(api.users.get);
 	const { format: formatCurrency } = useCurrency();
 	const isEditing = Boolean(expenseId);
+	useExpenseCreationAnalytics(isEditing);
 	const accounts = useQuery(
 		api.accounts.list,
 		isEditing ? { includeArchived: true } : {}
