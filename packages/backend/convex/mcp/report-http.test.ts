@@ -12,6 +12,7 @@ import { forEachSequential } from "../lib/async";
 import schema from "../schema";
 import { modules } from "../test.setup";
 import type { CycleMoneyReview } from "./cycleMoneyReviewContracts";
+import { expensePageSchema } from "./expenseReadContracts";
 import { sha256 } from "./oauth";
 import {
 	preferenceReceiptSchema,
@@ -596,6 +597,135 @@ describe("Phase 9 report and preference SDK integration", () => {
 			await client.close();
 		}
 	});
+	it("answers the fictional Groceries 500 + 300 + 200 flow with a complete total, not a loaded page sum", async () => {
+		const f = await fixture();
+		await f.t.run(async (ctx) => {
+			await ctx.db.patch(f.categoryId, { name: "Groceries" });
+			// List scans validate even unmatched rows and require explicit cycles
+			// on categorized expenses. Legacy report support is tested separately.
+			const legacy = await ctx.db
+				.query("expenses")
+				.withIndex("by_categoryId", (q) =>
+					q.eq("categoryId", f.duplicateCategoryId)
+				)
+				.first();
+			if (legacy) {
+				await ctx.db.patch(legacy._id, { cycleId: f.cycleId });
+			}
+			await forEachSequential(
+				[
+					{ amount: 500, date: "2026-01-20", matches: true },
+					{ amount: 999, date: "2026-01-19", matches: false },
+					{ amount: 300, date: "2026-01-18", matches: true },
+					{ amount: 888, date: "2026-01-17", matches: false },
+					{ amount: 200, date: "2026-01-16", matches: true },
+				],
+				async ({ amount, date, matches }) => {
+					await ctx.db.insert("expenses", {
+						amount,
+						categoryId: matches ? f.categoryId : undefined,
+						createdAt: 1,
+						currencySnapshot: "INR",
+						cycleId: f.cycleId,
+						date,
+						spentOn: matches ? "Market" : "Other",
+						userId: f.userId,
+					});
+				}
+			);
+		});
+		const filters = {
+			categoryId: f.categoryId,
+			cycleId: f.cycleId,
+			fromDate: "2026-01-16",
+			toDate: "2026-01-21",
+		};
+		const before = await f.money();
+		const client = await f.connect("read");
+		try {
+			const result = await client.callTool({
+				arguments: {
+					...filters,
+					includeRecent: false,
+					referenceDate: "2026-01-20",
+				},
+				name: "spendly_expense_report",
+			});
+			expect(result.isError).not.toBe(true);
+			const report = expenseReportSchema.parse(result.structuredContent);
+			expect(report).toMatchObject({
+				coverage: { expensesScanned: 10, full: true },
+				moneySource: "persisted_expense_and_plan_snapshots_only",
+				page: null,
+				recentActivity: [],
+				totals: {
+					expenseCount: 3,
+					groups: [{ currency: "INR", planned: null, spent: 1000 }],
+				},
+				totalsScope: "all_matching_expenses_no_plan_metrics",
+			});
+			let cursor: string | null = null;
+			const amounts: number[] = [];
+			const counts: number[] = [];
+			await forEachSequential(Array.from({ length: 10 }).keys(), async () => {
+				const pageResult = await client.callTool({
+					arguments: { ...filters, cursor, limit: 1 },
+					name: "spendly_list_expenses",
+				});
+				expect(pageResult.isError).not.toBe(true);
+				const page = expensePageSchema.parse(pageResult.structuredContent);
+				expect(page.totalsScope).toBe("page");
+				expect(page.globalFilteredCount).toBeNull();
+				if (page.expenses.length === 1) {
+					expect(page.pageTotals).toEqual([
+						{ amount: page.expenses[0].amount, currency: "INR" },
+					]);
+				}
+				amounts.push(...page.expenses.map((row) => row.amount));
+				counts.push(page.pageMatchedCount);
+				cursor = page.nextCursor;
+			});
+			expect(cursor).toBeNull();
+			expect(amounts).toEqual([500, 300, 200]);
+			expect(counts).toEqual([0, 0, 1, 0, 1, 0, 1, 0, 0, 0]);
+			const native = f.t.withIdentity({ subject: "report-sdk-owner" });
+			await forEachSequential(["USD", "JPY"], async (currency) => {
+				await f.t.run(async (ctx) => {
+					await ctx.db.patch(f.userId, { currency });
+				});
+				const web = await native.query(api.expenses.list, {
+					categoryId: f.categoryId,
+					cycleId: f.cycleId,
+					endDate: filters.toDate,
+					startDate: filters.fromDate,
+				});
+				expect(web.map((row) => row.amount).sort((a, b) => b - a)).toEqual([
+					500, 300, 200,
+				]);
+				const cli = await native.query(api.cli.v1.expenses.totals, {
+					categoryId: f.categoryId,
+					cycleId: f.cycleId,
+					from: filters.fromDate,
+					to: "2026-01-20",
+				});
+				expect(cli).toEqual({ amount: 1000, currency, matchedCount: 3 });
+				const reread = await client.callTool({
+					arguments: {
+						...filters,
+						includeRecent: false,
+						referenceDate: report.referenceDate,
+					},
+					name: "spendly_expense_report",
+				});
+				expect(expenseReportSchema.parse(reread.structuredContent)).toEqual(
+					report
+				);
+			});
+			expect(await f.money()).toEqual(before);
+		} finally {
+			await client.close();
+		}
+	});
 	it("binds report cursors to the credential and source while preserving the resolved date across preference changes", async () => {
 		const f = await fixture();
 		const client = await f.connect("read");
@@ -976,6 +1106,23 @@ describe("Phase 9 report and preference SDK integration", () => {
 			expect(recovery.reviewUrl).toBe(
 				`https://spendly.test/mcp/cycle-money/${f.cycleId}`
 			);
+			const expenseInput = {
+				cycleId: f.cycleId,
+				includeRecent: false,
+				referenceDate: "2026-01-15",
+			};
+			const blockedExpenses = await client.callTool({
+				arguments: expenseInput,
+				name: "spendly_expense_report",
+			});
+			expect(blockedExpenses.isError).toBe(true);
+			expect(blockedExpenses.structuredContent).toMatchObject({
+				code: "MONEY_CURRENCY_UNKNOWN",
+			});
+			expect(blockedExpenses.structuredContent).not.toHaveProperty("totals");
+			expect(blockedExpenses.structuredContent).not.toHaveProperty(
+				"cycleCurrencyReview"
+			);
 			const comparisonInput = {
 				cycleIds: [f.cycleId, f.nextCycleId],
 				referenceDate: "2026-01-15",
@@ -1030,6 +1177,14 @@ describe("Phase 9 report and preference SDK integration", () => {
 					?.currencySource
 			).toBe("cycle_owner_confirmation");
 			const afterReview = await f.money();
+			const stillBlockedExpenses = await client.callTool({
+				arguments: expenseInput,
+				name: "spendly_expense_report",
+			});
+			expect(stillBlockedExpenses.isError).toBe(true);
+			expect(stillBlockedExpenses.structuredContent).toEqual(
+				blockedExpenses.structuredContent
+			);
 			const stillBlocked = await client.callTool({
 				arguments: comparisonInput,
 				name: "spendly_compare_cycles",

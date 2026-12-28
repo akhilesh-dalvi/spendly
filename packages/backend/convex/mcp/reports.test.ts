@@ -3,6 +3,7 @@ import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { api } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
 import { forEachSequential } from "../lib/async";
 import schema from "../schema";
@@ -1192,6 +1193,415 @@ describe("category prior actuals and filtered expense reports", () => {
 				cycleId: f.priorCycleId,
 			})
 		).rejects.toThrow("CATEGORY_CYCLE_MISMATCH");
+	});
+});
+
+describe("filtered expense totals (F023)", () => {
+	it("intersects supported selectors without broadening note search or losing legacy/cycleless matches", async () => {
+		const f = await fixture();
+		await f.t.run(async (ctx) => {
+			await ctx.db.patch(f.categoryId, { name: "Groceries" });
+			await ctx.db.patch(f.accountId, { isArchived: true });
+		});
+		const priorCategoryId = await f.category({
+			cycleId: f.priorCycleId,
+			name: "Groceries",
+		});
+		const base = {
+			accountId: f.accountId,
+			currencySnapshot: "INR",
+			date: "2026-03-10",
+			spentOn: "Weekly SHOP",
+			tagIds: [f.tagA, f.tagB],
+		};
+		const first = await f.add({ ...base, amount: 500 });
+		const legacy = await f.add({
+			...base,
+			amount: 300,
+			cycleId: undefined,
+			date: "2026-03-11",
+			spentOn: "weekly shop",
+		});
+		const cycleless = await f.add({
+			...base,
+			accountId: undefined,
+			amount: 200,
+			categoryId: undefined,
+			cycleId: undefined,
+			date: "2026-02-28",
+		});
+		const prior = await f.add({
+			...base,
+			amount: 400,
+			categoryId: priorCategoryId,
+			cycleId: f.priorCycleId,
+			date: "2026-02-10",
+		});
+		await f.add({ ...base, amount: 50, date: "2026-03-12" });
+		await f.add({ ...base, amount: 60, date: "2026-03-09" });
+		const oneTag = await f.add({ ...base, amount: 70, tagIds: [f.tagA] });
+		const unassigned = await f.add({
+			...base,
+			accountId: undefined,
+			amount: 80,
+		});
+		const otherNote = await f.add({ ...base, amount: 90, spentOn: "Other" });
+		const usd = await f.add({
+			...base,
+			amount: 100,
+			currencySnapshot: "USD",
+		});
+		await f.add({
+			amount: 999,
+			categoryId: undefined,
+			currencySnapshot: undefined,
+			cycleId: undefined,
+			userId: f.foreignUserId,
+		});
+		const combined = {
+			accountId: f.accountId,
+			categoryId: f.categoryId,
+			currency: "INR",
+			cycleId: f.cycleId,
+			fromDate: "2026-03-10",
+			query: " WEEKLY shop ",
+			tagIds: [f.tagB, f.tagA, f.tagB],
+			toDate: "2026-03-12",
+		};
+		const cases = [
+			{ filters: combined, ids: [first, legacy], spent: 800 },
+			{
+				filters: { ...combined, accountId: null },
+				ids: [unassigned],
+				spent: 80,
+			},
+			{
+				filters: { ...combined, tagIds: [] },
+				ids: [first, legacy, oneTag],
+				spent: 870,
+			},
+			{
+				filters: { ...combined, query: "OTHER" },
+				ids: [otherNote],
+				spent: 90,
+			},
+			{
+				filters: { ...combined, currency: "USD" },
+				ids: [usd],
+				spent: 100,
+			},
+			{
+				filters: { accountId: null, categoryId: null, cycleId: null },
+				ids: [cycleless],
+				spent: 200,
+			},
+			{
+				filters: { categoryId: priorCategoryId, cycleId: f.priorCycleId },
+				ids: [prior],
+				spent: 400,
+			},
+			{
+				filters: { query: "weekly", toDate: "2026-03-01" },
+				ids: [cycleless, prior],
+				spent: 600,
+			},
+		];
+		await forEachSequential(cases, async ({ filters, ids, spent }) => {
+			const report = await f.t.query(reportRefs.expenses, {
+				...f.args,
+				...filters,
+			});
+			expect(new Set(report.recentActivity.map((row) => row.id))).toEqual(
+				new Set(ids)
+			);
+			expect(report.totals.expenseCount).toBe(ids.length);
+			expect(report.totals.groups).toEqual([
+				expect.objectContaining({ planned: null, spent }),
+			]);
+			expect(report.page).toMatchObject({
+				countScope: "complete_filtered_expenses",
+				isDone: true,
+				pageCount: ids.length,
+				totalRows: ids.length,
+			});
+			expect(report.coverage).toMatchObject({
+				expensesScanned: 10,
+				full: true,
+			});
+		});
+		await forEachSequential(
+			["Groceries", "Checking", "2026-03-10"],
+			async (query) => {
+				const report = await f.t.query(reportRefs.expenses, {
+					...f.args,
+					query,
+				});
+				expect(report.totals).toMatchObject({ expenseCount: 0, groups: [] });
+			}
+		);
+		await expect(
+			f.t.query(reportRefs.expenses, {
+				...f.args,
+				categoryId: f.categoryId,
+				cycleId: null,
+			})
+		).rejects.toThrow("CATEGORY_CYCLE_MISMATCH");
+	});
+	it("totals the whole filtered set before activity pagination and supports totals-only reads", async () => {
+		const f = await fixture();
+		const ids: string[] = [];
+		await forEachSequential(
+			Array.from({ length: 13 }).keys(),
+			async (index) => {
+				ids.push(
+					await f.add({ amount: 100, createdAt: index, spentOn: "Weekly shop" })
+				);
+			}
+		);
+		// Unmatched unknown money is not part of this explicit note selection.
+		await f.add({ amount: 999, currencySnapshot: undefined, spentOn: "Other" });
+		const input = { ...f.args, limit: 5, query: "shop" };
+		const totalsOnly = await f.t.query(reportRefs.expenses, {
+			...input,
+			includeRecent: false,
+		});
+		expect(totalsOnly).toMatchObject({
+			coverage: { expensesScanned: 14, full: true },
+			page: null,
+			recentActivity: [],
+			totals: { expenseCount: 13, groups: [{ currency: "USD", spent: 1300 }] },
+			totalsScope: "all_matching_expenses_no_plan_metrics",
+		});
+		let cursor: string | null = null;
+		const seen: string[] = [];
+		await forEachSequential([5, 5, 3], async (pageCount) => {
+			const report = await f.t.query(reportRefs.expenses, { ...input, cursor });
+			expect(expenseReportSchema.parse(report)).toEqual(report);
+			expect(report.totals).toEqual(totalsOnly.totals);
+			expect(report.page).toMatchObject({ pageCount, totalRows: 13 });
+			expect(report.recentActivity).toHaveLength(pageCount);
+			seen.push(...report.recentActivity.map((row) => row.id));
+			cursor = report.page?.nextCursor ?? null;
+			expect(report.page?.isDone).toBe(cursor === null);
+		});
+		expect(cursor).toBeNull();
+		expect(seen).toEqual([...ids].reverse());
+	});
+	it("distinguishes no matching sources from verified zero and keeps unlike currencies separate", async () => {
+		const f = await fixture();
+		await f.add({ amount: 0, currencySnapshot: "INR", spentOn: "zero" });
+		await f.add({ amount: 0.1, currencySnapshot: "USD", spentOn: "mixed" });
+		await f.add({ amount: 0.2, currencySnapshot: "USD", spentOn: "mixed" });
+		await f.add({ amount: 1000, currencySnapshot: "INR", spentOn: "mixed" });
+		const empty = await f.t.query(reportRefs.expenses, {
+			...f.args,
+			query: "absent",
+		});
+		expect(empty.totals).toMatchObject({ expenseCount: 0, groups: [] });
+		expect(empty.page).toMatchObject({
+			isDone: true,
+			pageCount: 0,
+			totalRows: 0,
+		});
+		const zero = await f.t.query(reportRefs.expenses, {
+			...f.args,
+			query: "zero",
+		});
+		expect(zero.totals).toMatchObject({
+			expenseCount: 1,
+			groups: [{ currency: "INR", planned: null, spent: 0 }],
+		});
+		const mixed = await f.t.query(reportRefs.expenses, {
+			...f.args,
+			query: "mixed",
+		});
+		expect(mixed.totals.groups).toEqual([
+			expect.objectContaining({ currency: "INR", spent: 1000 }),
+			expect.objectContaining({ currency: "USD", spent: 0.3 }),
+		]);
+	});
+	it.each([
+		{ amount: 0, currencySnapshot: undefined, error: "MONEY_CURRENCY_UNKNOWN" },
+		{
+			amount: 200,
+			currencySnapshot: undefined,
+			error: "MONEY_CURRENCY_UNKNOWN",
+		},
+		{
+			amount: 200,
+			currencySnapshot: "XXX",
+			error: "MONEY_CURRENCY_UNSUPPORTED",
+		},
+		{
+			amount: 0.001,
+			currencySnapshot: "USD",
+			error: "MONEY_PRECISION_INVALID",
+		},
+		{
+			amount: Number.MAX_SAFE_INTEGER,
+			currencySnapshot: "USD",
+			error: "MONEY_AMOUNT_UNSAFE",
+		},
+	])(
+		"withholds the whole filtered total for $error, including money beyond the first activity page",
+		async ({ amount, currencySnapshot, error }) => {
+			const f = await fixture();
+			await forEachSequential(
+				Array.from({ length: 5 }).keys(),
+				async (index) => {
+					await f.add({
+						amount: 100,
+						createdAt: index,
+						date: "2026-03-20",
+						spentOn: "shop",
+					});
+				}
+			);
+			await f.add({
+				amount,
+				currencySnapshot,
+				date: "2026-03-01",
+				spentOn: "shop",
+			});
+			await forEachSequential([true, false], async (includeRecent) => {
+				await expect(
+					f.t.query(reportRefs.expenses, {
+						...f.args,
+						includeRecent,
+						limit: 5,
+						query: "shop",
+					})
+				).rejects.toThrow(error);
+			});
+		}
+	);
+	it("binds expense-report continuations to selectors, reference date and refreshed credentials", async () => {
+		const f = await fixture();
+		await forEachSequential(Array.from({ length: 6 }).keys(), async () => {
+			await f.add({
+				accountId: f.accountId,
+				spentOn: "shop",
+				tagIds: [f.tagA, f.tagB],
+			});
+		});
+		const input = {
+			...f.cycleArgs,
+			limit: 5,
+			query: "shop",
+			tagIds: [f.tagA, f.tagB],
+		};
+		const first = await f.t.query(reportRefs.expenses, input);
+		expect(first.page?.nextCursor).not.toBeNull();
+		await forEachSequential(
+			[
+				{ accountId: null },
+				{ categoryId: null },
+				{ currency: "INR" },
+				{ cycleId: null },
+				{ fromDate: "2026-03-02" },
+				{ toDate: "2026-03-30" },
+				{ query: "other" },
+				{ tagIds: [f.tagA] },
+				{ sort: "date_asc" },
+				{ limit: 10 },
+				{ referenceDate: "2026-03-16" },
+			],
+			async (changed) => {
+				await expect(
+					f.t.query(reportRefs.expenses, {
+						...input,
+						...changed,
+						cursor: first.page?.nextCursor,
+					})
+				).rejects.toThrow("INVALID_INPUT");
+			}
+		);
+		await f.t.run(async (ctx) => {
+			await ctx.db.patch(f.tokenId, { tokenHash: "b".repeat(64) });
+		});
+		await expect(
+			f.t.query(reportRefs.expenses, {
+				...input,
+				cursor: first.page?.nextCursor,
+				tokenHash: "b".repeat(64),
+			})
+		).rejects.toThrow("INVALID_INPUT");
+		const restarted = await f.t.query(reportRefs.expenses, {
+			...input,
+			tokenHash: "b".repeat(64),
+		});
+		expect(restarted.totals).toEqual(first.totals);
+	});
+	it.each(["matching expense", "unmatched expense", "joined account"] as const)(
+		"rejects expense-report continuation after a change to a %s",
+		async (changed) => {
+			const f = await fixture();
+			await forEachSequential(Array.from({ length: 6 }).keys(), async () => {
+				await f.add({ accountId: f.accountId, spentOn: "shop" });
+			});
+			const input = { ...f.args, limit: 5, query: "shop" };
+			const first = await f.t.query(reportRefs.expenses, input);
+			if (changed === "joined account") {
+				await f.t
+					.withIdentity({ subject: "report-owner" })
+					.mutation(api.accounts.update, {
+						accountId: f.accountId,
+						name: "Renamed checking",
+					});
+			} else {
+				await f.add({
+					spentOn: changed === "matching expense" ? "shop" : "other",
+				});
+			}
+			await expect(
+				f.t.query(reportRefs.expenses, {
+					...input,
+					cursor: first.page?.nextCursor,
+				})
+			).rejects.toThrow("REVISION_CONFLICT");
+			const restarted = await f.t.query(reportRefs.expenses, input);
+			expect(restarted.totals.expenseCount).toBe(
+				changed === "matching expense" ? 7 : 6
+			);
+		}
+	);
+	it("accepts exactly 5000 owned expense sources but refuses a narrow totals-only selection beyond that bound", async () => {
+		const f = await fixture();
+		await f.t.run(async (ctx) => {
+			await forEachSequential(
+				Array.from({ length: 5000 }).keys(),
+				async (index) => {
+					await ctx.db.insert("expenses", {
+						amount: 0,
+						createdAt: index,
+						currencySnapshot: "USD",
+						date: DATE,
+						spentOn: "shop",
+						userId: f.userId,
+					});
+				}
+			);
+		});
+		const report = await f.t.query(reportRefs.expenses, {
+			...f.args,
+			includeRecent: false,
+		});
+		expect(report.coverage).toMatchObject({
+			expensesScanned: 5000,
+			full: true,
+		});
+		expect(report.totals).toMatchObject({
+			expenseCount: 5000,
+			groups: [{ currency: "USD", spent: 0 }],
+		});
+		await f.add({ amount: 1, spentOn: "other" });
+		await expect(
+			f.t.query(reportRefs.expenses, {
+				...f.args,
+				includeRecent: false,
+				query: "absent",
+			})
+		).rejects.toThrow("RESOURCE_LIMIT_EXCEEDED");
 	});
 });
 

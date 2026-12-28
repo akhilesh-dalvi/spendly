@@ -58,7 +58,7 @@ Deferred: 49 · —: 51.** These count affected feature rows, not unique tasks;
 summary gap/release rows are not added again. Validation is still required after
 code changes; the nine 🧪 rows are specifically validation-only work.
 
-**Original P1 sequence: 6/23 locally complete — F001 (`0aa6ec2`), F002 (`b43a3da`), F003 (`af9bf56`), F004 (read-only scope), F005 (read-only browsing), F008 (read-only comparison); 17 remaining.**
+**Original P1 sequence: 7/23 locally complete — F001 (`0aa6ec2`), F002 (`b43a3da`), F003 (`af9bf56`), F004 (read-only scope), F005 (read-only browsing), F008 (read-only comparison), F023 (read-only filtered totals); 16 remaining.**
 A **✅ Local complete** marker means the agreed feature slice is implemented,
 reviewed and committed. It does not complete shared gaps such as G01 or claim
 rollout, unrestricted legacy-data compatibility, or actual-host acceptance.
@@ -68,7 +68,7 @@ sequentially. Any item-specific thread must reuse that existing P1 checkout,
 not create another worktree. Explain the next user flow first, wait for approval
 before implementation, and commit only the current item's changes when asked.
 Update the local-completion markers without treating host validation as complete.
-Next in the original sequence: **P1 7/23 — F023**.
+Next in the original sequence: **P1 8/23 — F027**.
 
 Historical Web/CLI deferrals remain documented. These are proposed planning
 decisions, not permission to implement, deploy, publish or change live records.
@@ -257,7 +257,7 @@ G01/G06 where stored evidence or metadata is absent.
 | F020 | P2 (CLI) | Sort expenses by date or amount using a dedicated control | ✅ | ❌ | Code† | Date and amount sorting; amount sorting requires an explicit currency. CLI control was previously deferred. Sources E. CLI previously deferred. |
 | F021 | — | Paginate expense history | ✅ | ✅ | Code | Owned reads, structured filters and cursor pagination; counts explicitly distinguish page from full results. Sources E. |
 | F022 | — | Read the number of loaded/listed expenses | ✅ | ✅ | Code | Owned reads, structured filters and cursor pagination; counts explicitly distinguish page from full results. Sources E. |
-| F023 | P1 | View a filtered expense total directly | ✅ | ✅ | Partial | Complete bounded report totals exist, but money evidence/grouping differs from preferred-label totals; G01. Sources E/R. |
+| F023 | P1 · ✅ local scope | View a filtered expense total directly | ✅ | ✅ | Partial | Accepted read-only slice verifies the existing complete bounded expense report, including totals-only reads; no new tool or financial logic. Fourteen added cases in [report tests](../../packages/backend/convex/mcp/reports.test.ts) and [SDK/HTTP tests](../../packages/backend/convex/mcp/report-http.test.ts), plus extended review-scope coverage, verify the fictional 500 + 300 + 200 = 1,000 INR flow, selector intersections, ALL-tags/note-only matching, date boundaries, cross-cycle/cycleless and legacy category-only records, null assignments, complete versus page counts, empty list pages, exact zero/no matches, separate currency groups, unknown/unsafe selected money, the 5,000-source bound and stale continuations. Cycle owner confirmation does not authorize filtered reports. Web's capped loaded totals and CLI's bounded preferred-label totals remain distinct; native behavior is unchanged. All 3,434 tests and coverage gates pass; typechecks, touched-file lint, hooks, secret-loader tests and Knip pass. Existing 447 repository lint errors still block check:pr. Shared G01 and actual-host acceptance/rollout remain open. Sources E/R. |
 | F024 | Deferred | Remove individual expense filter pills or clear all filters/search | ✅ | ❌ | N/A | Web filter widgets/routes; equivalent selectors are tool arguments. Sources E. |
 | F025 | Deferred | Open account-filtered or Uncategorized history through a URL | ✅ | ❌ | N/A | Web filter widgets/routes; equivalent selectors are tool arguments. Sources E. |
 | F026 | — | Search account/category/tag selectors while entering an expense | ✅ | ✅ | Code | Dedicated bounded choice/discovery tools; host supplies the interaction, not a web picker. Sources E/K/A/T. |
