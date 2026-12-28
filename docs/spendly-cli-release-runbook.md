@@ -2,7 +2,8 @@
 
 ## Release invariants
 
-- Release only reviewed `master` commits with successful CLI release readiness CI.
+- Release only reviewed `master` commits with successful CLI release readiness and
+  CLI macOS readiness runs.
 - Keep the package version, shrinkwrap, `v<VERSION>` tag, GitHub Release and
   `spendly-<VERSION>.tgz` consistent. Continue using `0.x` versions until a
   separate stability decision approves `1.0.0`.
@@ -28,7 +29,11 @@
    required migrations using reviewed maintenance functions and their returned
    cursors; record aggregate results, not row contents. Verify production OAuth
    configuration and the expired-capability cleanup cron when affected.
-4. Merge the reviewed source and wait for its successful `master` readiness run.
+4. Merge the reviewed source and wait for its successful `master` runs of
+   [CLI release readiness](../.github/workflows/cli-ci.yml) and
+   [CLI macOS readiness](../.github/workflows/cli-macos.yml). If GitHub has no Mac
+   available, the macOS job is retried up to three times; after that, re-run the
+   failed job on the same run. A manually dispatched run does not count.
    Dispatch [CLI release candidate](../.github/workflows/cli-release-candidate.yml)
    from `master`, supplying the exact package version.
 5. Retain the tarball, `SHA256SUMS` and `SOURCE_COMMIT` together. Verify the

@@ -158,14 +158,15 @@ jobs:
           test "$WEB_BUILD_RESULT" = success
 
   cli-platforms:
-    name: CLI (${{ matrix.os }}, Node.js ${{ matrix.node }})
+    # macOS runs in cli-macos.yml, which gates releases instead of pull requests.
+    name: CLI (ubuntu-latest, Node.js ${{ matrix.node }})
     strategy:
       fail-fast: false
-      # PRs cover both supported Node versions and operating systems with two jobs.
-      # Master pushes and manual runs retain the full release-readiness matrix.
+      # PRs cover the oldest supported Node version; static checks and coverage use 24.
+      # Master pushes and manual runs cover both.
       matrix:
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"ubuntu-latest","node":22},{"os":"macos-latest","node":24}]' || '[{"os":"ubuntu-latest","node":22},{"os":"ubuntu-latest","node":24},{"os":"macos-latest","node":22},{"os":"macos-latest","node":24}]') }}
-    runs-on: ${{ matrix.os }}
+        node: ${{ fromJSON(github.event_name == 'pull_request' && '[22]' || '[22, 24]') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
