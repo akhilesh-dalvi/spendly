@@ -20,7 +20,7 @@ const sections = [
 		title: "What analytics sends",
 	},
 	{
-		body: "Optional analytics uses the EU PostHog service. Browser consent has a fixed six-month expiry from your choice, not a rolling expiry extended by visits. Expiry or a revised notice requires a new choice. Our intended vendor event-retention limit is 12 months; this must be configured and verified with the vendor and is not a confirmed deletion guarantee. Local consent expiry does not erase events already sent to PostHog.",
+		body: "Optional analytics uses the EU PostHog service. Browser consent has a fixed six-month expiry from your choice, not a rolling expiry extended by visits. Expiry or a revised notice requires a new choice. Analytics events expire after 12 months. PostHog deletes expired events in batches, so removal can take longer, and deleted events can remain in its backups for about two weeks. Local consent expiry does not erase events already sent to PostHog.",
 		title: "Provider and retention",
 	},
 	{
@@ -75,16 +75,20 @@ export default function PrivacyPage() {
 						explains command-line usage and analytics controls.
 					</p>
 					<p>
-						Spendly's existing support channel is{" "}
+						For privacy questions or requests, email{" "}
+						<a className="underline" href="mailto:akhilesh@akhileshdalvi.com">
+							akhilesh@akhileshdalvi.com
+						</a>
+						. You can delete your signed-in analytics yourself in Settings. For
+						other problems, use{" "}
 						<a
 							className="underline"
 							href="https://github.com/akhilesh-dalvi/spendly/issues"
 						>
 							GitHub issues
 						</a>
-						. Do not post account identifiers, financial records, or other
-						private information in public issues. Signed-in analytics erasure
-						should be requested through Settings.
+						. They are public, so do not post account identifiers, financial
+						records, or other private information there.
 					</p>
 				</section>
 			</div>
