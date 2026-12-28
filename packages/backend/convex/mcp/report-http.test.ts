@@ -11,6 +11,7 @@ import type { Id } from "../_generated/dataModel";
 import { forEachSequential } from "../lib/async";
 import schema from "../schema";
 import { modules } from "../test.setup";
+import { categoryDetailSchema } from "./categoryReadContracts";
 import type { CycleMoneyReview } from "./cycleMoneyReviewContracts";
 import { expensePageSchema } from "./expenseReadContracts";
 import { sha256 } from "./oauth";
@@ -283,6 +284,200 @@ const commit = async (client: Client, operationId: string) =>
 			})
 		).structuredContent
 	).results[0];
+const readCategoryBudget = async (client: Client, categoryId: string) =>
+	categoryReportSchema.parse(
+		(
+			await client.callTool({
+				arguments: { categoryId, referenceDate: "2026-01-15" },
+				name: "spendly_category_report",
+			})
+		).structuredContent
+	);
+
+describe("F060 category budget metrics over SDK/HTTP", () => {
+	it.each(["web", "cli"] as const)(
+		"shows the 40%% Groceries budget, then recomputes it after %s expense and plan edits",
+		async (surface) => {
+			const f = await fixture();
+			vi.stubEnv("CLERK_JWT_ISSUER_DOMAIN", "https://clerk.test");
+			const owner = f.t.withIdentity({
+				azp: "https://spendly.test",
+				issuer: "https://clerk.test",
+				subject: "report-sdk-owner",
+			});
+			await owner.mutation(api.users.updateCurrency, { currency: "INR" });
+			const { categoryId, expenseId } = await f.t.run(async ({ db }) => {
+				const id = await db.insert("categories", {
+					createdAt: Date.now(),
+					cycleId: f.cycleId,
+					name: "Groceries",
+					order: 3,
+					planCurrencySnapshot: "INR",
+					plannedAmount: 5000,
+					userId: f.userId,
+				});
+				const expense = {
+					categoryId: id,
+					createdAt: Date.now(),
+					currencySnapshot: "INR",
+					cycleId: f.cycleId,
+					userId: f.userId,
+				};
+				const first = await db.insert("expenses", {
+					...expense,
+					amount: 1250,
+					date: "2026-01-01",
+				});
+				await db.insert("expenses", {
+					...expense,
+					amount: 750,
+					date: "2026-01-31",
+				});
+				return { categoryId: id, expenseId: first };
+			});
+			const client = await f.connect("read");
+			try {
+				const beforeRead = await f.money();
+				const report = await readCategoryBudget(client, categoryId);
+				expect(report.category).toMatchObject({
+					cycle: { id: f.cycleId, name: "January" },
+					id: categoryId,
+					name: "Groceries",
+				});
+				expect(report.coverage.full).toBe(true);
+				expect(report.actualAndPlan).toMatchObject({
+					expenseCount: 2,
+					groups: [
+						{
+							budgetStatus: "under_budget",
+							currency: "INR",
+							planned: 5000,
+							progressPercent: 40,
+							remaining: 3000,
+							spent: 2000,
+						},
+					],
+				});
+				expect(await f.money()).toEqual(beforeRead);
+				const web = await owner.query(api.aggregations.getCycleSummary, {
+					cycleId: f.cycleId,
+				});
+				expect(
+					web.categoryStats.find((row) => row.categoryId === categoryId)
+				).toMatchObject({
+					diff: 3000,
+					planned: 5000,
+					progress: 40,
+					spent: 2000,
+				});
+				const cli = await owner.query(api.cli.v1.resources.getSummary, {
+					cycleId: f.cycleId,
+					today: "2026-01-15",
+				});
+				expect(
+					cli.categories.find((row) => row.categoryId === categoryId)
+				).toMatchObject({
+					difference: 3000,
+					planned: 5000,
+					progressPercent: 40,
+					spent: 2000,
+				});
+				if (surface === "web") {
+					await owner.mutation(api.expenses.update, {
+						amount: 5250,
+						id: expenseId,
+					});
+				} else {
+					await owner.mutation(api.cli.v1.expenses.update, {
+						amount: 5250,
+						expectedRevision: 1,
+						expenseId,
+						idempotencyKey: "f060-expense",
+					});
+				}
+				const afterExpense = await readCategoryBudget(client, categoryId);
+				expect(afterExpense.actualAndPlan.groups).toMatchObject([
+					{
+						currency: "INR",
+						planned: 5000,
+						progressPercent: 120,
+						remaining: -1000,
+						spent: 6000,
+					},
+				]);
+				if (surface === "web") {
+					await owner.mutation(api.categories.update, {
+						id: categoryId,
+						plannedAmount: 4000,
+					});
+				} else {
+					const input = { categoryId, plannedAmount: 4000 };
+					const preview = await owner.query(
+						api.cli.v1.resources.previewCategoryEdit,
+						input
+					);
+					await owner.mutation(api.cli.v1.resources.editCategory, {
+						...input,
+						expectedEditSnapshot: preview.editSnapshot,
+						idempotencyKey: "f060-plan",
+					});
+				}
+				const afterPlan = await readCategoryBudget(client, categoryId);
+				expect(afterPlan.actualAndPlan.groups).toMatchObject([
+					{
+						budgetStatus: "overspent",
+						currency: "INR",
+						over: 2000,
+						planned: 4000,
+						progressPercent: 150,
+						remaining: -2000,
+						spent: 6000,
+					},
+				]);
+			} finally {
+				await client.close();
+			}
+		}
+	);
+
+	it("keeps category amounts recorded in USD after native displays switch to an INR label", async () => {
+		const f = await fixture();
+		vi.stubEnv("CLERK_JWT_ISSUER_DOMAIN", "https://clerk.test");
+		const owner = f.t.withIdentity({
+			azp: "https://spendly.test",
+			issuer: "https://clerk.test",
+			subject: "report-sdk-owner",
+		});
+		const client = await f.connect("read");
+		try {
+			const before = await readCategoryBudget(client, f.categoryId);
+			expect(before.actualAndPlan.groups).toMatchObject([
+				{
+					currency: "USD",
+					planned: 0.1,
+					progressPercent: 200,
+					remaining: -0.1,
+					spent: 0.2,
+				},
+			]);
+			await owner.mutation(api.users.updateCurrency, { currency: "INR" });
+			expect(await owner.query(api.users.get, {})).toMatchObject({
+				currency: "INR",
+			});
+			expect(
+				await owner.query(api.cli.v1.context.get, { date: "2026-01-15" })
+			).toMatchObject({ currency: "INR" });
+			const after = await readCategoryBudget(client, f.categoryId);
+			expect(after.actualAndPlan).toEqual(before.actualAndPlan);
+			expect(after.moneySource).toBe(
+				"persisted_expense_and_plan_snapshots_only"
+			);
+		} finally {
+			await client.close();
+		}
+	});
+});
+
 describe("Phase 9 report and preference SDK integration", () => {
 	it("keeps reports/preferences independent and advertises all 57 tools under their own flags", async () => {
 		const f = await fixture(false, false);
@@ -1051,6 +1246,22 @@ describe("Phase 9 report and preference SDK integration", () => {
 				code: "MONEY_CURRENCY_UNKNOWN",
 			});
 			expect(category.structuredContent).not.toHaveProperty("actualAndPlan");
+			const detail = categoryDetailSchema.parse(
+				(
+					await client.callTool({
+						arguments: { categoryId: f.nextCategoryId },
+						name: "spendly_get_category",
+					})
+				).structuredContent
+			);
+			expect(detail.category).toMatchObject({
+				plan: { amount: 0.5, available: true, currency: "USD" },
+				usage: {
+					complete: true,
+					expenseCount: 1,
+					totals: [{ amount: 0.3, currency: "USD" }],
+				},
+			});
 			const cycle = cycleReportSchema.parse(
 				(
 					await client.callTool({

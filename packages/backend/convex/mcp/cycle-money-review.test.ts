@@ -409,6 +409,8 @@ it("exposes a reviewed category budget through the cycle report without upgradin
 					{
 						currency: "INR",
 						planned: 10_000,
+						progressPercent: 20,
+						progressState: "percentage",
 						remaining: 8000,
 						spent: 2000,
 					},

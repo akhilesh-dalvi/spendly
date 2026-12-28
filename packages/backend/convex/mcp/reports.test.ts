@@ -8,6 +8,7 @@ import type { Doc } from "../_generated/dataModel";
 import { forEachSequential } from "../lib/async";
 import schema from "../schema";
 import { modules } from "../test.setup";
+import { categoryReadRefs } from "./categoryReads";
 import { reportsEnabled } from "./config";
 import { encodeExpenseCursor } from "./expenseReadHelpers";
 import {
@@ -1057,6 +1058,262 @@ describe("category-type spending and plans", () => {
 	});
 });
 
+describe("F060 standalone category budget metrics", () => {
+	it.each([
+		{
+			actual: undefined,
+			plan: undefined,
+			progress: null,
+			remaining: null,
+			state: null,
+		},
+		{
+			actual: 1,
+			plan: undefined,
+			progress: null,
+			remaining: null,
+			state: "no_plan",
+		},
+		{
+			actual: undefined,
+			plan: 0,
+			progress: null,
+			remaining: 0,
+			state: "zero_plan",
+		},
+		{ actual: 1, plan: 0, progress: null, remaining: -1, state: "unbounded" },
+		{
+			actual: undefined,
+			plan: 10,
+			progress: 0,
+			remaining: 10,
+			state: "percentage",
+		},
+		{ actual: 0, plan: 10, progress: 0, remaining: 10, state: "percentage" },
+	])(
+		"keeps spending $actual, plan $plan and utilization state $state distinct",
+		async ({ actual, plan, progress, remaining, state }) => {
+			const f = await fixture();
+			const categoryId = await f.category({
+				planCurrencySnapshot: plan === undefined ? undefined : "USD",
+				plannedAmount: plan,
+			});
+			if (actual !== undefined) {
+				await f.add({ amount: actual, categoryId });
+			}
+			const { actualAndPlan } = await f.t.query(reportRefs.category, {
+				...f.args,
+				categoryId,
+			});
+			expect(actualAndPlan).toMatchObject({
+				categoryCount: 1,
+				expenseCount: actual === undefined ? 0 : 1,
+				groups:
+					state === null
+						? []
+						: [
+								{
+									currency: "USD",
+									planned: plan ?? null,
+									progressPercent: progress,
+									progressState: state,
+									remaining,
+									spent: actual ?? 0,
+								},
+							],
+				planState: plan === undefined ? "none" : "complete",
+			});
+		}
+	);
+
+	it("keeps hidden and same-name category IDs distinct and applies inclusive/exclusive dates only to filtered spending", async () => {
+		const f = await fixture();
+		const categoryId = await f.category({
+			isHidden: true,
+			name: "Food",
+			planCurrencySnapshot: "USD",
+			plannedAmount: 2,
+		});
+		const prior = await f.category({ cycleId: f.priorCycleId, name: "Food" });
+		// Unknown money on a different ID must not affect the selected budget.
+		await f.add({ amount: 9, currencySnapshot: undefined });
+		await f.add({
+			amount: 8,
+			categoryId: prior,
+			cycleId: f.priorCycleId,
+			date: "2026-02-28",
+		});
+		await f.add({ amount: 7, categoryId: undefined }); // Unassigned in the selected cycle.
+		const first = await f.add({ amount: 0.1, categoryId, date: "2026-03-01" });
+		await f.add({ amount: 0.2, categoryId, date: "2026-03-31" });
+		const report = await f.t.query(reportRefs.category, {
+			...f.args,
+			categoryId,
+			fromDate: "2026-03-01",
+			toDate: "2026-03-31",
+		});
+		expect(report.category).toMatchObject({
+			cycle: { id: f.cycleId },
+			id: categoryId,
+			isHidden: true,
+		});
+		expect(report.actualAndPlan).toMatchObject({
+			expenseCount: 2,
+			groups: [
+				{
+					currency: "USD",
+					planned: 2,
+					progressPercent: 15,
+					remaining: 1.7,
+					spent: 0.3,
+				},
+			],
+		});
+		expect(report.filteredExpenses).toMatchObject({
+			expenseCount: 1,
+			groups: [{ planned: null, progressPercent: null, spent: 0.1 }],
+		});
+		expect(report.recentActivity.map((row) => row.id)).toEqual([first]);
+		expect(report.prior).toMatchObject({
+			actual: { groups: [{ planned: null, spent: 8 }] },
+			sourceCategoryIds: [prior],
+		});
+	});
+
+	it("does not turn INR spending against a USD plan into an overall utilization percentage", async () => {
+		const f = await fixture();
+		await f.add({ amount: 2, currencySnapshot: "INR" });
+		const { actualAndPlan, moneySource } = await f.t.query(
+			reportRefs.category,
+			{
+				...f.args,
+				categoryId: f.categoryId,
+			}
+		);
+		expect(moneySource).toBe("persisted_expense_and_plan_snapshots_only");
+		expect(actualAndPlan.groups).toMatchObject([
+			{
+				currency: "INR",
+				planned: null,
+				progressPercent: null,
+				remaining: null,
+				spent: 2,
+			},
+			{
+				currency: "USD",
+				planned: 10,
+				progressPercent: 0,
+				remaining: 10,
+				spent: 0,
+			},
+		]);
+	});
+
+	it.each([
+		{ currency: undefined, error: "MONEY_CURRENCY_UNKNOWN" },
+		{ currency: "XXX", error: "MONEY_CURRENCY_UNSUPPORTED" },
+	])(
+		"withholds category totals for $error even when activity filters would omit the linked expense",
+		async ({ currency, error }) => {
+			const f = await fixture();
+			await f.add({ amount: 2 });
+			await f.add({ amount: 0, currencySnapshot: currency });
+			await expect(
+				f.t.query(reportRefs.category, {
+					...f.args,
+					categoryId: f.categoryId,
+					currency: "USD",
+				})
+			).rejects.toThrow(error);
+		}
+	);
+
+	it.each([
+		{ currency: undefined, error: "MONEY_CURRENCY_UNKNOWN" },
+		{ currency: "XXX", error: "MONEY_CURRENCY_UNSUPPORTED" },
+	])(
+		"does not treat a stored zero plan with $error as unset or borrow the expense currency",
+		async ({ currency, error }) => {
+			const f = await fixture();
+			const categoryId = await f.category({
+				planCurrencySnapshot: currency,
+				plannedAmount: 0,
+			});
+			await f.add({ amount: 2, categoryId });
+			await expect(
+				f.t.query(reportRefs.category, { ...f.args, categoryId })
+			).rejects.toThrow(error);
+		}
+	);
+
+	it("reports 501 linked expenses exactly when category detail refuses the selection and activity is capped at five", async () => {
+		const f = await fixture();
+		await f.t.run(async ({ db }) => {
+			await forEachSequential(Array.from({ length: 501 }).keys(), async () => {
+				await db.insert("expenses", {
+					amount: 1,
+					categoryId: f.categoryId,
+					createdAt: 1,
+					currencySnapshot: "USD",
+					cycleId: f.cycleId,
+					date: DATE,
+					userId: f.userId,
+				});
+			});
+		});
+		const selection = { ...f.credential, categoryId: f.categoryId };
+		await expect(f.t.query(categoryReadRefs.get, selection)).rejects.toThrow(
+			"RESOURCE_LIMIT_EXCEEDED"
+		);
+		const report = await f.t.query(reportRefs.category, {
+			...selection,
+			referenceDate: DATE,
+		});
+		expect(report.coverage).toMatchObject({ expensesScanned: 501, full: true });
+		expect(report.recentActivity).toHaveLength(5);
+		expect(report.actualAndPlan).toMatchObject({
+			expenseCount: 501,
+			groups: [
+				{
+					currency: "USD",
+					planned: 10,
+					progressPercent: 5010,
+					remaining: -491,
+					spent: 501,
+				},
+			],
+		});
+	});
+
+	it("rejects oversized activity without truncating it; requesting five recent rows recovers the same full metrics", async () => {
+		const f = await fixture();
+		await forEachSequential(Array.from({ length: 10 }).keys(), async () => {
+			await f.add({ spentOn: "界".repeat(1500) });
+		});
+		const selection = { ...f.args, categoryId: f.categoryId };
+		await expect(
+			f.t.query(reportRefs.category, { ...selection, recentLimit: 10 })
+		).rejects.toThrow("RESOURCE_LIMIT_EXCEEDED");
+		const report = await f.t.query(reportRefs.category, {
+			...selection,
+			recentLimit: 5,
+		});
+		expect(report.recentActivity).toHaveLength(5);
+		expect(report.actualAndPlan).toMatchObject({
+			expenseCount: 10,
+			groups: [
+				{
+					budgetStatus: "at_budget",
+					planned: 10,
+					progressPercent: 100,
+					remaining: 0,
+					spent: 10,
+				},
+			],
+		});
+	});
+});
+
 describe("category prior actuals and filtered expense reports", () => {
 	it("uses nearest strictly earlier start, merges prior names with source IDs and never copies plans into actuals", async () => {
 		const f = await fixture();
@@ -1594,6 +1851,9 @@ describe("filtered expense totals (F023)", () => {
 			expenseCount: 5000,
 			groups: [{ currency: "USD", spent: 0 }],
 		});
+		const categoryInput = { ...f.args, categoryId: f.categoryId };
+		const before = await f.t.query(reportRefs.category, categoryInput);
+		expect(before.actualAndPlan.expenseCount).toBe(0);
 		await f.add({ amount: 1, spentOn: "other" });
 		await expect(
 			f.t.query(reportRefs.expenses, {
@@ -1602,6 +1862,18 @@ describe("filtered expense totals (F023)", () => {
 				query: "absent",
 			})
 		).rejects.toThrow("RESOURCE_LIMIT_EXCEEDED");
+		await expect(f.t.query(reportRefs.category, categoryInput)).rejects.toThrow(
+			"RESOURCE_LIMIT_EXCEEDED"
+		);
+		const detail = await f.t.query(categoryReadRefs.get, {
+			...f.credential,
+			categoryId: f.categoryId,
+		});
+		expect(detail.category.usage).toMatchObject({
+			complete: true,
+			expenseCount: 1,
+			totals: [{ amount: 1, currency: "USD" }],
+		});
 	});
 });
 
