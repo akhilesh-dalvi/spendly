@@ -95,6 +95,9 @@ production installs, source archives without Git, and `LEFTHOOK=0`.
   consumers; shared configuration changes check all workspaces. Knip scans the
   full repository when relevant files change.
 - CI additionally checks production builds, dependency audits, and packages.
+- Pull requests run on Linux only. macOS runs on `master` and gates CLI releases.
+  For keychain, browser-login, or other platform-specific changes, also run
+  `gh workflow run cli-macos.yml --ref <branch>` before merging.
 
 See `lefthook.yml` for triggers. A deliberate `LEFTHOOK=0` bypass does not
 remove the obligation to verify before merging.
