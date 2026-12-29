@@ -333,6 +333,39 @@ describe("cycles index route", () => {
 		expect(cycleNames()).toEqual([]);
 	});
 
+	it("reminds of the next cycle only near the end, until it exists", () => {
+		fixture(api.cycles.list, [current, past]);
+		const view = render(<CyclesPage />);
+		expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+		vi.setSystemTime(new Date(2026, 6, 29, 12));
+		view.rerender(<CyclesPage />);
+		const reminder = screen.getByRole("status");
+		expect(reminder).toHaveTextContent("July budget has 3 days left");
+		expect(reminder).toHaveTextContent("There's no cycle after it yet.");
+		expect(
+			within(reminder).getByRole("link", { name: "Create August 2026" })
+		).toHaveAttribute("href", "/cycles/new");
+
+		vi.setSystemTime(new Date(2026, 6, 31, 12));
+		view.rerender(<CyclesPage />);
+		expect(reminder).toHaveTextContent("July budget ends today");
+
+		fixture(api.cycles.list, [upcoming, current, past]);
+		view.rerender(<CyclesPage />);
+		expect(screen.queryByRole("status")).not.toBeInTheDocument();
+	});
+
+	it("says when no cycle covers today", () => {
+		fixture(api.cycles.list, [past]);
+		render(<CyclesPage />);
+		const reminder = screen.getByRole("status");
+		expect(reminder).toHaveTextContent("No cycle covers today");
+		expect(
+			within(reminder).getByRole("link", { name: "Create July 2026" })
+		).toBeVisible();
+	});
+
 	it("finds cycles by name or date and can clear the search", async () => {
 		const user = userEvent.setup();
 		render(<CyclesPage />);

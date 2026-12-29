@@ -1,6 +1,7 @@
 import { format } from "date-fns";
 import { describe, expect, it } from "vitest";
 import {
+	findEndingCycle,
 	findOverlap,
 	formatCycleDates,
 	getCycleLength,
@@ -101,5 +102,22 @@ describe("cycle dates", () => {
 		const range = suggestCycleDates(cycles, new Date(2026, 11, 29, 12));
 		expect(format(range.from, "yyyy-MM-dd")).toBe(from);
 		expect(format(range.to, "yyyy-MM-dd")).toBe(to);
+	});
+
+	it.each([
+		["a week before the end", new Date(2026, 11, 25), december],
+		["on the last day", new Date(2026, 11, 31, 23), december],
+		["earlier than that", new Date(2026, 11, 24), undefined],
+		["once nothing covers today", new Date(2027, 0, 1), null],
+	])("reminds of a missing next cycle: %s", (_, today, expected) => {
+		expect(findEndingCycle([december], today)).toBe(expected);
+	});
+
+	it("needs no reminder once the next cycle exists, but a gap does", () => {
+		const today = new Date(2026, 11, 29);
+		const january = cycle("2027-01-01", "2027-02-01");
+		expect(findEndingCycle([january, december], today)).toBeUndefined();
+		const later = cycle("2027-01-05", "2027-02-05");
+		expect(findEndingCycle([later, december], today)).toBe(december);
 	});
 });

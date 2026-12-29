@@ -94,3 +94,28 @@ export function suggestCycleDates(cycles: CycleDates[], today = new Date()) {
 		to: next ? min([lastDay, getLastDay(next.startDate)]) : lastDay,
 	};
 }
+
+/** Long enough to plan the next cycle, short enough not to nag. */
+const REMINDER_DAYS = 7;
+
+/**
+ * The cycle about to end with nothing after it, `null` when no cycle covers
+ * today, or undefined when there is nothing to remind of.
+ */
+export function findEndingCycle<TCycle extends CycleDates>(
+	cycles: TCycle[],
+	today = new Date()
+): TCycle | null | undefined {
+	const current = cycles.find(
+		(cycle) => getCyclePeriod(cycle, toDay(today)) === "current"
+	);
+	if (!current) {
+		return null;
+	}
+	const isFollowed = cycles.some(
+		(cycle) => cycle.startDate === current.endDate
+	);
+	return isFollowed || getDaysLeft(current, today) > REMINDER_DAYS
+		? undefined
+		: current;
+}

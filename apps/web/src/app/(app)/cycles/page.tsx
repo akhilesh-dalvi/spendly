@@ -4,9 +4,11 @@ import { api } from "@spendly/backend/convex/_generated/api";
 import type { Doc } from "@spendly/backend/convex/_generated/dataModel";
 import { useQueries, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
+import { format } from "date-fns";
 import {
 	Banknote,
 	Calendar,
+	CalendarClock,
 	CalendarRange,
 	ChevronLeft,
 	CircleCheck,
@@ -21,6 +23,7 @@ import { type ReactNode, Suspense, useCallback, useMemo } from "react";
 import { ActionSourceIndicator } from "@/components/action-source-indicator";
 import { CountFilter } from "@/components/count-filter";
 import { StatusBadge } from "@/components/status-badge";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { DataTable } from "@/components/ui/data-table";
 import type { DataTableColumn } from "@/components/ui/data-table-columns";
@@ -32,10 +35,12 @@ import { useCurrency } from "@/hooks/use-currency";
 import { useSavedSearch } from "@/hooks/use-saved-search";
 import {
 	type CyclePeriod,
+	findEndingCycle,
 	formatCycleDates,
 	getCycleLength,
 	getCyclePeriod,
 	getDaysLeft,
+	suggestCycleDates,
 } from "@/lib/cycle-dates";
 import { cn } from "@/lib/utils";
 
@@ -466,6 +471,46 @@ function CyclesTable({ cycles }: { cycles: CycleRow[] }) {
 	);
 }
 
+/** Without a next cycle, new expenses would have no plan or categories. */
+function NextCycleReminder({ cycles }: { cycles: CycleRow[] }) {
+	const ending = findEndingCycle(cycles);
+	if (ending === undefined) {
+		return null;
+	}
+	// The form suggests the same dates and name.
+	const nextName = format(suggestCycleDates(cycles).from, "MMMM yyyy");
+	const daysLeft = ending ? getDaysLeft(ending) : 0;
+	let title = "No cycle covers today";
+	if (ending) {
+		title =
+			daysLeft === 1
+				? `${ending.name} ends today`
+				: `${ending.name} has ${countDays(daysLeft)} left`;
+	}
+	return (
+		<Alert
+			className="sm:has-[>svg]:grid-cols-[calc(var(--spacing)*4)_1fr_auto]"
+			role="status"
+		>
+			<CalendarClock />
+			<AlertTitle>{title}</AlertTitle>
+			<AlertDescription>
+				{ending
+					? "There's no cycle after it yet."
+					: "Expenses you add now have no budget until you create one."}
+			</AlertDescription>
+			<Button
+				asChild
+				className="col-start-2 max-sm:mt-2 max-sm:justify-self-start sm:col-start-3 sm:row-span-2 sm:row-start-1 sm:self-center"
+				size="sm"
+				variant="outline"
+			>
+				<Link href="/cycles/new">Create {nextName}</Link>
+			</Button>
+		</Alert>
+	);
+}
+
 function CyclesPageContent() {
 	const cycles = useCycleRows();
 
@@ -491,7 +536,12 @@ function CyclesPageContent() {
 			/>
 		);
 	} else {
-		content = <CyclesTable cycles={cycles} />;
+		content = (
+			<div className="flex flex-col gap-4">
+				<NextCycleReminder cycles={cycles} />
+				<CyclesTable cycles={cycles} />
+			</div>
+		);
 	}
 
 	return (
