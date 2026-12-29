@@ -3,6 +3,12 @@ import type { Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { scheduleAnalyticsOutcome } from "./domain/analyticsQueue";
 import {
+	addUnassignedExpenses,
+	haveDatesChanged,
+	moveOutExpenses,
+	previewCycleDates,
+} from "./domain/cycleExpenses";
+import {
 	commitCycleCreate,
 	commitCycleDelete,
 	commitCycleUpdate,
@@ -10,6 +16,7 @@ import {
 	prepareCycleDelete,
 	prepareCycleUpdate,
 } from "./domain/cycleOperations";
+import { validateLocalDate } from "./domain/dates";
 import {
 	findCycleForDate,
 	getCurrentUser,
@@ -52,7 +59,9 @@ export const create = mutation({
 			...args,
 			endDateExclusive: args.endDate,
 		});
-		return await commitCycleCreate(ctx, user._id, prepared, "web");
+		const cycle = await commitCycleCreate(ctx, user._id, prepared, "web");
+		await addUnassignedExpenses(ctx, cycle);
+		return cycle;
 	},
 });
 
@@ -79,10 +88,14 @@ export const saveOnboardingCycle = mutation({
 				savedCycleId,
 				input
 			);
-			cycleId = (await commitCycleUpdate(ctx, prepared, "web"))._id;
+			const cycle = await commitCycleUpdate(ctx, prepared, "web");
+			await addUnassignedExpenses(ctx, cycle);
+			cycleId = cycle._id;
 		} else {
 			const prepared = await prepareCycleCreate(ctx, user._id, input);
-			cycleId = (await commitCycleCreate(ctx, user._id, prepared, "web"))._id;
+			const cycle = await commitCycleCreate(ctx, user._id, prepared, "web");
+			await addUnassignedExpenses(ctx, cycle);
+			cycleId = cycle._id;
 		}
 		await ctx.db.patch(user._id, {
 			onboardingCycleId: cycleId,
@@ -106,6 +119,8 @@ export const update = mutation({
 	args: {
 		endDate: v.optional(v.string()),
 		id: v.id("expense_cycles"),
+		/** Without this, expenses outside the new dates stay in the cycle. */
+		moveOutExpenses: v.optional(v.boolean()),
 		name: v.optional(v.string()),
 		startDate: v.optional(v.string()),
 	},
@@ -116,7 +131,16 @@ export const update = mutation({
 			name: args.name,
 			startDate: args.startDate,
 		});
-		return await commitCycleUpdate(ctx, prepared, "web");
+		const { after, before } = prepared;
+		const datesChanged = haveDatesChanged(before, after);
+		if (datesChanged && args.moveOutExpenses) {
+			await moveOutExpenses(ctx, before, after);
+		}
+		const cycle = await commitCycleUpdate(ctx, prepared, "web");
+		if (datesChanged) {
+			await addUnassignedExpenses(ctx, after);
+		}
+		return cycle;
 	},
 });
 
@@ -128,6 +152,32 @@ export const remove = mutation({
 		await commitCycleDelete(ctx, user, prepared);
 		return { success: true };
 	},
+});
+
+const expenseTotalsFields = { amount: v.number(), count: v.number() };
+
+/** Which expenses would join or leave a cycle if it had these dates. */
+export const previewDates = query({
+	args: {
+		endDate: v.string(),
+		id: v.optional(v.id("expense_cycles")),
+		startDate: v.string(),
+	},
+	handler: async (ctx, args) => {
+		const user = await getCurrentUser(ctx);
+		const dates = {
+			endDate: validateLocalDate(args.endDate),
+			startDate: validateLocalDate(args.startDate),
+		};
+		const cycle = args.id
+			? await validateCycleOwnership(ctx, args.id, user._id)
+			: undefined;
+		return await previewCycleDates(ctx, user._id, dates, cycle);
+	},
+	returns: v.object({
+		joining: v.object(expenseTotalsFields),
+		leaving: v.object({ ...expenseTotalsFields, losingCategory: v.number() }),
+	}),
 });
 
 export const get = query({

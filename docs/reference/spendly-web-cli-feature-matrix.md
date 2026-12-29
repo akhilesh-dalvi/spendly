@@ -254,6 +254,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 - CLI category creation supports one category per command. An agent can run separate `categories add` commands for several categories, but they do not save as one batch. `category-types add` creates a type separately and returns its ID for a subsequent category add or edit. Batch category creation and inline type creation are deferred.
 
 - Cycles are stored with an exclusive end date, the day after the last one. Web asks for and shows the last day and converts it; the CLI takes and returns the stored `endDateExclusive`.
+- On Web, creating a cycle or changing its dates adds the expenses on those dates that have no cycle. When new dates leave expenses outside, Web asks first, then moves them to the cycle covering their day, if any, with its category of the same name or none. The CLI does neither yet: its commands say that existing expenses are not reassigned.
 - CLI P2 prioritizes built-in spending answers, provenance, and resource lifecycle actions an agent can perform on request. List-only convenience controls, repeat-entry prompts, and first-time signup and onboarding stay deferred. Deferring account-type usage and eligibility on the list does not remove the eligibility check from the delete flow.
 
 - Web expense previews are deferred for both creation and editing. Web keeps one-step saving and explains the balance effect of removing an account from a saved expense; that explanation is not a preview.

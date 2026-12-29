@@ -114,6 +114,10 @@ const categories: FunctionReturnType<typeof api.categories.list> = [
 		userId,
 	},
 ];
+const NO_IMPACT = {
+	joining: { amount: 0, count: 0 },
+	leaving: { amount: 0, count: 0, losingCategory: 0 },
+};
 beforeEach(() => {
 	vi.clearAllMocks();
 	vi.useFakeTimers({ toFake: ["Date"] });
@@ -124,6 +128,7 @@ beforeEach(() => {
 	mocks.update.mockReset().mockResolvedValue(null);
 	fixture(api.cycles.list, [source]);
 	fixture(api.categories.list, categories);
+	fixture(api.cycles.previewDates, NO_IMPACT);
 });
 afterEach(() => vi.useRealTimers());
 async function copyPrevious() {
@@ -774,6 +779,117 @@ describe("CycleForm", () => {
 		expect(
 			screen.getByRole("button", { name: "Jul 01, 2026 - Jul 31, 2026" })
 		).toBeVisible();
+	});
+
+	it("says which earlier expenses a new cycle will add", () => {
+		fixture(api.cycles.previewDates, {
+			...NO_IMPACT,
+			joining: { amount: 23_500, count: 2 },
+		});
+		const view = render(<CycleForm />);
+		expect(
+			screen.getByText(
+				"2 expenses ($23500.00) without a cycle fall in these dates and will be added."
+			)
+		).toBeVisible();
+		expect(mocks.query).toHaveBeenCalledWith(
+			getFunctionName(api.cycles.previewDates),
+			{ endDate: "2026-08-01", id: undefined, startDate: "2026-07-01" }
+		);
+		fixture(api.cycles.previewDates, NO_IMPACT);
+		view.rerender(<CycleForm />);
+		expect(screen.queryByText("will be added", { exact: false })).toBeNull();
+	});
+
+	/** Shortens June to end on the 20th. */
+	const shortenJune = async () => {
+		const interaction = userEvent.setup();
+		await interaction.click(
+			screen.getByRole("button", { name: "Jun 01, 2026 - Jun 30, 2026" })
+		);
+		await interaction.click(
+			screen.getByRole("button", { name: JUNE_20_LABEL })
+		);
+		await interaction.keyboard("{Escape}");
+		return interaction;
+	};
+	const june = (
+		<CycleForm
+			cycleId={sourceId}
+			defaultValues={{
+				endDate: "2026-07-01",
+				name: "June",
+				startDate: "2026-06-01",
+			}}
+		/>
+	);
+
+	it.each([
+		{
+			leaving: { amount: 2000, count: 1, losingCategory: 1 },
+			text: "It will leave this cycle and become Uncategorized.",
+			title: "1 expense ($2000.00) is outside the new dates",
+		},
+		{
+			leaving: { amount: 2100, count: 3, losingCategory: 2 },
+			text: "They will leave this cycle, and 2 of them will become Uncategorized.",
+			title: "3 expenses ($2100.00) are outside the new dates",
+		},
+		{
+			leaving: { amount: 50, count: 2, losingCategory: 0 },
+			text: "They will leave this cycle.",
+			title: "2 expenses ($50.00) are outside the new dates",
+		},
+	])("asks before moving out: $title", async ({ leaving, text, title }) => {
+		fixture(api.cycles.previewDates, { ...NO_IMPACT, leaving });
+		render(june);
+		const interaction = await shortenJune();
+		const save = screen.getByRole("button", { name: "Save Changes" });
+		await interaction.click(save);
+		const dialog = await screen.findByRole("alertdialog", { name: title });
+		expect(dialog).toHaveTextContent(text);
+		await interaction.click(screen.getByRole("button", { name: "Cancel" }));
+		expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+		expect(mocks.update).not.toHaveBeenCalled();
+
+		await interaction.click(save);
+		await interaction.click(
+			await screen.findByRole("button", { name: "Save and move out" })
+		);
+		await waitFor(() =>
+			expect(mocks.update).toHaveBeenCalledExactlyOnceWith({
+				endDate: "2026-06-21",
+				id: sourceId,
+				moveOutExpenses: true,
+				name: "June",
+				startDate: "2026-06-01",
+			})
+		);
+	});
+
+	it("saves shorter dates straight away when no expense is outside them", async () => {
+		render(june);
+		const interaction = await shortenJune();
+		await interaction.click(
+			screen.getByRole("button", { name: "Save Changes" })
+		);
+		await waitFor(() =>
+			expect(mocks.update).toHaveBeenCalledExactlyOnceWith({
+				endDate: "2026-06-21",
+				id: sourceId,
+				name: "June",
+				startDate: "2026-06-01",
+			})
+		);
+		expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+	});
+
+	it("waits for the check on new dates before they can be saved", async () => {
+		fixture(api.cycles.previewDates, undefined);
+		render(june);
+		expect(screen.getByRole("button", { name: "Save Changes" })).toBeEnabled();
+		await shortenJune();
+		expect(screen.getByRole("button", { name: "Save Changes" })).toBeDisabled();
 	});
 
 	it("shows the last day of a saved cycle and saves the same dates back", async () => {

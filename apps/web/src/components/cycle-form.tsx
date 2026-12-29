@@ -19,6 +19,16 @@ import {
 import type { DateRange } from "react-day-picker";
 import { toast } from "sonner";
 import { z } from "zod";
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CurrencyInput } from "@/components/ui/currency-input";
@@ -250,17 +260,110 @@ function useCycleDates(
 		};
 	}, [cycles, endDate, startDate]);
 	const dateRange = picked ? picked.range : defaultRange;
-	const overlap =
-		dateRange?.from && dateRange.to
-			? findOverlap(
-					(cycles ?? []).filter((cycle) => cycle._id !== cycleId),
-					{
-						endDate: exclusiveEndDate(format(dateRange.to, "yyyy-MM-dd")),
-						startDate: format(dateRange.from, "yyyy-MM-dd"),
+	const from = dateRange?.from;
+	const to = dateRange?.to;
+	const dates = useMemo(
+		() =>
+			from && to
+				? {
+						endDate: exclusiveEndDate(format(to, "yyyy-MM-dd")),
+						startDate: format(from, "yyyy-MM-dd"),
 					}
-				)
-			: undefined;
-	return { dateRange, defaultRange, overlap, pickRange };
+				: undefined,
+		[from, to]
+	);
+	const overlap = dates
+		? findOverlap(
+				(cycles ?? []).filter((cycle) => cycle._id !== cycleId),
+				dates
+			)
+		: undefined;
+	const hasNewDates =
+		dates !== undefined &&
+		overlap === undefined &&
+		(dates.startDate !== startDate || dates.endDate !== endDate);
+	const impact = useQuery(
+		api.cycles.previewDates,
+		hasNewDates ? { ...dates, id: cycleId } : "skip"
+	);
+	return {
+		dateRange,
+		defaultRange,
+		/** Which expenses these dates would add or move out. */
+		impact: hasNewDates ? impact : undefined,
+		isCheckingImpact: hasNewDates && impact === undefined,
+		overlap,
+		pickRange,
+	};
+}
+
+type DatesImpact = FunctionReturnType<typeof api.cycles.previewDates>;
+
+const countExpenses = (count: number) =>
+	`${count} ${count === 1 ? "expense" : "expenses"}`;
+
+function JoiningExpenses({
+	formatMoney,
+	joining,
+}: {
+	formatMoney: (amount: number) => string;
+	joining: DatesImpact["joining"] | undefined;
+}) {
+	return joining && joining.count > 0 ? (
+		<p className="text-muted-foreground text-sm">
+			{countExpenses(joining.count)} ({formatMoney(joining.amount)}) without a
+			cycle {joining.count === 1 ? "falls" : "fall"} in these dates and will be
+			added.
+		</p>
+	) : null;
+}
+
+function describeLeaving({ count, losingCategory }: DatesImpact["leaving"]) {
+	const subject = count === 1 ? "It" : "They";
+	if (losingCategory === 0) {
+		return `${subject} will leave this cycle.`;
+	}
+	return losingCategory === count
+		? `${subject} will leave this cycle and become Uncategorized.`
+		: `${subject} will leave this cycle, and ${losingCategory} of them will become Uncategorized.`;
+}
+
+/** Asks first, as an expense cannot keep a category of a cycle it leaves. */
+function MoveOutDialog({
+	formatMoney,
+	leaving,
+	onConfirm,
+	onOpenChange,
+	open,
+}: {
+	formatMoney: (amount: number) => string;
+	leaving: DatesImpact["leaving"];
+	onConfirm: () => void;
+	onOpenChange: (open: boolean) => void;
+	open: boolean;
+}) {
+	return (
+		<AlertDialog onOpenChange={onOpenChange} open={open}>
+			<AlertDialogContent>
+				<AlertDialogHeader>
+					<AlertDialogTitle>
+						{countExpenses(leaving.count)} ({formatMoney(leaving.amount)}){" "}
+						{leaving.count === 1 ? "is" : "are"} outside the new dates
+					</AlertDialogTitle>
+					<AlertDialogDescription>
+						{describeLeaving(leaving)} Amounts, dates and accounts stay the
+						same.
+					</AlertDialogDescription>
+				</AlertDialogHeader>
+				<AlertDialogFooter>
+					<AlertDialogCancel>Cancel</AlertDialogCancel>
+					<AlertDialogAction onClick={onConfirm}>
+						Save and move out
+					</AlertDialogAction>
+				</AlertDialogFooter>
+			</AlertDialogContent>
+		</AlertDialog>
+	);
 }
 
 function OverlapError({ cycle }: { cycle: Doc<"expense_cycles"> | undefined }) {
@@ -281,7 +384,7 @@ export function CycleForm({
 	const createCycle = useMutation(api.cycles.create);
 	const updateCycle = useMutation(api.cycles.update);
 	const allCycles = useQuery(api.cycles.list);
-	const { currency } = useCurrency();
+	const { currency, format: formatMoney } = useCurrency();
 	const isEditing = Boolean(cycleId);
 	const [copyFromCycleId, setCopyFromCycleId] = useState<
 		Id<"expense_cycles"> | ""
@@ -295,11 +398,16 @@ export function CycleForm({
 		Record<string, number | undefined>
 	>({});
 
-	const { dateRange, defaultRange, overlap, pickRange } = useCycleDates(
-		allCycles,
-		cycleId,
-		defaultValues
-	);
+	const {
+		dateRange,
+		defaultRange,
+		impact,
+		isCheckingImpact,
+		overlap,
+		pickRange,
+	} = useCycleDates(allCycles, cycleId, defaultValues);
+	const [isAsking, setIsAsking] = useState(false);
+	const mayMoveOut = useRef<boolean>(false);
 	const [isSaved, setIsSaved] = useState(false);
 
 	const form = useForm({
@@ -313,6 +421,10 @@ export function CycleForm({
 			startDate: format(defaultRange.from, "yyyy-MM-dd"),
 		},
 		onSubmit: async ({ value }) => {
+			if (impact?.leaving.count && !mayMoveOut.current) {
+				setIsAsking(true);
+				return;
+			}
 			// Saving changes the list, which must not suggest other dates meanwhile.
 			pickRange(dateRange);
 			try {
@@ -327,6 +439,8 @@ export function CycleForm({
 					operation: isEditing ? "update" : "create",
 				});
 				toast.error(getSaveErrorMessage(error));
+			} finally {
+				mayMoveOut.current = false;
 			}
 		},
 		validators: {
@@ -349,6 +463,7 @@ export function CycleForm({
 			id: currentCycleId,
 			name: value.name,
 			startDate: value.startDate,
+			...(mayMoveOut.current ? { moveOutExpenses: true } : {}),
 		});
 		setIsSaved(true);
 		toast.success("Cycle updated successfully");
@@ -484,6 +599,10 @@ export function CycleForm({
 		},
 		[form]
 	);
+	const moveOutAndSave = useCallback(() => {
+		mayMoveOut.current = true;
+		form.handleSubmit();
+	}, [form]);
 	const handleCopySourceChange = useCallback((value: string) => {
 		initializedCopySource.current = null;
 		setSelectedCategoryIds([]);
@@ -546,7 +665,15 @@ export function CycleForm({
 					</p>
 					<DatePickerWithRange date={dateRange} onDateChange={pickRange} />
 					{/* The new cycle joins the list before the form closes. */}
-					{isSubmitting || isSaved ? null : <OverlapError cycle={overlap} />}
+					{isSubmitting || isSaved ? null : (
+						<>
+							<OverlapError cycle={overlap} />
+							<JoiningExpenses
+								formatMoney={formatMoney}
+								joining={impact?.joining}
+							/>
+						</>
+					)}
 				</div>
 
 				{!isEditing && allCycles && allCycles.length > 0 && (
@@ -639,7 +766,12 @@ export function CycleForm({
 
 				<Button
 					className="w-full"
-					disabled={isSubmitting || isCopyLoading || Boolean(overlap)}
+					disabled={
+						isSubmitting ||
+						isCopyLoading ||
+						Boolean(overlap) ||
+						(isEditing && isCheckingImpact)
+					}
 					size="lg"
 					type="submit"
 				>
@@ -660,6 +792,15 @@ export function CycleForm({
 					)}
 				</Button>
 			</div>
+			{impact ? (
+				<MoveOutDialog
+					formatMoney={formatMoney}
+					leaving={impact.leaving}
+					onConfirm={moveOutAndSave}
+					onOpenChange={setIsAsking}
+					open={isAsking}
+				/>
+			) : null}
 		</form>
 	);
 }

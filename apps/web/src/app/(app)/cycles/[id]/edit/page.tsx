@@ -95,8 +95,8 @@ export default function EditCyclePage({
 				<CardHeader>
 					<CardTitle>Cycle details</CardTitle>
 					<CardDescription>
-						Changes to dates will affect which expenses are assigned to this
-						cycle.
+						Expenses follow the dates. You&apos;ll be asked before any leave
+						this cycle.
 					</CardDescription>
 				</CardHeader>
 				<CardContent>
