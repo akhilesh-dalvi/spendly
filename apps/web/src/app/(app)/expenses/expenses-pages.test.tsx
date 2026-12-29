@@ -984,6 +984,30 @@ describe("new and detail expense routes", () => {
 	});
 
 	it.each(["page", "modal"] as const)(
+		"starts the new %s route on the account from the URL, not the default one",
+		async (surface) => {
+			fixture(api.users.get, {
+				...user,
+				defaultAccountId: "other" as Id<"accounts">,
+			});
+			mocks.search = new URLSearchParams({ accountId });
+			render(surface === "page" ? <NewExpensePage /> : <NewExpenseModal />);
+			expect(combobox("Cash")).toBeInTheDocument();
+			const interaction = userEvent.setup();
+			await interaction.click(screen.getByLabelText("Amount"));
+			await interaction.paste("12.50");
+			await interaction.click(
+				screen.getByRole("button", { name: "Add Expense" })
+			);
+			await waitFor(() =>
+				expect(mocks.create).toHaveBeenCalledWith(
+					expect.objectContaining({ accountId, amount: 12.5 })
+				)
+			);
+		}
+	);
+
+	it.each(["page", "modal"] as const)(
 		"creates an explicitly Unassigned expense from the new %s route",
 		async (surface) => {
 			fixture(api.users.get, { ...user, defaultAccountId: accountId });

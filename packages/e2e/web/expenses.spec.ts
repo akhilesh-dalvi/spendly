@@ -134,7 +134,7 @@ test("creates an expense through the UI and persists it and the wallet balance a
 	await page.goto(`/accounts/${accountId}`);
 	await expect(
 		page
-			.getByText("Current", { exact: true })
+			.getByText("Current balance", { exact: true })
 			.locator("..")
 			.getByText("$981.25", { exact: true })
 	).toBeVisible();

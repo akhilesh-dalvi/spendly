@@ -14,7 +14,10 @@ import {
 export default function NewExpenseModal() {
 	const router = useRouter();
 	const searchParams = useSearchParams();
-	const categoryId = searchParams.get("categoryId");
+	const defaultValues = {
+		accountId: searchParams.get("accountId") ?? undefined,
+		categoryId: searchParams.get("categoryId") ?? undefined,
+	};
 
 	const [open, setOpen] = useState(true);
 
@@ -40,7 +43,7 @@ export default function NewExpenseModal() {
 				</DialogHeader>
 				<ExpenseForm
 					className="mt-4"
-					defaultValues={categoryId ? { categoryId } : undefined}
+					defaultValues={defaultValues}
 					onSuccess={close}
 				/>
 			</DialogContent>

@@ -69,14 +69,14 @@ test("currency and theme persist after reload on a narrow keyboard path @compati
 	await page.goto(`/accounts/${seed.accountId}`);
 	await expect(
 		page
-			.getByText("Current", { exact: true })
+			.getByText("Current balance", { exact: true })
 			.locator("..")
 			.getByText("€1,000.00", { exact: true })
 	).toBeVisible();
 	await page.goto(`/accounts/${seed.destinationId}`);
 	await expect(
 		page
-			.getByText("Current", { exact: true })
+			.getByText("Current balance", { exact: true })
 			.locator("..")
 			.getByText("€200.00", { exact: true })
 	).toBeVisible();

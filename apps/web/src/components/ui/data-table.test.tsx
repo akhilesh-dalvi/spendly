@@ -42,6 +42,7 @@ const columns: DataTableColumn<Item>[] = [
 ];
 const getLabel = (item: Item) => item.name;
 const onOpen = vi.fn();
+const isBeta = (item: (typeof items)[number]) => item === items[0];
 const getRowId = (item: Item) => item.id;
 const renderItem = (item: Item) => <p>{item.name}</p>;
 const COMMAND = /^(?:Move|Hide)/;
@@ -488,6 +489,35 @@ describe("opening rows", () => {
 		expect(onOpen).toHaveBeenCalledTimes(2);
 		expect(onOpen).toHaveBeenLastCalledWith(items[1]);
 	});
+
+	it.each([1024, 390])(
+		"leaves out rows that cannot open at %dpx",
+		async (width) => {
+			vi.stubGlobal("innerWidth", width);
+			const user = userEvent.setup();
+			render(
+				<DataTable
+					canOpen={isBeta}
+					columns={columns}
+					data={items}
+					getLabel={getLabel}
+					getRowId={getRowId}
+					id="items"
+					noun={{ one: "item", other: "items" }}
+					onOpen={onOpen}
+					renderItem={renderItem}
+				/>
+			);
+			expect(screen.getByRole("button", { name: "Edit Beta" })).toBeVisible();
+			expect(
+				screen.queryByRole("button", { name: "Edit Gamma" })
+			).not.toBeInTheDocument();
+			await user.click(screen.getByText("Gamma"));
+			expect(onOpen).not.toHaveBeenCalled();
+			await user.click(screen.getByText("Beta"));
+			expect(onOpen).toHaveBeenCalledExactlyOnceWith(items[0]);
+		}
+	);
 
 	it("opens list rows the same way on phones", async () => {
 		vi.stubGlobal("innerWidth", 390);

@@ -436,7 +436,7 @@ test("CLI transfer appears in Web balances and history without creating an expen
 	});
 	await expect(
 		page
-			.getByText("Current", { exact: true })
+			.getByText("Current balance", { exact: true })
 			.locator("..")
 			.getByText("$875.00", { exact: true })
 	).toBeVisible();
@@ -452,7 +452,7 @@ test("CLI transfer appears in Web balances and history without creating an expen
 	await page.goto(`/accounts/${seed.destinationId}`);
 	await expect(
 		page
-			.getByText("Current", { exact: true })
+			.getByText("Current balance", { exact: true })
 			.locator("..")
 			.getByText("$325.00", { exact: true })
 	).toBeVisible();
@@ -504,14 +504,13 @@ test("Web default-account change is used by fresh CLI processes unless --without
 	// across surfaces rather than merely loading the preference at login.
 	await user.loginCli();
 	await page.goto(`/accounts/${seed.destinationId}`);
-	await page.getByRole("button", { exact: true, name: "Make default" }).click();
-	await expect(
-		page.getByRole("button", { exact: true, name: "Default account" })
-	).toBeDisabled();
+	await page.getByRole("button", { exact: true, name: "More actions" }).click();
+	await page
+		.getByRole("menuitem", { exact: true, name: "Make default" })
+		.click();
+	await expect(page.getByText("Default", { exact: true })).toBeVisible();
 	await page.reload();
-	await expect(
-		page.getByRole("button", { exact: true, name: "Default account" })
-	).toBeDisabled();
+	await expect(page.getByText("Default", { exact: true })).toBeVisible();
 	expect((await user.query(api.users.get, {})).defaultAccountId).toBe(
 		seed.destinationId
 	);
@@ -598,7 +597,7 @@ test("Web default-account change is used by fresh CLI processes unless --without
 	await page.reload();
 	await expect(
 		page
-			.getByText("Current", { exact: true })
+			.getByText("Current balance", { exact: true })
 			.locator("..")
 			.getByText("$190.00", { exact: true })
 	).toBeVisible();

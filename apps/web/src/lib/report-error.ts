@@ -17,6 +17,7 @@ interface ErrorOperation {
 		| "adjust-balance"
 		| "transfer"
 		| "set-default"
+		| "open"
 		| "archive"
 		| "reactivate"
 		| "sync"

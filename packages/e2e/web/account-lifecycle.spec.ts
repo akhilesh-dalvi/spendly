@@ -9,15 +9,20 @@ test("edits, defaults, archives and reactivates an account without losing its le
 }) => {
 	const { destinationId, date } = await seedUser(user);
 	await page.goto(`/accounts/${destinationId}`);
+	await page.getByRole("button", { exact: true, name: "More actions" }).click();
+	await page
+		.getByRole("menuitem", { exact: true, name: "Edit account" })
+		.click();
 	await page.getByLabel("Account name", { exact: true }).fill("E2E Rainy day");
 	await page.getByRole("button", { exact: true, name: "Save changes" }).click();
 	await expect(
 		page.getByRole("heading", { exact: true, name: "E2E Rainy day" })
 	).toBeVisible();
-	await page.getByRole("button", { exact: true, name: "Make default" }).click();
-	await expect(
-		page.getByRole("button", { exact: true, name: "Default account" })
-	).toBeDisabled();
+	await page.getByRole("button", { exact: true, name: "More actions" }).click();
+	await page
+		.getByRole("menuitem", { exact: true, name: "Make default" })
+		.click();
+	await expect(page.getByText("Default", { exact: true })).toBeVisible();
 	expect((await user.query(api.users.get, {})).defaultAccountId).toBe(
 		destinationId
 	);
@@ -26,7 +31,8 @@ test("edits, defaults, archives and reactivates an account without losing its le
 		page.getByRole("combobox", { exact: true, name: "Account (optional)" })
 	).toHaveText("E2E Rainy day");
 	await page.goto(`/accounts/${destinationId}`);
-	await page.getByRole("button", { exact: true, name: "Archive" }).click();
+	await page.getByRole("button", { exact: true, name: "More actions" }).click();
+	await page.getByRole("menuitem", { exact: true, name: "Archive" }).click();
 	const confirmation = page.getByRole("alertdialog", {
 		exact: true,
 		name: "Archive E2E Rainy day?",
@@ -38,7 +44,8 @@ test("edits, defaults, archives and reactivates an account without losing its le
 		(await user.query(api.accounts.get, { accountId: destinationId }))
 			.isArchived
 	).toBe(false);
-	await page.getByRole("button", { exact: true, name: "Archive" }).click();
+	await page.getByRole("button", { exact: true, name: "More actions" }).click();
+	await page.getByRole("menuitem", { exact: true, name: "Archive" }).click();
 	await confirmation
 		.getByRole("button", { exact: true, name: "Archive account" })
 		.click();
@@ -68,7 +75,7 @@ test("edits, defaults, archives and reactivates an account without losing its le
 	]);
 	await page.getByRole("button", { exact: true, name: "Reactivate" }).click();
 	await expect(
-		page.getByRole("button", { exact: true, name: "Archive" })
+		page.getByRole("link", { exact: true, name: "Add expense" })
 	).toBeVisible();
 	await page.reload();
 	expect(
