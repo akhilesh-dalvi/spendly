@@ -278,6 +278,8 @@ export function CycleForm({
 	const [isAsking, setIsAsking] = useState(false);
 	const mayMoveOut = useRef<boolean>(false);
 	const [isSaved, setIsSaved] = useState(false);
+	/** Dates suggest a name only until someone types their own. */
+	const isNamed = useRef(isEditing);
 
 	const form = useForm({
 		defaultValues: {
@@ -355,14 +357,22 @@ export function CycleForm({
 	useEffect(() => {
 		if (dateRange?.from) {
 			form.setFieldValue("startDate", format(dateRange.from, "yyyy-MM-dd"));
-			if (!isEditing) {
+			if (!isNamed.current) {
 				form.setFieldValue("name", format(dateRange.from, "MMMM yyyy"));
 			}
 		}
 		if (dateRange?.to) {
 			form.setFieldValue("endDate", format(dateRange.to, "yyyy-MM-dd"));
 		}
-	}, [dateRange, form, isEditing]);
+	}, [dateRange, form]);
+	const changeName = useCallback(
+		(name: string) => {
+			// Clearing it asks for a suggestion again.
+			isNamed.current = name !== "";
+			form.setFieldValue("name", name);
+		},
+		[form]
+	);
 
 	const handleSubmit = useCallback(
 		(event: FormEvent<HTMLFormElement>) => {
@@ -389,7 +399,7 @@ export function CycleForm({
 							<CycleNameInput
 								name={field.name}
 								onBlur={field.handleBlur}
-								onValueChange={field.handleChange}
+								onValueChange={changeName}
 								value={field.state.value}
 							/>
 							{field.state.meta.isTouched &&

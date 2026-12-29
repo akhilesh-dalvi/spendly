@@ -3,20 +3,20 @@
 import { api } from "@spendly/backend/convex/_generated/api";
 import type { Doc, Id } from "@spendly/backend/convex/_generated/dataModel";
 import { useQuery } from "convex/react";
-import { format as formatDate } from "date-fns";
 import {
 	ChevronLeft,
-	ChevronRight,
 	Ellipsis,
 	Pencil,
 	Plus,
 	Receipt,
 	Trash2,
 } from "lucide-react";
+import type { Route } from "next";
 import Link from "next/link";
 import { createSerializer, parseAsString, parseAsStringLiteral } from "nuqs";
 import { Suspense, use, useCallback, useMemo, useRef, useState } from "react";
 import { ActionSourceIndicator } from "@/components/action-source-indicator";
+import { AdjacentLink } from "@/components/adjacent-link";
 import { BudgetSummary } from "@/components/budget-summary";
 import { CycleCategories } from "@/components/cycle-categories";
 import { DeleteCycleDialog } from "@/components/delete-cycle-dialog";
@@ -39,11 +39,11 @@ import { useDeleteCycle } from "@/hooks/use-delete-cycle";
 import { defineUrlFilters, useUrlFilters } from "@/hooks/use-url-filters";
 import {
 	countDays,
+	describePace,
 	formatCycleDates,
+	getAdjacentCycles,
 	getCycleLength,
 	getCyclePeriod,
-	getDaysLeft,
-	getLastDay,
 } from "@/lib/cycle-dates";
 
 type Cycle = Doc<"expense_cycles">;
@@ -86,35 +86,6 @@ function CycleNotFoundState() {
 				<Link href="/cycles">Back to Cycles</Link>
 			</Button>
 		</div>
-	);
-}
-
-/** Opens the cycle before or after this one, if there is one. */
-function AdjacentCycle({
-	cycle,
-	direction,
-	search,
-}: {
-	cycle: Cycle | undefined;
-	direction: "Next" | "Previous";
-	search: string;
-}) {
-	const icon = direction === "Next" ? <ChevronRight /> : <ChevronLeft />;
-	const label = `${direction} cycle`;
-	return cycle ? (
-		<Button asChild size="icon-sm" variant="outline">
-			<Link
-				aria-label={`${label}: ${cycle.name}`}
-				href={`/cycles/${cycle._id}${search}`}
-				title={cycle.name}
-			>
-				{icon}
-			</Link>
-		</Button>
-	) : (
-		<Button aria-label={label} disabled size="icon-sm" variant="outline">
-			{icon}
-		</Button>
 	);
 }
 
@@ -173,34 +144,11 @@ function CycleMenu({
 	);
 }
 
-/** How long what is left has to last, while the cycle runs. */
-function describePace(
-	cycle: Cycle,
-	left: number,
-	format: (amount: number) => string
-) {
-	if (getCyclePeriod(cycle) !== "current") {
-		return;
-	}
-	const days = getDaysLeft(cycle);
-	const daysLeft = `${countDays(days)} left`;
-	return left > 0 && days > 1
-		? `${daysLeft} · ${format(left / days)} a day`
-		: daysLeft;
-}
-
-/** Starts an expense in this cycle, which the day it opens on decides. */
-function getNewExpenseLink(cycle: Cycle) {
-	const period = getCyclePeriod(cycle);
-	if (period === "current") {
-		return "/expenses/new" as const;
-	}
-	const day =
-		period === "past"
-			? formatDate(getLastDay(cycle.endDate), "yyyy-MM-dd")
-			: cycle.startDate;
-	return `/expenses/new?date=${day}` as const;
-}
+/** Today belongs to the current cycle; any other one is named in the link. */
+const getNewExpenseLink = (cycle: Cycle) =>
+	getCyclePeriod(cycle) === "current"
+		? ("/expenses/new" as const)
+		: (`/expenses/new?cycle=${cycle._id}` as const);
 
 function CycleExpenses({
 	cycleId,
@@ -282,8 +230,7 @@ function CycleDetail({ cycleId }: { cycleId: Id<"expense_cycles"> }) {
 		return <CycleDetailLoading />;
 	}
 
-	// The list comes latest first.
-	const index = cycles.findIndex(({ _id }) => _id === cycleId);
+	const { nextCycle, previousCycle } = getAdjacentCycles(cycles, cycleId);
 	const search = toSearch(filters);
 	const period = getCyclePeriod(cycle);
 	const isPlanOnly = period === "upcoming" && summary.totalSpent === 0;
@@ -304,15 +251,23 @@ function CycleDetail({ cycleId }: { cycleId: Id<"expense_cycles"> }) {
 							</h1>
 							<div className="flex shrink-0 gap-2 sm:mt-0.5">
 								<ButtonGroup>
-									<AdjacentCycle
-										cycle={index === -1 ? undefined : cycles[index + 1]}
-										direction="Previous"
-										search={search}
+									<AdjacentLink
+										direction="previous"
+										href={
+											previousCycle &&
+											(`/cycles/${previousCycle._id}${search}` as Route)
+										}
+										label="Previous cycle"
+										title={previousCycle?.name}
 									/>
-									<AdjacentCycle
-										cycle={cycles[index - 1]}
-										direction="Next"
-										search={search}
+									<AdjacentLink
+										direction="next"
+										href={
+											nextCycle &&
+											(`/cycles/${nextCycle._id}${search}` as Route)
+										}
+										label="Next cycle"
+										title={nextCycle?.name}
 									/>
 								</ButtonGroup>
 								<CycleMenu cycle={cycle} onDelete={deleteCycle} />

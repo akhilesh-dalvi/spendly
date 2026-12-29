@@ -6,7 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { Suspense } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CategoryDetailPage from "./page";
 
 const mocks = vi.hoisted(() => ({
@@ -72,6 +72,26 @@ const expenses = [
 	{ _id: "expense-coffee", amount: 25, date: "2026-03-02", spentOn: "Coffee" },
 	{ _id: "expense-rent", amount: 50, date: "2026-03-01", spentOn: null },
 ];
+const cycles = [
+	{
+		_id: "cycle-april",
+		endDate: "2026-05-01",
+		name: "April",
+		startDate: "2026-04-01",
+	},
+	{
+		_id: cycleId,
+		endDate: "2026-04-01",
+		name: "March",
+		startDate: "2026-03-01",
+	},
+	{
+		_id: "cycle-february",
+		endDate: "2026-03-01",
+		name: "February",
+		startDate: "2026-02-01",
+	},
+];
 const fixtures = new Map<string, unknown>();
 const chooseAction = async (
 	user: ReturnType<typeof userEvent.setup>,
@@ -98,20 +118,22 @@ const renderPage = async () => {
 	return { ...view, refresh: () => view.rerender(page(params)) };
 };
 
+afterEach(() => vi.useRealTimers());
 beforeEach(() => {
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(new Date(2026, 2, 27, 12));
 	vi.clearAllMocks();
 	fixtures.clear();
 	fixtures.set(getFunctionName(api.categories.get), category);
 	fixtures.set(getFunctionName(api.categories.listTypes), [
 		{ _id: "type-needs", color: "#123456", name: "Needs" },
 	]);
-	fixtures.set(getFunctionName(api.cycles.get), { name: "March" });
 	fixtures.set(getFunctionName(api.aggregations.getHistoricalCategoryStats), {
 		cycleName: "February",
 		stats: { Rent: 60 },
 	});
 	fixtures.set(getFunctionName(api.expenses.list), expenses);
-	fixtures.set(getFunctionName(api.cycles.list), []);
+	fixtures.set(getFunctionName(api.cycles.list), cycles);
 	fixtures.set(getFunctionName(api.tags.list), []);
 	fixtures.set(getFunctionName(api.accounts.list), [
 		{ _id: "cash", accountTypeName: "Cash", name: "Pocket" },
@@ -136,7 +158,10 @@ describe("category detail and transaction columns", () => {
 		});
 		const { rerender } = view;
 		await waitFor(() =>
-			expect(mocks.query).toHaveBeenCalledWith(api.cycles.get, "skip")
+			expect(mocks.query).toHaveBeenCalledWith(
+				api.aggregations.getHistoricalCategoryStats,
+				"skip"
+			)
 		);
 		expect(
 			screen.queryByRole("heading", { name: "Rent" })
@@ -154,8 +179,8 @@ describe("category detail and transaction columns", () => {
 			screen.getByRole("heading", { name: "Category not found" })
 		).toBeVisible();
 		expect(
-			screen.getByRole("link", { name: "Back to Dashboard" })
-		).toHaveAttribute("href", "/dashboard");
+			screen.getByRole("link", { name: "Back to Cycles" })
+		).toHaveAttribute("href", "/cycles");
 	});
 
 	it("shows owned query filters, aggregate budget, description fallback and real table sorting and filtering", async () => {
@@ -165,10 +190,13 @@ describe("category detail and transaction columns", () => {
 			id: categoryId,
 		});
 		expect(mocks.query).toHaveBeenCalledWith(api.expenses.list, { categoryId });
-		expect(mocks.query).toHaveBeenCalledWith(api.cycles.get, { cycleId });
 		expect(mocks.query).toHaveBeenCalledWith(
 			api.aggregations.getHistoricalCategoryStats,
 			{ currentCycleId: cycleId }
+		);
+		expect(screen.getByRole("link", { name: "Back to March" })).toHaveAttribute(
+			"href",
+			`/cycles/${cycleId}`
 		);
 		expect(screen.getByRole("link", { name: "March" })).toHaveAttribute(
 			"href",
@@ -210,12 +238,12 @@ describe("category detail and transaction columns", () => {
 	});
 
 	it.each([
-		{ color: "rgb(18, 52, 86)", left: "$60.00 left", spent: 40, used: 40 },
-		{ color: "rgb(18, 52, 86)", left: "$0.00 left", spent: 100, used: 100 },
-		{ color: "", left: "$25.00 over", spent: 125, used: 125 },
+		{ left: "$60.00 left", spent: 40, used: 40 },
+		{ left: "$0.00 left", spent: 100, used: 100 },
+		{ left: "$25.00 over", spent: 125, used: 125 },
 	])(
 		"shows $spent spent of a 100 budget as $left",
-		async ({ color, left, spent, used }) => {
+		async ({ left, spent, used }) => {
 			fixtures.set(getFunctionName(api.expenses.list), [
 				{ ...expenses[0], amount: spent },
 			]);
@@ -224,8 +252,8 @@ describe("category detail and transaction columns", () => {
 			expect(screen.getByText(`${used}% of $100.00 planned`)).toBeVisible();
 			const bar = screen.getByRole("progressbar", { name: "Budget used" });
 			expect(bar).toHaveAttribute("aria-valuenow", `${Math.min(used, 100)}`);
-			// Over budget, the warning colour replaces the type's own.
-			expect(bar.style.color).toBe(color);
+			// The same bar as a cycle's, whatever the type and however much is spent.
+			expect(bar).not.toHaveAttribute("style");
 		}
 	);
 
@@ -238,7 +266,8 @@ describe("category detail and transaction columns", () => {
 			});
 			await renderPage();
 			expect(screen.getByText("No budget planned")).toBeVisible();
-			expect(screen.queryByText("left", { exact: false })).toBeNull();
+			// The days go on, but there is no amount to spread over them.
+			expect(screen.getByText("5 days left")).toBeVisible();
 			expect(screen.queryByRole("progressbar")).toBeNull();
 		}
 	);
@@ -271,8 +300,8 @@ describe("category detail and transaction columns", () => {
 			icon: undefined,
 			plannedAmount: undefined,
 		});
-		fixtures.set(getFunctionName(api.categories.listTypes), undefined);
-		fixtures.set(getFunctionName(api.cycles.get), undefined);
+		fixtures.set(getFunctionName(api.categories.listTypes), []);
+		fixtures.set(getFunctionName(api.cycles.list), []);
 		fixtures.set(
 			getFunctionName(api.aggregations.getHistoricalCategoryStats),
 			null
@@ -282,7 +311,7 @@ describe("category detail and transaction columns", () => {
 		expect(screen.getByText("📦")).toBeVisible();
 		expect(screen.getByText("No budget planned")).toBeVisible();
 		expect(screen.queryByText("Needs")).not.toBeInTheDocument();
-		expect(screen.getByText("No transactions yet")).toBeVisible();
+		expect(screen.getByText("No expenses yet")).toBeVisible();
 		await user.click(screen.getByRole("button", { name: "Add expense" }));
 		expect(
 			screen.getByRole("dialog", { name: "Add Expense to Rent" })
@@ -391,7 +420,7 @@ describe("category detail and transaction columns", () => {
 			await chooseAction(user, "Delete");
 			await user.click(screen.getByRole("button", { name: "Delete category" }));
 			await waitFor(() =>
-				expect(mocks.push).toHaveBeenCalledWith("/dashboard")
+				expect(mocks.push).toHaveBeenCalledWith(`/cycles/${cycleId}`)
 			);
 			expect(mocks.remove).toHaveBeenCalledWith({ categoryId });
 			expect(mocks.success).toHaveBeenCalledWith(
@@ -428,6 +457,60 @@ describe("category detail and transaction columns", () => {
 			isHidden: true,
 		});
 	});
+
+	it("compares with the cycle before and says how long what is left has to last", async () => {
+		await renderPage();
+		expect(screen.getByText("$60.00 last cycle")).toBeVisible();
+		expect(screen.getByText("5 days left · $5.00 a day")).toBeVisible();
+	});
+
+	it("shows only the plan until an upcoming cycle has expenses", async () => {
+		vi.setSystemTime(new Date(2026, 1, 10, 12));
+		fixtures.set(getFunctionName(api.expenses.list), []);
+		await renderPage();
+		const header = within(screen.getByRole("banner"));
+		expect(header.getByText("Planned")).toBeVisible();
+		expect(header.getByText("$100.00")).toBeVisible();
+		expect(header.getByText("$60.00 last cycle")).toBeVisible();
+		expect(screen.queryByRole("progressbar")).toBeNull();
+	});
+
+	it("leads to the same category in the cycles around it, where there is one", async () => {
+		mocks.query.mockImplementation(
+			(reference: Parameters<typeof getFunctionName>[0], args: unknown) => {
+				const name = getFunctionName(reference);
+				if (name !== getFunctionName(api.categories.list)) {
+					return args === "skip" ? undefined : fixtures.get(name);
+				}
+				return JSON.stringify(args).includes("cycle-february")
+					? [{ _id: "rent-february", name: "rent " }]
+					: [{ _id: "food-april", name: "Food" }];
+			}
+		);
+		await renderPage();
+		expect(
+			screen.getByRole("link", { name: "Previous cycle: rent in February" })
+		).toHaveAttribute("href", "/categories/rent-february");
+		expect(screen.getByRole("button", { name: "Next cycle" })).toBeDisabled();
+	});
+
+	it.each([
+		{ expected: undefined, now: new Date(2026, 2, 27), when: "current" },
+		{ expected: cycleId, now: new Date(2026, 5, 1), when: "past" },
+		{ expected: cycleId, now: new Date(2026, 0, 1), when: "upcoming" },
+	])(
+		"tells the expense form about the cycle only when it is $when",
+		async ({ expected, now }) => {
+			vi.setSystemTime(now);
+			await renderPage();
+			await userEvent
+				.setup()
+				.click(screen.getByRole("button", { name: "Add expense" }));
+			expect(
+				JSON.parse(screen.getByTestId("expense-defaults").textContent ?? "{}")
+			).toEqual({ cycleId: expected, defaultValues: { categoryId } });
+		}
+	);
 
 	it("filters by date, account and tag, but not by what the category settles", async () => {
 		const user = userEvent.setup();

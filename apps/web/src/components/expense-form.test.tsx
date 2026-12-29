@@ -42,6 +42,7 @@ const MISC_LABEL = /Misc/;
 const UNCATEGORIZED_LABEL = /Uncategorized/;
 const JULY_10_LABEL = /July 10th, 2026/;
 const JULY_15_LABEL = /July 15th, 2026/;
+const JUNE_9_LABEL = /June 9th, 2026/;
 const OLD_DATE_WARNING = /This expense is from .* Is this correct\?/;
 const CREATE_LABEL = /Create/;
 const ADD_LABEL = /Add/;
@@ -1106,6 +1107,42 @@ describe("ExpenseForm", () => {
 		await interaction.paste("12.34");
 		await interaction.type(screen.getByLabelText("Amount"), "5x");
 		expect(screen.getByLabelText("Amount")).toHaveValue("12.34");
+	});
+
+	it("asks for the day when adding to a cycle that today isn't in", async () => {
+		fixture(api.cycles.list, [
+			{
+				...cycle,
+				endDate: "2026-07-01",
+				name: "June",
+				startDate: "2026-06-01",
+			},
+		]);
+		render(<ExpenseForm cycleId={cycleId} defaultValues={{ categoryId }} />);
+		expect(screen.getByText("Choose a day in")).toHaveTextContent(
+			"Choose a day in June"
+		);
+		// The category fits the cycle, whatever day it will be.
+		expect(combobox(FOOD_LABEL)).toBeVisible();
+		expect(screen.queryByText("Previous category unavailable")).toBeNull();
+		const interaction = await enterAmount();
+		const add = screen.getByRole("button", { name: "Add Expense" });
+		await interaction.click(add);
+		await waitFor(() =>
+			expect(mocks.error).toHaveBeenCalledWith("Please choose a date")
+		);
+		expect(mocks.create).not.toHaveBeenCalled();
+		await interaction.click(
+			screen.getByRole("button", { name: "Pick a date" })
+		);
+		await interaction.click(screen.getByRole("button", { name: JUNE_9_LABEL }));
+		await interaction.keyboard("{Escape}");
+		await interaction.click(add);
+		await waitFor(() =>
+			expect(mocks.create).toHaveBeenCalledWith(
+				expect.objectContaining({ categoryId, date: "2026-06-09" })
+			)
+		);
 	});
 
 	it("changes the date through the calendar and updates both cycle lookup and payload", async () => {

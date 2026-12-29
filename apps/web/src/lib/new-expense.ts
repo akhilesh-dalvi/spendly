@@ -1,13 +1,16 @@
-import { isValid, parseISO } from "date-fns";
+import type { Id } from "@spendly/backend/convex/_generated/dataModel";
 
-/** What a link to the new expense form already fills in. */
-export function getNewExpenseDefaults(searchParams: {
+/** What a link to the new expense form already settles. */
+export function getNewExpenseProps(searchParams: {
 	get: (name: string) => string | null;
 }) {
-	const date = parseISO(searchParams.get("date") ?? "");
 	return {
-		accountId: searchParams.get("accountId") ?? undefined,
-		categoryId: searchParams.get("categoryId") ?? undefined,
-		date: isValid(date) ? date : undefined,
+		cycleId: (searchParams.get("cycle") || undefined) as
+			| Id<"expense_cycles">
+			| undefined,
+		defaultValues: {
+			accountId: searchParams.get("accountId") ?? undefined,
+			categoryId: searchParams.get("categoryId") ?? undefined,
+		},
 	};
 }

@@ -21,6 +21,8 @@ interface DatePickerProps
 	captionLayout?: React.ComponentProps<typeof Calendar>["captionLayout"];
 	className?: string;
 	date?: Date;
+	/** The month to open on while no date is picked. */
+	defaultMonth?: Date;
 	disabled?: boolean;
 	label?: string;
 	maxDate?: Date;
@@ -33,6 +35,7 @@ export function DatePicker({
 	onDateChange,
 	placeholder = "Pick a date",
 	className,
+	defaultMonth,
 	disabled,
 	captionLayout,
 	label,
@@ -62,7 +65,7 @@ export function DatePicker({
 			<PopoverContent align="start" className="w-auto p-0">
 				<Calendar
 					captionLayout={captionLayout}
-					defaultMonth={date}
+					defaultMonth={date ?? defaultMonth}
 					disabled={maxDate ? { after: maxDate } : undefined}
 					endMonth={maxDate}
 					initialFocus
