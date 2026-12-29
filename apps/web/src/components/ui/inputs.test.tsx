@@ -48,6 +48,13 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
+function ControlledAmount() {
+	const [value, setValue] = useState<number>();
+	return (
+		<CurrencyInput aria-label="Amount" onChange={setValue} value={value} />
+	);
+}
+
 describe("currency entry", () => {
 	it("exposes the native input through its React 19 ref prop", () => {
 		const ref = createRef<HTMLInputElement>();
@@ -71,6 +78,18 @@ describe("currency entry", () => {
 		fireEvent.change(input, { target: { value: "" } });
 		expect(input).toHaveValue("");
 		expect(onChange).toHaveBeenLastCalledWith(undefined);
+	});
+
+	it("keeps every character while typing and deleting decimals", async () => {
+		render(<ControlledAmount />);
+		const user = userEvent.setup();
+		const input = screen.getByRole("textbox", { name: "Amount" });
+		await user.type(input, "10.50");
+		expect(input).toHaveValue("10.50");
+		await user.type(input, "{Backspace}{Backspace}");
+		expect(input).toHaveValue("10.");
+		await user.type(input, "759");
+		expect(input).toHaveValue("10.75");
 	});
 
 	it("reflects controlled numeric changes and also works without an onChange callback", () => {
