@@ -3,13 +3,10 @@
 import { useSearchParams } from "next/navigation";
 import { ExpenseForm } from "@/components/expense-form";
 import { RouteDialog } from "@/components/route-dialog";
+import { getNewExpenseDefaults } from "@/lib/new-expense";
 
 export default function NewExpenseModal() {
-	const searchParams = useSearchParams();
-	const defaultValues = {
-		accountId: searchParams.get("accountId") ?? undefined,
-		categoryId: searchParams.get("categoryId") ?? undefined,
-	};
+	const defaultValues = getNewExpenseDefaults(useSearchParams());
 	return (
 		<RouteDialog
 			description="Log an expense in a few quick steps."
