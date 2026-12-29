@@ -1,11 +1,11 @@
 "use client";
 
 import { api } from "@spendly/backend/convex/_generated/api";
-import type { Id } from "@spendly/backend/convex/_generated/dataModel";
 import { useMutation } from "convex/react";
-import { format } from "date-fns";
+import { format, parseISO } from "date-fns";
 import {
 	ArrowLeftRight,
+	HandCoins,
 	LoaderCircle,
 	SlidersHorizontal,
 	TriangleAlert,
@@ -14,8 +14,10 @@ import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { AccountTypeIcon } from "@/components/account-type-icon";
+import { BalanceInput } from "@/components/balance-input";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 import {
 	Dialog,
 	DialogContent,
@@ -41,15 +43,17 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import {
+	describeBalance,
+	flipIfOwed,
 	formatAccountMoney,
 	getAccountActionErrorMessage,
+	isOwedAccount,
 	type ResolvedAccount,
 } from "@/lib/accounts";
-import { getCurrencySymbol } from "@/lib/currencies";
 import { reportError } from "@/lib/report-error";
 
 type Account = ResolvedAccount;
-type ActiveDialog = "adjust" | "transfer";
+type ActiveDialog = "adjust" | "payment" | "transfer";
 
 interface AccountActionDialogsProps {
 	account: Account;
@@ -67,28 +71,56 @@ interface BalanceAdjustmentDialogProps extends DialogControlProps {
 	currency: string;
 }
 
-interface TransferDialogProps extends DialogControlProps {
+interface MoveMoneyDialogProps extends DialogControlProps {
 	account: Account;
 	accounts: Account[];
-	defaultCurrency: string;
+	currency: string;
+	direction: Direction;
 }
 
 const getEligibleTransferAccounts = (account: Account, accounts: Account[]) =>
-	accounts.filter(
-		(candidate) => candidate._id !== account._id && !candidate.isArchived
-	);
+	accounts
+		.filter(
+			(candidate) => candidate._id !== account._id && !candidate.isArchived
+		)
+		// Money you have comes before money you owe.
+		.sort((a, b) => Number(isOwedAccount(a)) - Number(isOwedAccount(b)));
+
+/** Adding up many amounts leaves tiny errors, which are not a difference. */
+const roundToCents = (amount: number) => Math.round(amount * 100) / 100;
+
+/** What is recorded now, and how the entered balance changes it. */
+function describeAdjustment(
+	account: Account,
+	adjustment: number | undefined,
+	currency: string
+) {
+	const isOwed = isOwedAccount(account);
+	const current = `Spendly has ${describeBalance(account.currentBalance, currency, isOwed)}.`;
+	if (!adjustment) {
+		return current;
+	}
+	const amount = formatAccountMoney(Math.abs(adjustment), currency);
+	const goesUp = adjustment > 0;
+	if (isOwed) {
+		return `${current} This ${goesUp ? `takes ${amount} off` : `adds ${amount} to`} what you owe.`;
+	}
+	return `${current} This ${goesUp ? "adds" : "takes off"} ${amount}.`;
+}
 
 function NegativeBalanceWarning({
 	balance,
 	currency,
+	name = "This account",
 }: {
 	balance: number;
 	currency: string;
+	name?: string;
 }) {
 	return (
 		<Alert>
 			<TriangleAlert />
-			<AlertTitle>This account will have a negative balance</AlertTitle>
+			<AlertTitle>{name} will have a negative balance</AlertTitle>
 			<AlertDescription>
 				The resulting balance will be {formatAccountMoney(balance, currency)}.
 				Spendly will record it without blocking the change.
@@ -104,27 +136,28 @@ function BalanceAdjustmentDialog({
 	open,
 }: BalanceAdjustmentDialogProps) {
 	const updateBalance = useMutation(api.accounts.updateBalance);
-	const [newBalance, setNewBalance] = useState(
-		account.currentBalance.toString()
+	const isOwed = isOwedAccount(account);
+	const [enteredBalance, setEnteredBalance] = useState(() =>
+		flipIfOwed(roundToCents(account.currentBalance), isOwed).toString()
 	);
 	const [date, setDate] = useState(format(new Date(), "yyyy-MM-dd"));
 	const [note, setNote] = useState("");
 	const [balanceError, setBalanceError] = useState<string>();
 	const [isSubmitting, setIsSubmitting] = useState(false);
-	const parsedBalance = Number(newBalance);
+	const newBalance = flipIfOwed(Number(enteredBalance), isOwed);
 	const hasValidBalance =
-		newBalance.trim().length > 0 && Number.isFinite(parsedBalance);
+		enteredBalance.trim().length > 0 && Number.isFinite(newBalance);
 	const adjustment = hasValidBalance
-		? parsedBalance - account.currentBalance
+		? roundToCents(newBalance - account.currentBalance)
 		: undefined;
 
 	const changeBalance = useCallback(
 		(event: React.ChangeEvent<HTMLInputElement>) =>
-			setNewBalance(event.target.value),
+			setEnteredBalance(event.target.value),
 		[]
 	);
 	const changeDate = useCallback(
-		(event: React.ChangeEvent<HTMLInputElement>) => setDate(event.target.value),
+		(day: Date) => setDate(format(day, "yyyy-MM-dd")),
 		[]
 	);
 	const changeNote = useCallback(
@@ -136,7 +169,11 @@ function BalanceAdjustmentDialog({
 		async (event: React.FormEvent<HTMLFormElement>) => {
 			event.preventDefault();
 			if (!hasValidBalance) {
-				setBalanceError("Enter a valid account balance.");
+				setBalanceError(
+					isOwed
+						? "Enter the amount you owe."
+						: "Enter a valid account balance."
+				);
 				return;
 			}
 
@@ -152,13 +189,14 @@ function BalanceAdjustmentDialog({
 				await updateBalance({
 					accountId: account._id,
 					date,
-					newBalance: parsedBalance,
+					newBalance,
 					note: note.trim() || undefined,
 				});
 				toast.success("Balance updated", {
-					description: `${account.name} now matches ${formatAccountMoney(
-						parsedBalance,
-						currency
+					description: `${account.name} now matches ${describeBalance(
+						newBalance,
+						currency,
+						isOwed
 					)}.`,
 				});
 				onOpenChange(false);
@@ -181,7 +219,8 @@ function BalanceAdjustmentDialog({
 			account._id,
 			account.name,
 			date,
-			parsedBalance,
+			isOwed,
+			newBalance,
 			note,
 			currency,
 			onOpenChange,
@@ -194,8 +233,10 @@ function BalanceAdjustmentDialog({
 				<DialogHeader>
 					<DialogTitle>Adjust {account.name}</DialogTitle>
 					<DialogDescription>
-						Enter the balance shown by your bank or wallet. Spendly will record
-						the difference as a ledger adjustment.
+						{isOwed
+							? "Enter what you owe right now, as your bank shows it."
+							: "Enter the balance your bank or wallet shows."}{" "}
+						Spendly records the difference.
 					</DialogDescription>
 				</DialogHeader>
 
@@ -203,71 +244,50 @@ function BalanceAdjustmentDialog({
 					<FieldGroup>
 						<Field data-invalid={Boolean(balanceError)}>
 							<FieldLabel htmlFor="adjusted-balance">
-								Actual balance ({currency})
+								{isOwed ? "Amount owed" : "Actual balance"} ({currency})
 							</FieldLabel>
-							<div className="relative">
-								<span
-									aria-hidden="true"
-									className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-foreground text-sm"
-								>
-									{getCurrencySymbol(currency)}
-								</span>
-								<Input
-									aria-invalid={Boolean(balanceError)}
-									autoFocus
-									className={
-										getCurrencySymbol(currency).length > 1
-											? "pl-11 tabular-nums"
-											: "pl-7 tabular-nums"
-									}
-									id="adjusted-balance"
-									inputMode="decimal"
-									onChange={changeBalance}
-									step="0.01"
-									type="number"
-									value={newBalance}
-								/>
-							</div>
-							<FieldDescription>
-								Current Spendly balance:{" "}
-								{formatAccountMoney(account.currentBalance, currency)}
-								{adjustment === undefined || adjustment === 0
-									? null
-									: ` · Adjustment ${
-											adjustment > 0 ? "+" : ""
-										}${formatAccountMoney(adjustment, currency)}`}
+							<BalanceInput
+								aria-describedby="adjusted-balance-description"
+								aria-invalid={Boolean(balanceError)}
+								autoFocus
+								currency={currency}
+								id="adjusted-balance"
+								onChange={changeBalance}
+								value={enteredBalance}
+							/>
+							<FieldDescription id="adjusted-balance-description">
+								{describeAdjustment(account, adjustment, currency)}
 							</FieldDescription>
 							<FieldError>{balanceError}</FieldError>
 						</Field>
 
 						<Field>
 							<FieldLabel htmlFor="adjustment-date">Date</FieldLabel>
-							<Input
+							<DatePicker
+								date={parseISO(date)}
+								hasShortcuts
 								id="adjustment-date"
-								onChange={changeDate}
-								required
-								type="date"
-								value={date}
+								label="Date"
+								maxDate={new Date()}
+								onDateChange={changeDate}
 							/>
 						</Field>
 
 						<Field>
-							<FieldLabel htmlFor="adjustment-note">Note</FieldLabel>
+							<FieldLabel htmlFor="adjustment-note">
+								Note <span className="text-muted-foreground">(optional)</span>
+							</FieldLabel>
 							<Input
 								id="adjustment-note"
 								onChange={changeNote}
 								placeholder="ATM correction, bank reconciliation…"
 								value={note}
 							/>
-							<FieldDescription>Optional</FieldDescription>
 						</Field>
 					</FieldGroup>
 
-					{hasValidBalance && parsedBalance < 0 ? (
-						<NegativeBalanceWarning
-							balance={parsedBalance}
-							currency={currency}
-						/>
+					{hasValidBalance && newBalance < 0 && !isOwed ? (
+						<NegativeBalanceWarning balance={newBalance} currency={currency} />
 					) : null}
 
 					<DialogFooter>
@@ -297,38 +317,132 @@ function BalanceAdjustmentDialog({
 	);
 }
 
-function TransferDialog({
+/** Money leaves the account in a transfer, and reaches it in a payment. */
+type Direction = "payment" | "transfer";
+
+const MOVE_TEXTS = {
+	payment: {
+		chooseError: "Choose the account you pay from.",
+		chooseLabel: "Pay from",
+		description: "Records the payment in both accounts.",
+		done: "Payment recorded",
+		failure: "Failed to record the payment",
+		icon: HandCoins,
+		notePlaceholder: "December statement…",
+		submit: "Record payment",
+	},
+	transfer: {
+		chooseError: "Choose a destination account.",
+		chooseLabel: "Destination account",
+		description:
+			"Move money between active accounts. Both account balances will update together.",
+		done: "Transfer recorded",
+		failure: "Failed to record the transfer",
+		icon: ArrowLeftRight,
+		notePlaceholder: "Emergency fund, rent transfer…",
+		submit: "Record transfer",
+	},
+} as const;
+
+/** What is owed now, and what a payment of an amount makes of it. */
+function describePayment(
+	balance: number,
+	amount: number | undefined,
+	currency: string
+) {
+	const money = (value: number) =>
+		formatAccountMoney(Math.abs(value), currency);
+	let current = "Nothing is owed right now.";
+	if (balance < 0) {
+		current = `You owe ${money(balance)}.`;
+	} else if (balance > 0) {
+		current = `${money(balance)} in credit.`;
+	}
+	if (amount === undefined) {
+		return current;
+	}
+	const rest = roundToCents(balance + amount);
+	return rest === 0
+		? `${current} This pays it off.`
+		: `${current} This leaves ${describeBalance(rest, currency, true)}.`;
+}
+
+function AccountOption({
+	account,
+	currency,
+}: {
+	account: Account;
+	currency: string;
+}) {
+	return (
+		<SelectItem value={account._id}>
+			<span className="flex items-center gap-2">
+				<span
+					className="flex size-6 items-center justify-center rounded-md bg-muted"
+					style={
+						account.accountTypeColor
+							? { color: account.accountTypeColor }
+							: undefined
+					}
+				>
+					<AccountTypeIcon iconKey={account.accountTypeIcon} />
+				</span>
+				<span>
+					{account.name} · {account.accountTypeName} ·{" "}
+					{describeBalance(
+						account.currentBalance,
+						currency,
+						isOwedAccount(account)
+					)}
+				</span>
+			</span>
+		</SelectItem>
+	);
+}
+
+/** Moves money out of an account, or into one to pay what is owed on it. */
+function MoveMoneyDialog({
 	account,
 	accounts,
-	defaultCurrency,
+	currency,
+	direction,
 	onOpenChange,
 	open,
-}: TransferDialogProps) {
+}: MoveMoneyDialogProps) {
 	const router = useRouter();
 	const transfer = useMutation(api.accounts.transfer);
-	const [destinationId, setDestinationId] = useState<Id<"accounts">>();
-	const [amount, setAmount] = useState("");
+	const texts = MOVE_TEXTS[direction];
+	const isPayment = direction === "payment";
+	const [otherId, setOtherId] = useState("");
+	const [amount, setAmount] = useState(() =>
+		isPayment && account.currentBalance < 0
+			? roundToCents(-account.currentBalance).toString()
+			: ""
+	);
 	const [date, setDate] = useState(format(new Date(), "yyyy-MM-dd"));
 	const [note, setNote] = useState("");
 	const [amountError, setAmountError] = useState<string>();
-	const [destinationError, setDestinationError] = useState<string>();
+	const [otherError, setOtherError] = useState<string>();
 	const [isSubmitting, setIsSubmitting] = useState(false);
-	const currency = defaultCurrency;
 	const eligibleAccounts = useMemo(
 		() => getEligibleTransferAccounts(account, accounts),
 		[account, accounts]
 	);
+	const other = eligibleAccounts.find(({ _id }) => _id === otherId);
+	const source = isPayment ? other : account;
+	const destination = isPayment ? account : other;
 	const parsedAmount = Number(amount);
 	const hasValidAmount =
 		amount.trim().length > 0 &&
 		Number.isFinite(parsedAmount) &&
 		parsedAmount > 0;
-	const projectedBalance = hasValidAmount
-		? account.currentBalance - parsedAmount
-		: undefined;
+	const sourceBalance =
+		source && hasValidAmount && !isOwedAccount(source)
+			? roundToCents(source.currentBalance - parsedAmount)
+			: undefined;
 
 	const changeDate = useCallback(
-		(event: React.ChangeEvent<HTMLInputElement>) => setDate(event.target.value),
+		(day: Date) => setDate(format(day, "yyyy-MM-dd")),
 		[]
 	);
 	const changeNote = useCallback(
@@ -342,31 +456,19 @@ function TransferDialog({
 		},
 		[]
 	);
-	const selectDestination = useCallback(
-		(value: string) => {
-			const destination = eligibleAccounts.find(
-				(candidate) => candidate._id === value
-			);
-			if (destination) {
-				setDestinationId(destination._id);
-			}
-			setDestinationError(undefined);
-		},
-		[eligibleAccounts]
-	);
+	const selectOther = useCallback((value: string) => {
+		setOtherId(value);
+		setOtherError(undefined);
+	}, []);
 	const close = useCallback(() => onOpenChange(false), [onOpenChange]);
 	const handleSubmit = useCallback(
 		async (event: React.FormEvent<HTMLFormElement>) => {
 			event.preventDefault();
-			const nextAmountError = hasValidAmount
-				? undefined
-				: "Enter an amount greater than zero.";
-			const nextDestinationError = destinationId
-				? undefined
-				: "Choose a destination account.";
-			setAmountError(nextAmountError);
-			setDestinationError(nextDestinationError);
-			if (nextAmountError || nextDestinationError || !destinationId) {
+			setAmountError(
+				hasValidAmount ? undefined : "Enter an amount greater than zero."
+			);
+			setOtherError(other ? undefined : texts.chooseError);
+			if (!(hasValidAmount && other && source && destination)) {
 				return;
 			}
 
@@ -375,174 +477,146 @@ function TransferDialog({
 				await transfer({
 					amount: parsedAmount,
 					date,
-					fromAccountId: account._id,
+					fromAccountId: source._id,
 					note: note.trim() || undefined,
-					toAccountId: destinationId,
+					toAccountId: destination._id,
 				});
-				const destination = eligibleAccounts.find(
-					(candidate) => candidate._id === destinationId
-				);
-				toast.success("Transfer recorded", {
-					action: destination
-						? {
-								label: `View ${destination.name}`,
-								onClick: () => router.push(`/accounts/${destination._id}`),
-							}
-						: undefined,
-					description: destination
-						? `${formatAccountMoney(parsedAmount, currency)} moved from ${account.name} to ${destination.name} (${destination.accountTypeName}).`
-						: `${formatAccountMoney(parsedAmount, currency)} moved from ${account.name}.`,
+				toast.success(texts.done, {
+					action: {
+						label: `View ${other.name}`,
+						onClick: () => router.push(`/accounts/${other._id}`),
+					},
+					description: `${formatAccountMoney(parsedAmount, currency)} moved from ${source.name} to ${destination.name} (${destination.accountTypeName}).`,
 				});
 				onOpenChange(false);
 			} catch (error) {
 				reportError(error, { feature: "accounts", operation: "transfer" });
-				toast.error(
-					getAccountActionErrorMessage(error, "Failed to record the transfer")
-				);
+				toast.error(getAccountActionErrorMessage(error, texts.failure));
 			} finally {
 				setIsSubmitting(false);
 			}
 		},
 		[
 			hasValidAmount,
-			destinationId,
+			other,
+			source,
+			destination,
+			texts,
 			transfer,
 			parsedAmount,
 			date,
-			account._id,
-			account.name,
 			note,
-			eligibleAccounts,
 			router,
 			currency,
 			onOpenChange,
 		]
 	);
 
+	const Icon = isSubmitting ? LoaderCircle : texts.icon;
 	return (
 		<Dialog onOpenChange={onOpenChange} open={open}>
-			<DialogContent>
+			<DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
 				<DialogHeader>
-					<DialogTitle>Transfer from {account.name}</DialogTitle>
-					<DialogDescription>
-						Move money between active accounts. Both account balances will
-						update together.
-					</DialogDescription>
+					<DialogTitle>
+						{isPayment ? "Pay" : "Transfer from"} {account.name}
+					</DialogTitle>
+					<DialogDescription>{texts.description}</DialogDescription>
 				</DialogHeader>
 
 				<form className="flex flex-col gap-6" onSubmit={handleSubmit}>
 					<FieldGroup>
-						<Field data-invalid={Boolean(destinationError)}>
-							<FieldLabel htmlFor="transfer-destination">
-								Destination account
+						<Field data-invalid={Boolean(otherError)}>
+							<FieldLabel htmlFor="transfer-account">
+								{texts.chooseLabel}
 							</FieldLabel>
-							<Select onValueChange={selectDestination} value={destinationId}>
+							<Select onValueChange={selectOther} value={otherId}>
 								<SelectTrigger
-									aria-invalid={Boolean(destinationError)}
+									aria-invalid={Boolean(otherError)}
 									className="w-full"
-									id="transfer-destination"
+									id="transfer-account"
 								>
 									<SelectValue placeholder="Choose an account" />
 								</SelectTrigger>
 								<SelectContent>
 									<SelectGroup>
 										{eligibleAccounts.map((candidate) => (
-											<SelectItem key={candidate._id} value={candidate._id}>
-												<span className="flex items-center gap-2">
-													<span
-														className="flex size-6 items-center justify-center rounded-md bg-muted"
-														style={
-															candidate.accountTypeColor
-																? { color: candidate.accountTypeColor }
-																: undefined
-														}
-													>
-														<AccountTypeIcon
-															iconKey={candidate.accountTypeIcon}
-														/>
-													</span>
-													<span>
-														{candidate.name} · {candidate.accountTypeName} ·{" "}
-														{formatAccountMoney(
-															candidate.currentBalance,
-															currency
-														)}
-													</span>
-												</span>
-											</SelectItem>
+											<AccountOption
+												account={candidate}
+												currency={currency}
+												key={candidate._id}
+											/>
 										))}
 									</SelectGroup>
 								</SelectContent>
 							</Select>
 							{eligibleAccounts.length === 0 ? (
 								<FieldDescription>
-									Create another active account before transferring.
+									{isPayment
+										? "Create the account you pay from first."
+										: "Create another active account before transferring."}
 								</FieldDescription>
 							) : null}
-							<FieldError>{destinationError}</FieldError>
+							<FieldError>{otherError}</FieldError>
 						</Field>
 
 						<Field data-invalid={Boolean(amountError)}>
 							<FieldLabel htmlFor="transfer-amount">
 								Amount ({currency})
 							</FieldLabel>
-							<div className="relative">
-								<span
-									aria-hidden="true"
-									className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-foreground text-sm"
-								>
-									{getCurrencySymbol(currency)}
-								</span>
-								<Input
-									aria-invalid={Boolean(amountError)}
-									className={
-										getCurrencySymbol(currency).length > 1
-											? "pl-11 tabular-nums"
-											: "pl-7 tabular-nums"
-									}
-									id="transfer-amount"
-									inputMode="decimal"
-									min="0.01"
-									onChange={changeAmount}
-									step="0.01"
-									type="number"
-									value={amount}
-								/>
-							</div>
-							<FieldDescription>
-								Available balance:{" "}
-								{formatAccountMoney(account.currentBalance, currency)}
+							<BalanceInput
+								aria-describedby="transfer-amount-description"
+								aria-invalid={Boolean(amountError)}
+								currency={currency}
+								id="transfer-amount"
+								min="0.01"
+								onChange={changeAmount}
+								value={amount}
+							/>
+							<FieldDescription id="transfer-amount-description">
+								{isPayment
+									? describePayment(
+											roundToCents(account.currentBalance),
+											hasValidAmount ? parsedAmount : undefined,
+											currency
+										)
+									: `In ${account.name}: ${describeBalance(
+											account.currentBalance,
+											currency,
+											isOwedAccount(account)
+										)}`}
 							</FieldDescription>
 							<FieldError>{amountError}</FieldError>
 						</Field>
 
 						<Field>
 							<FieldLabel htmlFor="transfer-date">Date</FieldLabel>
-							<Input
+							<DatePicker
+								date={parseISO(date)}
+								hasShortcuts
 								id="transfer-date"
-								onChange={changeDate}
-								required
-								type="date"
-								value={date}
+								label="Date"
+								onDateChange={changeDate}
 							/>
 						</Field>
 
 						<Field>
-							<FieldLabel htmlFor="transfer-note">Note</FieldLabel>
+							<FieldLabel htmlFor="transfer-note">
+								Note <span className="text-muted-foreground">(optional)</span>
+							</FieldLabel>
 							<Input
 								id="transfer-note"
 								onChange={changeNote}
-								placeholder="Emergency fund, rent transfer…"
+								placeholder={texts.notePlaceholder}
 								value={note}
 							/>
-							<FieldDescription>Optional</FieldDescription>
 						</Field>
 					</FieldGroup>
 
-					{projectedBalance !== undefined && projectedBalance < 0 ? (
+					{sourceBalance !== undefined && sourceBalance < 0 ? (
 						<NegativeBalanceWarning
-							balance={projectedBalance}
+							balance={sourceBalance}
 							currency={currency}
+							name={isPayment ? source?.name : undefined}
 						/>
 					) : null}
 
@@ -559,15 +633,11 @@ function TransferDialog({
 							disabled={isSubmitting || eligibleAccounts.length === 0}
 							type="submit"
 						>
-							{isSubmitting ? (
-								<LoaderCircle
-									className="animate-spin"
-									data-icon="inline-start"
-								/>
-							) : (
-								<ArrowLeftRight data-icon="inline-start" />
-							)}
-							Record transfer
+							<Icon
+								className={isSubmitting ? "animate-spin" : undefined}
+								data-icon="inline-start"
+							/>
+							{texts.submit}
 						</Button>
 					</DialogFooter>
 				</form>
@@ -584,6 +654,7 @@ export function AccountActionDialogs({
 	const [activeDialog, setActiveDialog] = useState<ActiveDialog>();
 	const currency = defaultCurrency;
 	const openAdjust = useCallback(() => setActiveDialog("adjust"), []);
+	const openPayment = useCallback(() => setActiveDialog("payment"), []);
 	const openTransfer = useCallback(() => setActiveDialog("transfer"), []);
 	const closeDialog = useCallback((open: boolean) => {
 		if (!open) {
@@ -597,6 +668,12 @@ export function AccountActionDialogs({
 
 	return (
 		<>
+			{isOwedAccount(account) ? (
+				<Button onClick={openPayment} variant="outline">
+					<HandCoins data-icon="inline-start" />
+					Pay bill
+				</Button>
+			) : null}
 			<Button onClick={openTransfer} variant="outline">
 				<ArrowLeftRight data-icon="inline-start" />
 				Transfer
@@ -615,11 +692,12 @@ export function AccountActionDialogs({
 				/>
 			) : null}
 
-			{activeDialog === "transfer" ? (
-				<TransferDialog
+			{activeDialog === "transfer" || activeDialog === "payment" ? (
+				<MoveMoneyDialog
 					account={account}
 					accounts={accounts}
-					defaultCurrency={defaultCurrency}
+					currency={currency}
+					direction={activeDialog}
 					onOpenChange={closeDialog}
 					open
 				/>

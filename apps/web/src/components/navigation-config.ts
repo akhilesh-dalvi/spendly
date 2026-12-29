@@ -22,6 +22,8 @@ export interface NavSubItem {
 }
 
 export interface NavItem {
+	/** Where its pages continue under another address. */
+	alsoMatches?: string;
 	icon: LucideIcon;
 	items?: readonly NavSubItem[];
 	match: NavMatchMode;
@@ -43,6 +45,8 @@ export const CORE_NAV_ITEMS = [
 		url: "/expenses",
 	},
 	{
+		// A category belongs to one cycle and is opened from there.
+		alsoMatches: "/categories",
 		icon: Calendar,
 		match: "prefix",
 		title: "Cycles",
@@ -155,7 +159,10 @@ export const isSubNavItemActive = (
 ): boolean => matchesPath(pathname, subItem.url, subItem.match);
 
 export const isNavItemActive = (pathname: string, item: NavItem): boolean => {
-	if (matchesPath(pathname, item.url, item.match)) {
+	if (
+		matchesPath(pathname, item.url, item.match) ||
+		(item.alsoMatches && matchesPath(pathname, item.alsoMatches, "prefix"))
+	) {
 		return true;
 	}
 

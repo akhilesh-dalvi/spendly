@@ -1,17 +1,40 @@
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 
+function BudgetNotes({
+	comparison,
+	isSplit,
+	note,
+}: {
+	comparison?: string;
+	/** Whether they line up with both ends of a bar above. */
+	isSplit: boolean;
+	note?: string;
+}) {
+	return comparison || note ? (
+		<p
+			className={cn(
+				"flex flex-wrap justify-between gap-x-3 text-muted-foreground text-sm tabular-nums",
+				!(comparison && isSplit) && "@2xl:justify-end"
+			)}
+		>
+			{comparison ? <span>{comparison}</span> : null}
+			{note ? <span>{note}</span> : null}
+		</p>
+	) : null;
+}
+
 /** How much of a plan is spent, beside the name of what it is for. */
 export function BudgetSummary({
-	color,
+	comparison,
 	format,
 	isPlanOnly = false,
 	note,
 	planned,
 	spent,
 }: {
-	/** Tints the bar until the plan is used up. */
-	color?: string | null;
+	/** Puts the amount in perspective, such as with the cycle before. */
+	comparison?: string;
 	format: (value: number) => string;
 	/** Leaves out what is spent, as long as nothing can be. */
 	isPlanOnly?: boolean;
@@ -43,18 +66,13 @@ export function BudgetSummary({
 				<>
 					<Progress
 						aria-label="Budget used"
-						className={cn(
-							"bg-current/20 text-primary *:data-[slot=progress-indicator]:bg-current",
-							isOver && "text-destructive"
-						)}
-						style={color && !isOver ? { color } : undefined}
 						value={Math.min(percentage, 100)}
 					/>
 					<p className="flex flex-wrap justify-between gap-x-3 text-muted-foreground text-sm tabular-nums">
 						<span>
 							{percentage}% of {format(planned)} planned
 						</span>
-						<span className={cn(isOver && "text-destructive")}>
+						<span className={cn(isOver && "text-foreground")}>
 							{format(Math.abs(planned - spent))} {isOver ? "over" : "left"}
 						</span>
 					</p>
@@ -65,11 +83,7 @@ export function BudgetSummary({
 					No budget planned
 				</p>
 			)}
-			{note ? (
-				<p className="@2xl:text-right text-muted-foreground text-sm tabular-nums">
-					{note}
-				</p>
-			) : null}
+			<BudgetNotes comparison={comparison} isSplit={hasBar} note={note} />
 		</div>
 	);
 }

@@ -523,6 +523,19 @@ describe("new and edit cycle dialogs", () => {
 });
 
 describe("new and edit cycle routes", () => {
+	it("keeps a typed name when the cycles load and other dates are suggested", async () => {
+		fixture(api.cycles.list, undefined);
+		const { rerender } = render(<NewCyclePage />);
+		const user = userEvent.setup();
+		const name = () => screen.getByLabelText("Cycle name");
+		expect(name()).toHaveValue("July 2026");
+		await user.clear(name());
+		await user.type(name(), "Goa trip");
+		fixture(api.cycles.list, [current]);
+		rerender(<NewCyclePage />);
+		expect(name()).toHaveValue("Goa trip");
+	});
+
 	it.each(["back", "list"] as const)(
 		"abandons a copy-none draft through %s navigation without saving",
 		async (navigation) => {
@@ -986,20 +999,17 @@ describe("cycle detail route", () => {
 	});
 
 	it.each([
-		{ cycle: past, day: "2026-06-30", name: "a past" },
-		{ cycle: upcoming, day: "2026-08-01", name: "an upcoming" },
-	])(
-		"dates a new expense inside $name cycle",
-		async ({ cycle: shown, day }) => {
-			fixture(api.cycles.get, shown);
-			await renderDetail("tab=expenses");
-			expect(screen.getByText("No expenses yet")).toBeVisible();
-			expect(screen.getByRole("link", { name: "Add expense" })).toHaveAttribute(
-				"href",
-				`/expenses/new?date=${day}`
-			);
-		}
-	);
+		{ cycle: past, name: "a past" },
+		{ cycle: upcoming, name: "an upcoming" },
+	])("names $name cycle when adding, as today isn't in it", async (given) => {
+		fixture(api.cycles.get, given.cycle);
+		await renderDetail("tab=expenses");
+		expect(screen.getByText("No expenses yet")).toBeVisible();
+		expect(screen.getByRole("link", { name: "Add expense" })).toHaveAttribute(
+			"href",
+			`/expenses/new?cycle=${given.cycle._id}`
+		);
+	});
 
 	it("links to the cycles around it, keeping the tab", async () => {
 		await renderDetail("tab=expenses");

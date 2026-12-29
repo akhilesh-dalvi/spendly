@@ -19,9 +19,10 @@ it to the exclusive stored end. Its cycle saves can add previously unassigned
 expenses and move expenses out after user confirmation. CLI and MCP retain their
 exclusive-end contracts and do not perform those reassignment flows. A native
 Web move records Web as the latest source and advances the expense revision,
-invalidating an already-prepared MCP edit. The new Web flows and the one-off
-correction script are not part of the
-original P1 scope; no live migration was run.
+invalidating an already-prepared MCP edit. The newer Web cycle, category, and
+expense-entry flows are outside the original audit. Clearing a category plan in
+Web also removes its currency evidence and invalidates older MCP previews that
+depend on the plan. The one-off cycle correction script was not run.
 
 **MCP availability is local code only.** It remains subject to OAuth scopes,
 per-app permissions, rollout flags, ownership, evidence and resource limits.

@@ -500,8 +500,8 @@ export function AccountActivity({
 		<section className="flex flex-col gap-4">
 			<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
 				<h2 className="font-bold text-xl tracking-tight">Activity</h2>
-				{/* Without icons they share one line on a phone. */}
-				<div className="flex flex-wrap gap-2 max-sm:w-full max-sm:*:flex-1 max-sm:[&_svg]:hidden">
+				{/* Without icons three share one line on a phone. Four go two by two. */}
+				<div className="flex flex-wrap gap-2 max-sm:w-full max-sm:has-[>:nth-child(4)]:grid max-sm:has-[>:nth-child(4)]:grid-cols-2 max-sm:*:flex-1 max-sm:[&_svg]:hidden">
 					{actions}
 				</div>
 			</div>

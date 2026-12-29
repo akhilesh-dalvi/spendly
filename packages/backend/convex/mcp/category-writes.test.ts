@@ -1,5 +1,6 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
 import schema from "../schema";
 import { modules } from "../test.setup";
@@ -893,6 +894,24 @@ describe("explicit actual-spending plans", () => {
 });
 
 describe("commit snapshots, concurrency, idempotency and atomicity", () => {
+	it("does not restore a plan that Web cleared after preparation", async () => {
+		const f = await fixture();
+		await f.prepare(f.update());
+		const owner = f.t.withIdentity({ subject: "owner" });
+		const cleared = await owner.mutation(api.categories.update, {
+			id: f.categoryId,
+			plannedAmount: null,
+		});
+		expect(cleared).not.toHaveProperty("plannedAmount");
+		expect(cleared).not.toHaveProperty("planCurrencySnapshot");
+		expect(await f.commit()).toMatchObject({
+			errorCode: "REVISION_CONFLICT",
+			state: "failed",
+		});
+		expect(await owner.query(api.categories.get, { id: f.categoryId })).toEqual(
+			cleared
+		);
+	});
 	it.each(["category", "cycle", "type", "profile", "revision"])(
 		"durably fails stale %s dependency including unversioned web edits",
 		async (kind) => {

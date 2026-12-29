@@ -279,8 +279,6 @@ describe("CycleForm", () => {
 	it("changes a date range using the real calendar and suggests the start month's name", async () => {
 		render(<CycleForm />);
 		const interaction = userEvent.setup();
-		await interaction.clear(screen.getByLabelText("Cycle name"));
-		await interaction.type(screen.getByLabelText("Cycle name"), "My budget");
 		await interaction.click(
 			screen.getByRole("button", { name: "Jul 01, 2026 - Jul 31, 2026" })
 		);

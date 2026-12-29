@@ -12,7 +12,13 @@ import { Input } from "@/components/ui/input";
 import { getCurrencySymbol } from "@/lib/currencies";
 import { cn } from "@/lib/utils";
 
-const DECIMAL_INPUT_REGEX = /^\d*\.?\d*$/;
+const DECIMAL_INPUT_REGEX = /^\d*\.?\d{0,2}$/;
+
+/** What was typed so far, such as "12.", as the amount it stands for. */
+const parseAmount = (text: string) => {
+	const amount = Number.parseFloat(text);
+	return Number.isNaN(amount) ? undefined : amount;
+};
 
 interface CurrencyInputProps
 	extends Omit<InputHTMLAttributes<HTMLInputElement>, "onChange"> {
@@ -34,7 +40,10 @@ export function CurrencyInput({
 	const [displayValue, setDisplayValue] = useState(value?.toString() || "");
 
 	useEffect(() => {
-		setDisplayValue(value?.toString() || "");
+		// Typing "12." or "12.50" is not another amount, so the text stays.
+		setDisplayValue((text) =>
+			parseAmount(text) === value ? text : (value?.toString() ?? "")
+		);
 	}, [value]);
 
 	const handleChange = useCallback(
@@ -49,8 +58,7 @@ export function CurrencyInput({
 
 			if (DECIMAL_INPUT_REGEX.test(inputValue)) {
 				setDisplayValue(inputValue);
-				const numValue = Number.parseFloat(inputValue);
-				onChange?.(Number.isNaN(numValue) ? undefined : numValue);
+				onChange?.(parseAmount(inputValue));
 			}
 		},
 		[onChange]

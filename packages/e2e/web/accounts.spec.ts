@@ -102,9 +102,8 @@ test("transfers between accounts and reconciles the wallet through UI ledger act
 		.click();
 	await page.getByRole("option", { name: SAVINGS_OPTION }).click();
 	await transfer.getByLabel("Amount (USD)", { exact: true }).fill("250");
-	await transfer.getByLabel("Date", { exact: true }).fill(date);
 	await transfer
-		.getByLabel("Note", { exact: true })
+		.getByLabel("Note (optional)", { exact: true })
 		.fill("E2E emergency fund transfer");
 	await transfer
 		.getByRole("button", { exact: true, name: "Record transfer" })
@@ -169,9 +168,8 @@ test("transfers between accounts and reconciles the wallet through UI ledger act
 	await adjustment
 		.getByLabel("Actual balance (USD)", { exact: true })
 		.fill("800");
-	await adjustment.getByLabel("Date", { exact: true }).fill(date);
 	await adjustment
-		.getByLabel("Note", { exact: true })
+		.getByLabel("Note (optional)", { exact: true })
 		.fill("E2E bank reconciliation");
 	await adjustment
 		.getByRole("button", { exact: true, name: "Update balance" })

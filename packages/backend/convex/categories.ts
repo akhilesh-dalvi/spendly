@@ -490,13 +490,14 @@ export const saveOnboardingCategories = mutation({
 
 export const update = mutation({
 	args: {
-		categoryTypeId: v.optional(v.id("category_types")),
+		// null clears a value; leaving it out keeps it.
+		categoryTypeId: v.optional(v.union(v.id("category_types"), v.null())),
 		icon: v.optional(v.string()),
 		id: v.id("categories"),
 		isHidden: v.optional(v.boolean()),
 		name: v.optional(v.string()),
 		order: v.optional(v.number()),
-		plannedAmount: v.optional(v.number()),
+		plannedAmount: v.optional(v.union(v.number(), v.null())),
 	},
 	handler: async (ctx, args) => {
 		const user = await getCurrentUser(ctx);
@@ -507,10 +508,14 @@ export const update = mutation({
 			updates.name = args.name;
 		}
 		if (args.categoryTypeId !== undefined) {
-			await validateCategoryTypeAssignment(ctx, args.categoryTypeId, user._id);
-			updates.categoryTypeId = args.categoryTypeId;
+			const categoryTypeId = args.categoryTypeId ?? undefined;
+			await validateCategoryTypeAssignment(ctx, categoryTypeId, user._id);
+			updates.categoryTypeId = categoryTypeId;
 		}
-		if (args.plannedAmount !== undefined) {
+		if (args.plannedAmount === null) {
+			updates.plannedAmount = undefined;
+			updates.planCurrencySnapshot = undefined;
+		} else if (args.plannedAmount !== undefined) {
 			updates.plannedAmount = args.plannedAmount;
 			updates.planCurrencySnapshot =
 				args.plannedAmount === category.plannedAmount

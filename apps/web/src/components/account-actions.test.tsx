@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 
 import type { Id } from "@spendly/backend/convex/_generated/dataModel";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
+import { format, subDays } from "date-fns";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResolvedAccount } from "@/lib/accounts";
 import { AccountActionDialogs } from "./account-actions";
@@ -52,6 +53,14 @@ const savings: ResolvedAccount = {
 	currentBalance: 40,
 	name: "Savings",
 };
+const card: ResolvedAccount = {
+	...source,
+	_id: "card" as Id<"accounts">,
+	accountTypeBalanceNature: "liability",
+	accountTypeName: "Credit card",
+	currentBalance: -192.14,
+	name: "Card",
+};
 const wallet: ResolvedAccount = {
 	...savings,
 	_id: "wallet" as Id<"accounts">,
@@ -64,7 +73,9 @@ const archived: ResolvedAccount = {
 	name: "Old savings",
 };
 const accounts = [source, savings, wallet, archived];
-const CURRENT_BALANCE = /Current Spendly balance/;
+const CURRENT_BALANCE = /^Spendly has/;
+const DATE_FIELD = /^Date:/;
+const YESTERDAY = format(subDays(new Date(), 1), "yyyy-MM-dd");
 const RESULTING_BALANCE = /The resulting balance will be/;
 const INELIGIBLE_DESTINATIONS = /Checking|Old savings/;
 const renderActions = (account = source, candidates = accounts) =>
@@ -119,7 +130,7 @@ describe("AccountActionDialogs", () => {
 		expect(mocks.adjust).not.toHaveBeenCalled();
 		await user.type(balance, "150");
 		expect(screen.getByText(CURRENT_BALANCE)).toHaveTextContent(
-			"Adjustment +$50.00"
+			"Spendly has $100.00. This adds $50.00."
 		);
 		await user.clear(balance);
 		await user.type(balance, "-20.25");
@@ -127,23 +138,147 @@ describe("AccountActionDialogs", () => {
 			screen.getByText("This account will have a negative balance")
 		).toBeVisible();
 		expect(screen.getByText(RESULTING_BALANCE)).toHaveTextContent("-$20.25");
-		fireEvent.change(screen.getByLabelText("Date"), {
-			target: { value: "2026-03-04" },
-		});
-		await user.type(screen.getByLabelText("Note"), "  Bank correction  ");
+		await user.click(screen.getByRole("button", { name: DATE_FIELD }));
+		await user.click(screen.getByRole("button", { name: "Yesterday" }));
+		await user.type(
+			screen.getByLabelText("Note (optional)"),
+			"  Bank correction  "
+		);
 		await user.click(screen.getByRole("button", { name: "Update balance" }));
 		await waitFor(() =>
 			expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
 		);
 		expect(mocks.adjust).toHaveBeenCalledWith({
 			accountId: source._id,
-			date: "2026-03-04",
+			date: YESTERDAY,
 			newBalance: -20.25,
 			note: "Bank correction",
 		});
 		expect(mocks.success).toHaveBeenCalledWith("Balance updated", {
 			description: "Checking now matches -$20.25.",
 		});
+	});
+
+	it.each([
+		{ change: "adds $2.86 to", entered: "195", newBalance: -195 },
+		{ change: "takes $92.14 off", entered: "100", newBalance: -100 },
+		{ change: "takes $192.14 off", entered: "0", newBalance: 0 },
+		// Paid more than was owed, so the bank owes the difference.
+		{ change: "takes $212.14 off", entered: "-20", newBalance: 20 },
+	])(
+		"takes $entered owed on a card as it is on the statement",
+		async ({ change, entered, newBalance }) => {
+			const user = userEvent.setup();
+			renderActions(card, [...accounts, card]);
+			await user.click(screen.getByRole("button", { name: "Adjust balance" }));
+			const owed = screen.getByLabelText("Amount owed (USD)");
+			expect(owed).toHaveValue(192.14);
+			// Typing replaces what is filled in.
+			await user.keyboard(entered);
+			expect(owed).toHaveAccessibleDescription(
+				`Spendly has $192.14 owed. This ${change} what you owe.`
+			);
+			expect(
+				screen.queryByText("This account will have a negative balance")
+			).toBeNull();
+			await user.click(screen.getByRole("button", { name: "Update balance" }));
+			await waitFor(() =>
+				expect(mocks.adjust).toHaveBeenCalledWith(
+					expect.objectContaining({ newBalance })
+				)
+			);
+		}
+	);
+
+	it("does not take a rounding error for a difference", async () => {
+		const user = userEvent.setup();
+		renderActions({ ...card, currentBalance: -0.1 - 0.2 });
+		await user.click(screen.getByRole("button", { name: "Adjust balance" }));
+		expect(screen.getByLabelText("Amount owed (USD)")).toHaveValue(0.3);
+		await user.click(screen.getByRole("button", { name: "Update balance" }));
+		expect(mocks.info).toHaveBeenCalled();
+		expect(mocks.adjust).not.toHaveBeenCalled();
+	});
+
+	it("says what a card owes when transferring, without warning about it", async () => {
+		const user = userEvent.setup();
+		renderActions(card, [...accounts, card]);
+		await user.click(screen.getByRole("button", { name: "Transfer" }));
+		await user.type(screen.getByLabelText("Amount (USD)"), "10");
+		expect(screen.getByText("In Card: $192.14 owed")).toBeVisible();
+		expect(screen.queryByText(RESULTING_BALANCE)).toBeNull();
+	});
+
+	it("pays what a card owes from another account", async () => {
+		const user = userEvent.setup();
+		renderActions(card, [...accounts, card]);
+		await user.click(screen.getByRole("button", { name: "Pay bill" }));
+		expect(screen.getByRole("dialog", { name: "Pay Card" })).toBeVisible();
+		const amount = screen.getByLabelText("Amount (USD)");
+		expect(amount).toHaveValue(192.14);
+		expect(amount).toHaveAccessibleDescription(
+			"You owe $192.14. This pays it off."
+		);
+
+		await user.click(screen.getByRole("button", { name: "Record payment" }));
+		expect(screen.getByText("Choose the account you pay from.")).toBeVisible();
+		expect(mocks.transfer).not.toHaveBeenCalled();
+
+		await user.click(screen.getByRole("combobox", { name: "Pay from" }));
+		await user.click(
+			screen.getByRole("option", { name: "Checking · Bank · $100.00" })
+		);
+		expect(
+			screen.getByText("Checking will have a negative balance")
+		).toBeVisible();
+
+		await user.clear(amount);
+		await user.type(amount, "92.14");
+		expect(amount).toHaveAccessibleDescription(
+			"You owe $192.14. This leaves $100.00 owed."
+		);
+		expect(screen.queryByText(RESULTING_BALANCE)).toBeNull();
+		await user.click(screen.getByRole("button", { name: "Record payment" }));
+		await waitFor(() =>
+			expect(mocks.transfer).toHaveBeenCalledWith(
+				expect.objectContaining({
+					amount: 92.14,
+					fromAccountId: source._id,
+					toAccountId: card._id,
+				})
+			)
+		);
+		expect(mocks.success).toHaveBeenCalledWith(
+			"Payment recorded",
+			expect.objectContaining({
+				description: "$92.14 moved from Checking to Card (Credit card).",
+			})
+		);
+	});
+
+	it.each([
+		{ after: "$10.00", balance: 0, now: "Nothing is owed right now." },
+		{ after: "$30.00", balance: 20, now: "$20.00 in credit." },
+	])(
+		"fills in no payment when nothing is owed: $now",
+		async ({ after, balance, now }) => {
+			const user = userEvent.setup();
+			renderActions({ ...card, currentBalance: balance });
+			await user.click(screen.getByRole("button", { name: "Pay bill" }));
+			const amount = screen.getByLabelText("Amount (USD)");
+			expect(amount).toHaveValue(null);
+			expect(amount).toHaveAccessibleDescription(now);
+			await user.type(amount, "10");
+			expect(amount).toHaveAccessibleDescription(
+				`${now} This leaves ${after} in credit.`
+			);
+		}
+	);
+
+	it("offers to pay a bill only where money is owed", () => {
+		renderActions();
+		expect(screen.getByRole("button", { name: "Transfer" })).toBeVisible();
+		expect(screen.queryByRole("button", { name: "Pay bill" })).toBeNull();
 	});
 
 	it("closes unchanged balances with an informational toast instead of a ledger write", async () => {
@@ -231,17 +366,19 @@ describe("AccountActionDialogs", () => {
 			screen.queryByText("Enter an amount greater than zero.")
 		).not.toBeInTheDocument();
 		expect(screen.getByText(RESULTING_BALANCE)).toHaveTextContent("-$25.50");
-		fireEvent.change(screen.getByLabelText("Date"), {
-			target: { value: "2026-02-05" },
-		});
-		await user.type(screen.getByLabelText("Note"), "  Emergency fund  ");
+		await user.click(screen.getByRole("button", { name: DATE_FIELD }));
+		await user.click(screen.getByRole("button", { name: "Yesterday" }));
+		await user.type(
+			screen.getByLabelText("Note (optional)"),
+			"  Emergency fund  "
+		);
 		await user.click(screen.getByRole("button", { name: "Record transfer" }));
 		await waitFor(() =>
 			expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
 		);
 		expect(mocks.transfer).toHaveBeenCalledWith({
 			amount: 125.5,
-			date: "2026-02-05",
+			date: YESTERDAY,
 			fromAccountId: source._id,
 			note: "Emergency fund",
 			toAccountId: savings._id,

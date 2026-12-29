@@ -145,6 +145,22 @@ describe("desktop and mobile navigation", () => {
 		}
 	);
 
+	it("keeps Cycles highlighted on a category, which belongs to one", () => {
+		state.pathname = "/categories/food";
+		render(
+			<SidebarProvider>
+				<AppSidebar />
+			</SidebarProvider>
+		);
+		expect(screen.getByRole("link", { name: "Cycles" })).toHaveAttribute(
+			"aria-current",
+			"page"
+		);
+		expect(
+			screen.getByRole("link", { name: "Category Types" })
+		).not.toHaveAttribute("aria-current");
+	});
+
 	it("expands nested navigation and retains active state on the selected child", async () => {
 		const user = userEvent.setup();
 		render(

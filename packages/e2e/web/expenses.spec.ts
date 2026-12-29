@@ -29,7 +29,7 @@ const selectTag = async (page: Page, name: string) => {
 		.click();
 	await page.getByRole("option", { exact: true, name }).click();
 	await page
-		.getByPlaceholder("Search tags...", { exact: true })
+		.getByPlaceholder("Search or create tags...", { exact: true })
 		.press("Escape");
 };
 
@@ -66,7 +66,7 @@ const addExpenseThroughUI = async (
 		.click();
 	await page.getByRole("option", { name: WALLET_OPTION }).click();
 	if (metadata) {
-		await selectCategory(page, "Uncategorized", metadata.category);
+		await selectCategory(page, "Choose a category", metadata.category);
 		for (const tag of metadata.tags) {
 			await selectTag(page, tag);
 		}
@@ -526,9 +526,9 @@ test("changes the date across an exclusive cycle boundary, clears the previous c
 		.getByRole("button", { name: new RegExp(dateLabel(boundary)) })
 		.click();
 	await page.keyboard.press("Escape");
-	await expect(
-		page.getByText("Will be added to", { exact: false })
-	).toContainText(nextCycle.name);
+	await expect(page.getByText("Will move to", { exact: false })).toContainText(
+		nextCycle.name
+	);
 	await expect(categoryPicker(page)).toContainText(
 		"Previous category (unavailable)"
 	);

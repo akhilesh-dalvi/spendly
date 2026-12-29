@@ -122,3 +122,30 @@ export function findEndingCycle<TCycle extends CycleDates>(
 		? undefined
 		: current;
 }
+
+/** The cycles around one, from a list that has the latest first. */
+export function getAdjacentCycles<TCycle extends { _id: string }>(
+	cycles: TCycle[],
+	cycleId: string
+): { nextCycle?: TCycle; previousCycle?: TCycle } {
+	const index = cycles.findIndex(({ _id }) => _id === cycleId);
+	return index === -1
+		? {}
+		: { nextCycle: cycles[index - 1], previousCycle: cycles[index + 1] };
+}
+
+/** How long what is left has to last, while the cycle runs. */
+export function describePace(
+	cycle: CycleDates,
+	left: number,
+	formatMoney: (amount: number) => string
+) {
+	if (getCyclePeriod(cycle) !== "current") {
+		return;
+	}
+	const days = getDaysLeft(cycle);
+	const daysLeft = `${countDays(days)} left`;
+	return left > 0 && days > 1
+		? `${daysLeft} · ${formatMoney(left / days)} a day`
+		: daysLeft;
+}

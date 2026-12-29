@@ -3,13 +3,13 @@
 import { api } from "@spendly/backend/convex/_generated/api";
 import type { Id } from "@spendly/backend/convex/_generated/dataModel";
 import { useMutation, useQuery } from "convex/react";
-import { format, parseISO } from "date-fns";
+import { parseISO } from "date-fns";
 import { Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { use, useCallback, useState } from "react";
 import { toast } from "sonner";
-import { ActionSourceIndicator } from "@/components/action-source-indicator";
 import { ExpenseForm } from "@/components/expense-form";
+import { ExpenseOrigin } from "@/components/expense-origin";
 import { Loader } from "@/components/loader";
 import {
 	AlertDialog,
@@ -69,15 +69,9 @@ export default function ExpenseDetailPage({
 			<div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 				<div>
 					<h1 className="font-bold text-3xl tracking-tight">Edit Expense</h1>
-					<div className="flex items-center gap-1.5 text-muted-foreground text-sm">
-						<ActionSourceIndicator
-							action={(expense.revision ?? 1) > 1 ? "updated" : "added"}
-							source={expense.lastModifiedSource ?? expense.createdSource}
-						/>
-						<span>
-							Created on {format(parseISO(expense.date), "MMM d, yyyy")}
-						</span>
-					</div>
+					<p className="text-muted-foreground text-sm">
+						<ExpenseOrigin expense={expense} />
+					</p>
 				</div>
 				<AlertDialog
 					onOpenChange={setIsDeleteDialogOpen}
