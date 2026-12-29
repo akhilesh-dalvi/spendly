@@ -4,7 +4,6 @@ import { test } from "../src/playwright-fixtures";
 import { seedUser } from "../src/users";
 
 const CYCLE_DETAIL_URL = /\/cycles\/(?!new$)[^/]+$/u;
-const DASHBOARD_URL = /\/dashboard$/u;
 const FEATURES_URL = /\/features$/u;
 const DOCS_URL = /\/docs\/cli$/u;
 const EXPENSE_DOCS_URL = /\/docs\/cli\/expenses$/u;
@@ -63,7 +62,7 @@ test("creates and edits a cycle and category with persisted planned totals throu
 		.fill("Resource groceries");
 	await page.getByPlaceholder("0.00", { exact: true }).fill("125.50");
 	await page.getByRole("button", { exact: true, name: "Add Category" }).click();
-	await expect(page).toHaveURL(DASHBOARD_URL);
+	await expect(page).toHaveURL(CYCLE_DETAIL_URL);
 	const categories = await user.query(api.categories.list, {
 		cycleId: cycle._id,
 	});

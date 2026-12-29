@@ -1112,7 +1112,7 @@ describe("new and detail expense routes", () => {
 
 	it("keeps category optional when the new route has no category parameter", () => {
 		render(<NewExpensePage />);
-		expect(combobox("Uncategorized")).toBeInTheDocument();
+		expect(combobox("Choose a category")).toBeInTheDocument();
 	});
 
 	it("loads the detail query before displaying the form", async () => {
@@ -1130,12 +1130,14 @@ describe("new and detail expense routes", () => {
 	it("edits the loaded expense through the real form and navigates on success", async () => {
 		fixture(api.expenses.get, {
 			...lunch,
+			// Entered two days after the day it is for.
+			createdAt: new Date(2026, 6, 12).getTime(),
 			lastModifiedSource: "cli_agent",
 			revision: 2,
 		});
 		await renderDetail();
 		expect(screen.getByLabelText("Amount")).toHaveValue("25");
-		expect(screen.getByText("Created on Jul 10, 2026")).toBeInTheDocument();
+		expect(screen.getByText("Added on Jul 12, 2026")).toBeInTheDocument();
 		expect(
 			screen.getByRole("img", {
 				name: "Last edited by an AI agent via Spendly CLI",
@@ -1167,9 +1169,6 @@ describe("new and detail expense routes", () => {
 			await renderDetail(modal);
 			const interaction = userEvent.setup();
 			const note = screen.getByLabelText(NOTE_LABEL);
-			expect(note).toHaveAccessibleDescription(
-				"Leave blank to clear the saved note."
-			);
 			await interaction.clear(note);
 			await interaction.click(
 				screen.getByRole("button", { name: "Save Changes" })

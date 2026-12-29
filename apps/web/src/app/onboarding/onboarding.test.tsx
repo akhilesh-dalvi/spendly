@@ -393,6 +393,24 @@ describe("optional first account", () => {
 		).toBeEnabled();
 	});
 
+	it("takes what is owed on a first credit card without a minus", async () => {
+		const user = userEvent.setup();
+		render(<AccountsPage />);
+		await user.type(screen.getByLabelText("Account name"), "Visa");
+		await user.click(screen.getByRole("combobox", { name: "Account type" }));
+		await user.click(screen.getByRole("option", { name: "Credit" }));
+		await user.type(screen.getByLabelText("Amount owed"), "64.20");
+		expect(
+			screen.getByText("Shows as -$64.20 in your accounts.")
+		).toBeVisible();
+		await user.click(
+			screen.getByRole("button", { name: "Create account and finish" })
+		);
+		expect(state.createAccount).toHaveBeenCalledWith(
+			expect.objectContaining({ name: "Visa", openingBalance: -64.2 })
+		);
+	});
+
 	it.each([false, true])(
 		"creates a custom liability type and handles failure=%s",
 		async (failure) => {

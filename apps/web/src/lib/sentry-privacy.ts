@@ -21,6 +21,7 @@ const FEATURES = new Set([
 	"expenses",
 	"accounts",
 	"account-types",
+	"categories",
 	"tags",
 	"auth",
 	"onboarding",

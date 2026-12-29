@@ -14,6 +14,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BalanceInput } from "@/components/balance-input";
 import { OnboardingStepControls } from "@/components/onboarding-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,7 +38,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { getCurrencySymbol } from "@/lib/currencies";
+import { flipIfOwed, formatAccountMoney } from "@/lib/accounts";
 import { reportError } from "@/lib/report-error";
 
 const ADD_ACCOUNT_TYPE_VALUE = "__add-account-type__";
@@ -86,7 +87,7 @@ export default function OnboardingAccountsPage() {
 	const [accountTypeId, setAccountTypeId] = useState<
 		Id<"account_types"> | undefined
 	>(undefined);
-	const [openingBalance, setOpeningBalance] = useState("0");
+	const [openingBalance, setOpeningBalance] = useState("");
 	const [customTypeName, setCustomTypeName] = useState("");
 	const [customTypeNature, setCustomTypeNature] = useState<
 		"asset" | "liability"
@@ -148,13 +149,17 @@ export default function OnboardingAccountsPage() {
 		}
 	};
 
+	const isOwed =
+		accountTypes?.find(({ _id }) => _id === accountTypeId)?.balanceNature ===
+		"liability";
+	const signedBalance = flipIfOwed(Number(openingBalance), isOwed);
+
 	const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
 		const normalizedName = name.trim();
-		const parsedBalance = Number(openingBalance);
 		const nextNameError = normalizedName ? undefined : "Enter an account name.";
 		const nextTypeError = accountTypeId ? undefined : "Choose an account type.";
-		const nextBalanceError = Number.isFinite(parsedBalance)
+		const nextBalanceError = Number.isFinite(signedBalance)
 			? undefined
 			: "Enter a valid opening balance.";
 		setNameError(nextNameError);
@@ -174,7 +179,7 @@ export default function OnboardingAccountsPage() {
 			await createAccount({
 				accountTypeId,
 				name: normalizedName,
-				openingBalance: parsedBalance,
+				openingBalance: signedBalance,
 			});
 			setCreatedAccount(true);
 			setShowSuccess(true);
@@ -253,7 +258,6 @@ export default function OnboardingAccountsPage() {
 		return <OnboardingSuccess accountCreated={createdAccount} />;
 	}
 	const currency = onboardingState?.currency ?? "USD";
-	const currencySymbol = getCurrencySymbol(currency);
 
 	return (
 		<Card className="gap-0 overflow-hidden py-0 shadow-sm">
@@ -327,36 +331,27 @@ export default function OnboardingAccountsPage() {
 					</div>
 
 					<div className="flex flex-col gap-2">
-						<Label htmlFor="opening-balance">Opening balance</Label>
-						<div className="relative">
-							<span
-								aria-hidden="true"
-								className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-foreground text-sm"
-							>
-								{currencySymbol}
-							</span>
-							<span className="sr-only" id="opening-balance-currency">
-								Opening balance in {currency}
-							</span>
-							<Input
-								aria-describedby="opening-balance-currency"
-								aria-invalid={Boolean(balanceError)}
-								className={
-									currencySymbol.length > 1
-										? "pl-11 tabular-nums"
-										: "pl-8 tabular-nums"
-								}
-								id="opening-balance"
-								inputMode="decimal"
-								onChange={changeBalance}
-								step="0.01"
-								type="number"
-								value={openingBalance}
-							/>
-						</div>
-						<p className="text-muted-foreground text-sm">
-							This opening entry stays fixed for a clear history. Correct the
-							current balance later with an adjustment.
+						<Label htmlFor="opening-balance">
+							{isOwed ? "Amount owed" : "Opening balance"}
+						</Label>
+						<span className="sr-only" id="opening-balance-currency">
+							{isOwed ? "Amount owed" : "Opening balance"} in {currency}
+						</span>
+						<BalanceInput
+							aria-describedby="opening-balance-currency opening-balance-description"
+							aria-invalid={Boolean(balanceError)}
+							currency={currency}
+							id="opening-balance"
+							onChange={changeBalance}
+							value={openingBalance}
+						/>
+						<p
+							className="text-muted-foreground text-sm"
+							id="opening-balance-description"
+						>
+							{isOwed && signedBalance !== 0
+								? `Shows as ${formatAccountMoney(signedBalance, currency)} in your accounts.`
+								: "You can't edit this later, only adjust the balance."}
 						</p>
 						{balanceError ? (
 							<p className="text-destructive text-sm" role="alert">

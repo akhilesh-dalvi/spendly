@@ -55,6 +55,8 @@ type CycleFormValues = z.infer<typeof cycleSchema>;
 
 interface CycleFormProps {
 	cycleId?: Id<"expense_cycles">;
+	/** Suggests dates around this day, rather than around today. */
+	day?: string;
 	defaultValues?: Partial<{
 		name: string;
 		startDate: string;
@@ -107,7 +109,8 @@ function getSaveErrorMessage(error: unknown) {
 function useCycleDates(
 	cycles: Doc<"expense_cycles">[] | undefined,
 	cycleId: Id<"expense_cycles"> | undefined,
-	{ endDate, startDate }: CycleFormProps["defaultValues"] = {}
+	{ endDate, startDate }: CycleFormProps["defaultValues"] = {},
+	day?: string
 ) {
 	const [picked, setPicked] = useState<{ range: DateRange | undefined }>();
 	const pickRange = useCallback(
@@ -115,12 +118,15 @@ function useCycleDates(
 		[]
 	);
 	const defaultRange = useMemo(() => {
-		const suggested = suggestCycleDates(cycles ?? []);
+		const suggested = suggestCycleDates(
+			cycles ?? [],
+			day ? parseISO(day) : undefined
+		);
 		return {
 			from: startDate ? parseISO(startDate) : suggested.from,
 			to: endDate ? getLastDay(endDate) : suggested.to,
 		};
-	}, [cycles, endDate, startDate]);
+	}, [cycles, day, endDate, startDate]);
 	const dateRange = picked ? picked.range : defaultRange;
 	const from = dateRange?.from;
 	const to = dateRange?.to;
@@ -256,6 +262,7 @@ function OverlapError({ cycle }: { cycle: Doc<"expense_cycles"> | undefined }) {
 export function CycleForm({
 	onSuccess,
 	cycleId,
+	day,
 	defaultValues,
 }: CycleFormProps) {
 	const createCycle = useMutation(api.cycles.create);
@@ -270,7 +277,7 @@ export function CycleForm({
 		isCheckingImpact,
 		overlap,
 		pickRange,
-	} = useCycleDates(allCycles, cycleId, defaultValues);
+	} = useCycleDates(allCycles, cycleId, defaultValues, day);
 	const copy = useCategoryCopy(
 		isEditing ? undefined : allCycles,
 		dateRange?.from && format(dateRange.from, "yyyy-MM-dd")

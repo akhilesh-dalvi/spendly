@@ -10,12 +10,12 @@ export default function NewAccountModal() {
 	const user = useQuery(api.users.get);
 	return (
 		<RouteDialog
-			description="Start with its balance today. Future activity will keep it current."
+			description="Expenses and transfers keep its balance up to date."
 			title="New account"
 		>
 			{(close) =>
 				user === undefined ? (
-					<Skeleton className="h-64 w-full" />
+					<Skeleton className="h-96 w-full" />
 				) : (
 					<AccountForm
 						defaultCurrency={user.currency ?? "USD"}

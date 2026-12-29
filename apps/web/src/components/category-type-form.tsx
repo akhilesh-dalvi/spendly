@@ -13,6 +13,7 @@ import {
 	ColorPickerOutput,
 	ColorPickerSelection,
 } from "@/components/kibo-ui/color-picker";
+import { SubmitButton } from "@/components/submit-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -119,9 +120,13 @@ export function CategoryTypeForm({
 	const [color, setColor] = useState("#3b82f6");
 	const [isSubmitting, setIsSubmitting] = useState(false);
 
-	const filteredSuggestions = SUGGESTED_TYPES.filter(
-		(t) => !existingTypeNames.includes(t.name)
+	const existingNames = new Set(
+		existingTypeNames.map((existing) => existing.trim().toLowerCase())
 	);
+	const filteredSuggestions = SUGGESTED_TYPES.filter(
+		(t) => !existingNames.has(t.name.toLowerCase())
+	);
+	const isCustomColor = !PRESET_COLORS.includes(color.toLowerCase());
 
 	const handleColorChange = useCallback(
 		(rgba: [number, number, number, number]) => {
@@ -146,13 +151,13 @@ export function CategoryTypeForm({
 		async (e: React.FormEvent) => {
 			e.preventDefault();
 			e.stopPropagation();
-			if (!name) {
+			if (!name.trim()) {
 				return;
 			}
 
 			setIsSubmitting(true);
 			try {
-				const result = await createType({ color, name });
+				const result = await createType({ color, name: name.trim() });
 				toast.success("Category type added");
 				if (result?._id) {
 					onSuccess?.(result._id);
@@ -184,15 +189,7 @@ export function CategoryTypeForm({
 			</div>
 
 			<div className="space-y-3">
-				<div className="flex items-center justify-between">
-					<p className="flex select-none items-center gap-2 font-medium text-sm leading-none">
-						Color identity
-					</p>
-					<div
-						className="h-4 w-4 rounded-full border shadow-xs transition-colors"
-						style={{ backgroundColor: color }}
-					/>
-				</div>
+				<p className="select-none font-medium text-sm leading-none">Color</p>
 
 				<div className="flex flex-wrap items-center gap-2">
 					<div className="grid grid-cols-5 gap-2 sm:grid-cols-10">
@@ -211,12 +208,22 @@ export function CategoryTypeForm({
 					<Popover>
 						<PopoverTrigger asChild>
 							<Button
-								className="h-8 w-8 rounded-full"
-								size="icon"
+								aria-label="Choose another color"
+								className={cn(
+									"rounded-full",
+									isCustomColor &&
+										"ring-2 ring-foreground ring-offset-2 ring-offset-background"
+								)}
+								size="icon-sm"
+								style={isCustomColor ? { backgroundColor: color } : undefined}
 								type="button"
 								variant="outline"
 							>
-								<Pipette className="h-4 w-4 text-muted-foreground" />
+								<Pipette
+									className={
+										isCustomColor ? "text-white" : "text-muted-foreground"
+									}
+								/>
 							</Button>
 						</PopoverTrigger>
 						<PopoverContent className="w-80 p-4">
@@ -245,7 +252,7 @@ export function CategoryTypeForm({
 
 			{filteredSuggestions.length > 0 && (
 				<div className="space-y-3">
-					<p className="flex select-none items-center gap-2 font-bold text-[10px] text-muted-foreground/60 uppercase tracking-widest">
+					<p className="select-none font-medium text-sm leading-none">
 						Suggestions
 					</p>
 					<div className="flex flex-wrap gap-2">
@@ -260,14 +267,13 @@ export function CategoryTypeForm({
 				</div>
 			)}
 
-			<Button
-				className="h-11 w-full"
-				disabled={isSubmitting || !name}
-				type="submit"
-			>
-				<Plus className="h-4 w-4" />
-				{isSubmitting ? "Adding..." : "Add category type"}
-			</Button>
+			<SubmitButton
+				busyLabel="Adding..."
+				icon={Plus}
+				isDisabled={!name.trim()}
+				isSubmitting={isSubmitting}
+				label="Add category type"
+			/>
 		</form>
 	);
 }

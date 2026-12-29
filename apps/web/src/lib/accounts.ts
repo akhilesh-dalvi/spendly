@@ -63,6 +63,31 @@ export const formatAccountMoney = (
 	return formatCurrency(amount, currency, locale);
 };
 
+/** Whether an account is for money owed, such as a credit card. */
+export const isOwedAccount = (
+	account: Pick<ResolvedAccount, "accountTypeBalanceNature">
+) => account.accountTypeBalanceNature === "liability";
+
+/**
+ * Turns a balance into what a person types for it, and back. Money owed is
+ * kept as less than zero, but a statement shows it without a minus.
+ */
+export const flipIfOwed = (amount: number, isOwed: boolean) =>
+	isOwed && amount !== 0 ? -amount : amount;
+
+/** A balance in words where a minus sign would need explaining. */
+export function describeBalance(
+	balance: number,
+	currency: string,
+	isOwed: boolean
+) {
+	if (!isOwed) {
+		return formatAccountMoney(balance, currency);
+	}
+	const amount = formatAccountMoney(Math.abs(balance), currency);
+	return balance > 0 ? `${amount} in credit` : `${amount} owed`;
+}
+
 export const getAccountActionErrorMessage = (
 	error: unknown,
 	fallback: string

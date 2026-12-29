@@ -107,6 +107,36 @@ describe("web categories and tags", () => {
 		).not.toContain(type._id);
 	});
 
+	it("clears a category's type and plan with null, and keeps what is left out", async () => {
+		const { owner, cycle } = await setup();
+		const type = await owner.mutation(api.categories.createType, {
+			name: "Clearable",
+		});
+		const category = await owner.mutation(api.categories.create, {
+			categoryTypeId: type?._id,
+			cycleId: cycle._id,
+			name: "Groceries",
+			plannedAmount: 100,
+		});
+		if (!category) {
+			throw new Error("Category was not created");
+		}
+		expect(
+			await owner.mutation(api.categories.update, {
+				id: category._id,
+				name: "Food",
+			})
+		).toMatchObject({ categoryTypeId: type?._id, plannedAmount: 100 });
+		const cleared = await owner.mutation(api.categories.update, {
+			categoryTypeId: null,
+			id: category._id,
+			plannedAmount: null,
+		});
+		expect(cleared).toMatchObject({ name: "Food" });
+		expect(cleared).not.toHaveProperty("categoryTypeId");
+		expect(cleared).not.toHaveProperty("plannedAmount");
+	});
+
 	it("blocks foreign and deleted category types and categories", async () => {
 		const { owner, stranger, cycle } = await setup();
 		const type = await owner.mutation(api.categories.createType, {

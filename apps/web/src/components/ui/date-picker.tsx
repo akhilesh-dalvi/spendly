@@ -1,7 +1,8 @@
 "use client";
 
-import { format } from "date-fns";
+import { format, subDays } from "date-fns";
 import { Calendar as CalendarIcon } from "lucide-react";
+import { useCallback, useState } from "react";
 import type { DateRange } from "react-day-picker";
 
 import { Button } from "@/components/ui/button";
@@ -24,9 +25,11 @@ interface DatePickerProps
 	/** The month to open on while no date is picked. */
 	defaultMonth?: Date;
 	disabled?: boolean;
+	/** Offers today and yesterday below the days. */
+	hasShortcuts?: boolean;
 	label?: string;
 	maxDate?: Date;
-	onDateChange: (date: Date | undefined) => void;
+	onDateChange: (date: Date) => void;
 	placeholder?: string;
 }
 
@@ -37,14 +40,25 @@ export function DatePicker({
 	className,
 	defaultMonth,
 	disabled,
+	hasShortcuts = false,
 	captionLayout,
 	label,
 	maxDate,
 	...triggerProps
 }: DatePickerProps) {
+	const [isOpen, setIsOpen] = useState(false);
 	const displayDate = date ? format(date, "PPP") : placeholder;
+	const pick = useCallback(
+		(day: Date) => {
+			onDateChange(day);
+			setIsOpen(false);
+		},
+		[onDateChange]
+	);
+	const pickToday = useCallback(() => pick(new Date()), [pick]);
+	const pickYesterday = useCallback(() => pick(subDays(new Date(), 1)), [pick]);
 	return (
-		<Popover>
+		<Popover onOpenChange={setIsOpen} open={isOpen}>
 			<PopoverTrigger asChild>
 				<Button
 					{...triggerProps}
@@ -70,9 +84,26 @@ export function DatePicker({
 					endMonth={maxDate}
 					initialFocus
 					mode="single"
-					onSelect={onDateChange}
+					onSelect={pick}
+					// Clicking the picked day again keeps it.
+					required
 					selected={date}
 				/>
+				{hasShortcuts ? (
+					<div className="flex gap-2 border-t p-2 *:flex-1">
+						<Button
+							onClick={pickYesterday}
+							size="sm"
+							type="button"
+							variant="ghost"
+						>
+							Yesterday
+						</Button>
+						<Button onClick={pickToday} size="sm" type="button" variant="ghost">
+							Today
+						</Button>
+					</div>
+				) : null}
 			</PopoverContent>
 		</Popover>
 	);
