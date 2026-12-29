@@ -2,24 +2,13 @@
 
 import { api } from "@spendly/backend/convex/_generated/api";
 import type { Id } from "@spendly/backend/convex/_generated/dataModel";
-import { useMutation, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import { ChevronLeft, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import React, { useCallback } from "react";
-import { toast } from "sonner";
+import React, { useCallback, useState } from "react";
 import { CycleForm } from "@/components/cycle-form";
+import { DeleteCycleDialog } from "@/components/delete-cycle-dialog";
 import { Loader } from "@/components/loader";
-import {
-	AlertDialog,
-	AlertDialogAction,
-	AlertDialogCancel,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
-	AlertDialogTitle,
-	AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
 	Card,
@@ -28,6 +17,7 @@ import {
 	CardHeader,
 	CardTitle,
 } from "@/components/ui/card";
+import { useDeleteCycle } from "@/hooks/use-delete-cycle";
 
 export default function EditCyclePage({
 	params,
@@ -38,8 +28,10 @@ export default function EditCyclePage({
 	const { id } = React.use(params);
 	const cycleId = id as Id<"expense_cycles">;
 
-	const cycle = useQuery(api.cycles.get, cycleId ? { cycleId } : "skip");
-	const removeCycle = useMutation(api.cycles.remove);
+	const { deleteCycle, isDeleting } = useDeleteCycle(cycleId);
+	const cycle = useQuery(api.cycles.get, isDeleting ? "skip" : { cycleId });
+	const [isConfirming, setIsConfirming] = useState(false);
+	const confirmDelete = useCallback(() => setIsConfirming(true), []);
 	const goBack = useCallback(() => router.back(), [router]);
 	const viewCycles = useCallback(() => router.push("/cycles"), [router]);
 	const handleSuccess = useCallback(
@@ -59,18 +51,6 @@ export default function EditCyclePage({
 			</div>
 		);
 	}
-
-	const handleDelete = async () => {
-		try {
-			await removeCycle({ id: cycleId });
-			toast.success("Cycle deleted successfully");
-			router.push("/cycles");
-		} catch (error) {
-			const message =
-				error instanceof Error ? error.message : "Failed to delete cycle";
-			toast.error(message.replace("ConvexError: ", ""));
-		}
-	};
 
 	return (
 		<div className="mx-auto w-full max-w-2xl space-y-8">
@@ -121,33 +101,21 @@ export default function EditCyclePage({
 					</CardDescription>
 				</CardHeader>
 				<CardContent>
-					<AlertDialog>
-						<AlertDialogTrigger asChild>
-							<Button className="w-full sm:w-auto" variant="destructive">
-								<Trash2 className="mr-2 h-4 w-4" />
-								Delete Cycle
-							</Button>
-						</AlertDialogTrigger>
-						<AlertDialogContent>
-							<AlertDialogHeader>
-								<AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
-								<AlertDialogDescription>
-									This will permanently delete the cycle "{cycle.name}" and all
-									its associated categories. You can only delete a cycle if it
-									has no expenses assigned to it.
-								</AlertDialogDescription>
-							</AlertDialogHeader>
-							<AlertDialogFooter>
-								<AlertDialogCancel>Cancel</AlertDialogCancel>
-								<AlertDialogAction
-									className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-									onClick={handleDelete}
-								>
-									Delete Cycle
-								</AlertDialogAction>
-							</AlertDialogFooter>
-						</AlertDialogContent>
-					</AlertDialog>
+					<Button
+						className="w-full sm:w-auto"
+						onClick={confirmDelete}
+						variant="destructive"
+					>
+						<Trash2 data-icon="inline-start" />
+						Delete cycle
+					</Button>
+					<DeleteCycleDialog
+						cycleId={cycleId}
+						name={cycle.name}
+						onDelete={deleteCycle}
+						onOpenChange={setIsConfirming}
+						open={isConfirming}
+					/>
 				</CardContent>
 			</Card>
 		</div>

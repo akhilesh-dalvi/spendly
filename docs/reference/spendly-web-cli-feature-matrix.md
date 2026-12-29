@@ -95,12 +95,12 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Edit cycle name and dates | ✅ | ✅ | — | — |
 | Delete an eligible empty cycle and its categories | ✅ | ✅ | — | — |
 | View previous-cycle actual spending alongside category plans | ✅ | ❌ | — | ⏸️ Deferred |
-| Switch cycle Overview/Plan/Activity tabs through URL-backed state | ✅ | ❌ | — | N/A |
+| Switch cycle Categories/Expenses tabs through URL-backed state | ✅ | ❌ | — | N/A |
 | Move to the previous/next cycle while preserving the selected tab | ✅ | ❌ | — | N/A |
 
 ## Categories
 
-| Feature | Web (12/12) | CLI (8/12) | Web priority | CLI priority |
+| Feature | Web (13/13) | CLI (8/13) | Web priority | CLI priority |
 | --- | :---: | :---: | :---: | :---: |
 | List a cycle's categories, including names, icons, types, plans, and hidden state | ✅ | ✅ | — | — |
 | View a category's expenses | ✅ | ✅ | — | — |
@@ -110,6 +110,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Edit an existing category's name, icon, type, or plan | ✅ | ✅ | — | — |
 | Fill a category plan from previous-cycle actual spending | ✅ | ❌ | — | ⏸️ Deferred |
 | Populate new category drafts from previous-cycle suggestions | ✅ | ❌ | — | ⏸️ Deferred |
+| Search and sort a cycle's categories and filter them by type | ✅ | ❌ | — | ⏸️ Deferred |
 | Hide or restore a category | ✅ | ✅ | — | — |
 | Delete a category while retaining its expenses as uncategorized | ✅ | ✅ | — | — |
 | Read category-type names/colors attached to categories | ✅ | ✅ | — | — |
