@@ -7,7 +7,6 @@ import { format } from "date-fns";
 import {
 	ArrowLeftRight,
 	LoaderCircle,
-	MoreHorizontal,
 	SlidersHorizontal,
 	TriangleAlert,
 } from "lucide-react";
@@ -25,13 +24,6 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuGroup,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
 	Field,
 	FieldDescription,
@@ -63,7 +55,6 @@ interface AccountActionDialogsProps {
 	account: Account;
 	accounts: Account[];
 	defaultCurrency: string;
-	presentation: "buttons" | "menu";
 }
 
 interface DialogControlProps {
@@ -589,7 +580,6 @@ export function AccountActionDialogs({
 	account,
 	accounts,
 	defaultCurrency,
-	presentation,
 }: AccountActionDialogsProps) {
 	const [activeDialog, setActiveDialog] = useState<ActiveDialog>();
 	const currency = defaultCurrency;
@@ -607,42 +597,14 @@ export function AccountActionDialogs({
 
 	return (
 		<>
-			{presentation === "menu" ? (
-				<DropdownMenu>
-					<DropdownMenuTrigger asChild>
-						<Button
-							aria-label={`Actions for ${account.name}`}
-							size="icon-sm"
-							variant="ghost"
-						>
-							<MoreHorizontal />
-						</Button>
-					</DropdownMenuTrigger>
-					<DropdownMenuContent align="end">
-						<DropdownMenuGroup>
-							<DropdownMenuItem onSelect={openAdjust}>
-								<SlidersHorizontal />
-								Adjust balance
-							</DropdownMenuItem>
-							<DropdownMenuItem onSelect={openTransfer}>
-								<ArrowLeftRight />
-								Transfer
-							</DropdownMenuItem>
-						</DropdownMenuGroup>
-					</DropdownMenuContent>
-				</DropdownMenu>
-			) : (
-				<>
-					<Button onClick={openAdjust} variant="outline">
-						<SlidersHorizontal data-icon="inline-start" />
-						Adjust balance
-					</Button>
-					<Button onClick={openTransfer} variant="outline">
-						<ArrowLeftRight data-icon="inline-start" />
-						Transfer
-					</Button>
-				</>
-			)}
+			<Button onClick={openAdjust} variant="outline">
+				<SlidersHorizontal data-icon="inline-start" />
+				Adjust balance
+			</Button>
+			<Button onClick={openTransfer} variant="outline">
+				<ArrowLeftRight data-icon="inline-start" />
+				Transfer
+			</Button>
 
 			{activeDialog === "adjust" ? (
 				<BalanceAdjustmentDialog

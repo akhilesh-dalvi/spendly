@@ -213,7 +213,6 @@ export default function AccountDetailPage() {
 								account={account}
 								accounts={accounts}
 								defaultCurrency={user.currency ?? "USD"}
-								presentation="buttons"
 							/>
 							<Button
 								disabled={isDefault || isActionPending}
