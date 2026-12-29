@@ -227,7 +227,6 @@ function getColumns(
 					) : null}
 				</div>
 			),
-			grow: true,
 			header: "Cycle",
 			icon: Calendar,
 			id: "name",
