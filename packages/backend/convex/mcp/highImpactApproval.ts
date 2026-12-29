@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { mutation, query } from "../_generated/server";
+import { mutation } from "../_generated/server";
 import { fail } from "./errors";
 import {
 	highImpactApprovalDecision,
@@ -14,8 +14,8 @@ import { requireExistingWebUser } from "./oauth";
 
 const decisionArgs = { operationId: v.string(), snapshotHash: v.string() };
 
-/** Only a verified, existing Clerk web user may cross this browser boundary. */
-export const get = query({
+/** Uncached, read-only view: its expiry and ownership checks run on every request. */
+export const get = mutation({
 	args: { operationId: v.string() },
 	handler: async (ctx, args) => {
 		const user = await requireExistingWebUser(ctx);

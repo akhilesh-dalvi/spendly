@@ -49,7 +49,7 @@ vi.mock("@clerk/nextjs", () => ({
 	}),
 }));
 vi.mock("convex/react", () => ({
-	useConvex: () => ({ query: state.query }),
+	useConvex: () => ({ mutation: state.query }),
 	useConvexAuth: () => ({
 		isAuthenticated: state.authenticated,
 		isLoading: false,
@@ -184,7 +184,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-it("uses only manual public browser query/mutation references, not MCP credentials or generated edits", () => {
+it("uses only manual uncached browser RPC references, not MCP credentials or generated edits", () => {
 	expect(
 		[getHighImpactApproval, approveHighImpact, denyHighImpact].map(
 			getFunctionName
@@ -328,6 +328,35 @@ it("formats the recorded currency and avoids repeating a single account heading"
 	expect(html).toContain("+₹450.00");
 	expect(html).toContain("₹2,450.00");
 	expect(html.match(/>Cash</gu)).toHaveLength(1);
+});
+
+it("shows the exact dated ledger entries on the deletion approval", () => {
+	const view = fixture();
+	view.proposal.operation = "delete_expense";
+	view.proposal.warnings = [];
+	view.proposal.balances = [
+		{
+			accountId: "source-account",
+			after: 130,
+			before: 100,
+			currency: "USD",
+			delta: 30,
+			expectedRevision: 1,
+			ledgerEntries: [
+				{ amount: 40, date: "2026-01-03" },
+				{ amount: -10, date: "2026-01-04" },
+			],
+			resultingRevision: 2,
+		},
+	];
+	const html = renderToStaticMarkup(
+		createElement(ApprovalForm, { onDecision: vi.fn(), pending: false, view })
+	);
+	expect(html).toContain('aria-label="Ledger entries to add"');
+	expect(html).toContain('datetime="2026-01-03"');
+	expect(html).toContain('datetime="2026-01-04"');
+	expect(html).toContain("+$40.00");
+	expect(html).toContain("-$10.00");
 });
 
 it("keeps all affected record names visible without the technical details section", () => {

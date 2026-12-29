@@ -1183,6 +1183,64 @@ describe("bounded scans and legacy reference integrity", () => {
 				?.revision
 		).toBeUndefined();
 	});
+	it("does not approve unreviewed dated effects on a former account with a zero lifetime net", async () => {
+		const f = await fixture();
+		await f.t.run(async (ctx) => {
+			const entry = {
+				accountId: f.otherAccountId,
+				balanceAfter: 5,
+				createdAt: Date.now(),
+				currencySnapshot: "USD",
+				expenseId: f.expenseId,
+				source: "cli" as const,
+				type: "expense" as const,
+				userId: f.userId,
+			};
+			await ctx.db.insert("account_transactions", {
+				...entry,
+				amount: -0.1,
+				date: "2026-01-01",
+			});
+			await ctx.db.insert("account_transactions", {
+				...entry,
+				amount: 0.1,
+				date: "2026-01-02",
+			});
+		});
+		const before = await f.entities();
+		await expect(f.prepare({ accountId: null })).rejects.toThrow(
+			"DATA_INTEGRITY_ERROR"
+		);
+		expect(await f.entities()).toEqual(before);
+	});
+	it("does not prepare a correction whose dated entries exceed the reviewed response bound", async () => {
+		const f = await fixture();
+		await f.t.run(async (ctx) => {
+			const amounts = Array.from({ length: 12 }, (_, i) =>
+				i < 6 ? -0.01 : 0.01
+			);
+			for (const [i, amount] of amounts.entries()) {
+				// biome-ignore lint/performance/noAwaitInLoops: Insert the dated history in order.
+				await ctx.db.insert("account_transactions", {
+					accountId: f.accountId,
+					amount,
+					balanceAfter: 0.7,
+					createdAt: Date.now(),
+					currencySnapshot: "USD",
+					date: `2025-12-${String(i + 1).padStart(2, "0")}`,
+					expenseId: f.expenseId,
+					source: "cli",
+					type: "expense",
+					userId: f.userId,
+				});
+			}
+		});
+		const before = await f.entities();
+		await expect(f.prepare({ accountId: null })).rejects.toThrow(
+			"RESOURCE_LIMIT_EXCEEDED"
+		);
+		expect(await f.entities()).toEqual(before);
+	});
 	it("rechecks the full 1000-row ledger bound before refund and skips ledger scans for metadata", async () => {
 		const f = await fixture();
 		await f.prepare({ accountId: null });

@@ -11,6 +11,7 @@ import {
 import type { ActionSource } from "./actionSource";
 import { scheduleAnalyticsOutcome } from "./analyticsQueue";
 import { resolveLocalDate } from "./dates";
+import { sumDerivedAmounts } from "./money";
 import { assertRevision, INITIAL_REVISION, nextRevision } from "./revisions";
 
 export const normalizeCurrencyCode = (currency?: string): string | undefined =>
@@ -381,9 +382,28 @@ export const prepareBalanceAdjustment = async (
 		);
 	}
 	assertFiniteAmount(options.newBalance, "INVALID_BALANCE");
+	let adjustment = options.newBalance - account.currentBalance;
+	const currencySnapshot = getVerifiedCurrencySnapshot(options.user.currency, [
+		account.currentBalance,
+		options.newBalance,
+	]);
+	if (currencySnapshot !== undefined && account.currency === currencySnapshot) {
+		try {
+			adjustment = sumDerivedAmounts(
+				[options.newBalance, -account.currentBalance],
+				currencySnapshot
+			);
+		} catch (error) {
+			if (!(error instanceof ConvexError)) {
+				throw error;
+			}
+			// A delta that is not exactly representable retains native behavior
+			// without making the new balance/entry verified MCP evidence.
+		}
+	}
 	return {
 		account,
-		adjustment: options.newBalance - account.currentBalance,
+		adjustment,
 		currency: normalizeCurrencyCode(options.user.currency) ?? "USD",
 		date: resolveLocalDate(options.date, options.now),
 		note: normalizeOptionalNote(options.note),

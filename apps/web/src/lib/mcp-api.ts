@@ -45,7 +45,7 @@ export const revokeConnection = makeFunctionReference<
 >("mcp/connections:revoke");
 
 export const getHighImpactApproval = makeFunctionReference<
-	"query",
+	"mutation",
 	{ operationId: string },
 	HighImpactApprovalView
 >("mcp/highImpactApproval:get");

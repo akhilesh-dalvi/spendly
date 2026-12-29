@@ -46,12 +46,7 @@ describe("MCP public information routing, not provider authentication proof", ()
 		"/mcp/authorize",
 		"/mcp/approve/opaque-operation",
 		"/mcp/connections",
-		"/mcp-other",
-		"/terms/private",
-		"/accounts",
-		"/expenses",
-		"/settings",
-	])("keeps %s protected when signed out", async (path) => {
+	])("keeps %s protected and preserves its MCP return path", async (path) => {
 		const response = await request(path);
 		expect(response.status).toBe(307);
 		const target = new URL(
@@ -77,15 +72,26 @@ describe("MCP public information routing, not provider authentication proof", ()
 			"/mcp/connections?view=active"
 		);
 	});
-	it("does not turn a double-slash path into an external return URL", async () => {
-		const response = await request("//other.example/private");
-		const target = new URL(
-			response.headers.get("location") ?? "https://invalid.example"
-		);
-		expect(target.searchParams.get("redirect_url")).toBe(
-			"/other.example/private"
-		);
-	});
+	it.each([
+		"/mcp-other",
+		"/terms/private",
+		"/accounts",
+		"/expenses",
+		"/settings",
+		"//other.example/private",
+	])(
+		"keeps native %s protected and retains its same-origin absolute return URL",
+		async (path) => {
+			const response = await request(path);
+			expect(response.status).toBe(307);
+			const target = new URL(
+				response.headers.get("location") ?? "https://invalid.example"
+			);
+			expect(target.searchParams.get("redirect_url")).toBe(
+				`https://spendly.example${path}`
+			);
+		}
+	);
 	it("preserves the signed-in route path without asserting a real signed Clerk identity", async () => {
 		expect(
 			(await request("/mcp/approve/opaque-operation", "synthetic-user")).status

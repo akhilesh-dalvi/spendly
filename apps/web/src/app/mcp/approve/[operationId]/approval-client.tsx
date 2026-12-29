@@ -45,7 +45,7 @@ export function ApprovalClient({ operationId }: { operationId: string }) {
 		async function load(authenticatedOwnerId: string) {
 			try {
 				const view = parseHighImpactApproval(
-					await convex.query(getHighImpactApproval, { operationId }),
+					await convex.mutation(getHighImpactApproval, { operationId }),
 					operationId
 				);
 				if (cancelled) {

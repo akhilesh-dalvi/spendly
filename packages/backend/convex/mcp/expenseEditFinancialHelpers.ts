@@ -146,6 +146,18 @@ export const resolveExpenseEditBalances = async (
 		}
 	}
 	const recorded = await verifiedLedgerByAccount(ctx, expense, currency, deps);
+	for (const [accountId, days] of recorded) {
+		// A zero lifetime net may still contain a debit/credit on different days.
+		// Never silently fix or leave those effects on an account outside the review.
+		if (
+			!accounts.has(accountId) &&
+			Array.from(days.values()).some(
+				(amounts) => sumDerivedAmounts(amounts, currency) !== 0
+			)
+		) {
+			return rejectExpenseEdit("DATA_INTEGRITY_ERROR");
+		}
+	}
 	const balances: ExpenseEditProposal["balances"] = [];
 	for (const account of accounts.values()) {
 		const ledgerEntries = datedAdjustments(

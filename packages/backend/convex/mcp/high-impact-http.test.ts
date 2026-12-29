@@ -32,7 +32,7 @@ import { defaultPermissions } from "./permissionContracts";
 
 const RESOURCE = "https://some.convex.site/mcp";
 const getApproval = makeFunctionReference<
-	"query",
+	"mutation",
 	{ operationId: string },
 	unknown
 >("mcp/highImpactApproval:get");
@@ -277,7 +277,7 @@ const fixture = async (enabled = true) => {
 	});
 	const approveOperation = async (operationId: string) => {
 		const view = highImpactApprovalViewSchema.parse(
-			await web.query(getApproval, { operationId })
+			await web.mutation(getApproval, { operationId })
 		);
 		const decision = await web.mutation(approve, {
 			operationId,
@@ -564,7 +564,9 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 				state: "prepared",
 			});
 			const view = highImpactApprovalViewSchema.parse(
-				await f.web.query(getApproval, { operationId: operation.operationId })
+				await f.web.mutation(getApproval, {
+					operationId: operation.operationId,
+				})
 			);
 			await expect(
 				f.t.mutation(approve, {
@@ -1454,7 +1456,7 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 				tagId: f.tagId,
 			});
 			const view = highImpactApprovalViewSchema.parse(
-				await f.web.query(getApproval, { operationId: rejected.operationId })
+				await f.web.mutation(getApproval, { operationId: rejected.operationId })
 			);
 			expect(
 				await f.web.mutation(deny, {

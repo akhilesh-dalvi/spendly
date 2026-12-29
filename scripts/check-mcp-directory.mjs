@@ -35,7 +35,9 @@ const PUBLIC_FIELDS = [
 ];
 const SVG_UNSAFE =
 	/<(?:[\w-]+:)?(?:script|foreignObject|image|use)\b|\bon[a-z]+\s*=|\b(?:href|src)\s*=|url\s*\(|@import|<!DOCTYPE|<!ENTITY/iu;
-const SVG_SIZE = /<svg\b[^>]*\bwidth="(\d+)"[^>]*\bheight="(\d+)"/u;
+const SVG_TAG = /^\s*<svg\b[^>]*>/u;
+const SVG_WIDTH = /\swidth="(\d+)"/u;
+const SVG_HEIGHT = /\sheight="(\d+)"/u;
 const present = (value, max = 2000) =>
 	typeof value === "string" && value.trim().length > 0 && value.length <= max;
 function validation(root) {
@@ -144,11 +146,13 @@ function listingAudit(ctx, listing) {
 		return;
 	}
 	const svg = readFileSync(icon, "utf8");
-	const dimensions = SVG_SIZE.exec(svg);
+	const [rootTag = ""] = SVG_TAG.exec(svg) ?? [];
+	const width = Number(SVG_WIDTH.exec(rootTag)?.[1]);
+	const height = Number(SVG_HEIGHT.exec(rootTag)?.[1]);
 	if (
-		!dimensions ||
-		Number(dimensions[1]) !== Number(dimensions[2]) ||
-		Number(dimensions[1]) < 48 ||
+		!Number.isSafeInteger(width) ||
+		width !== height ||
+		width < 48 ||
 		SVG_UNSAFE.test(svg)
 	) {
 		ctx.fail(

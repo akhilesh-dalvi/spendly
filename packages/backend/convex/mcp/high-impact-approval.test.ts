@@ -14,7 +14,7 @@ vi.mock("./highImpact", () => ({
 	highImpactApprovalView: helpers.view,
 }));
 const get = makeFunctionReference<
-	"query",
+	"mutation",
 	{ operationId: string },
 	HighImpactApprovalView
 >("mcp/highImpactApproval:get");
@@ -98,7 +98,7 @@ it("requires the verified issuer, signed web azp and existing user before callin
 	];
 	for (const caller of callers) {
 		// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
-		await expect(caller.query(get, { operationId })).rejects.toThrow();
+		await expect(caller.mutation(get, { operationId })).rejects.toThrow();
 		for (const ref of [approve, deny]) {
 			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
@@ -112,7 +112,7 @@ it("requires the verified issuer, signed web azp and existing user before callin
 
 it("derives the owner only from browser identity, binds both decisions to the viewed hash, and never commits effects", async () => {
 	const { web, userId } = await fixture();
-	expect(await web.query(get, { operationId })).toEqual(view);
+	expect(await web.mutation(get, { operationId })).toEqual(view);
 	expect(helpers.view).toHaveBeenCalledWith(
 		expect.anything(),
 		userId,
@@ -180,7 +180,7 @@ it("does not mistake persisted failure receipts for successful approval or denia
 
 it("rejects malformed operation IDs, hashes, caller identity and opaque bearer fields", async () => {
 	const { web } = await fixture();
-	await expect(web.query(get, { operationId: "short" })).rejects.toThrow();
+	await expect(web.mutation(get, { operationId: "short" })).rejects.toThrow();
 	await expect(
 		web.mutation(approve, { operationId, snapshotHash: "short" })
 	).rejects.toThrow();
@@ -202,5 +202,5 @@ it("rejects malformed operation IDs, hashes, caller identity and opaque bearer f
 it("enforces the strict shared view schema before returning financial information", async () => {
 	const { web } = await fixture();
 	helpers.view.mockResolvedValue({ ...view, bearer: "never-return-this" });
-	await expect(web.query(get, { operationId })).rejects.toThrow();
+	await expect(web.mutation(get, { operationId })).rejects.toThrow();
 });

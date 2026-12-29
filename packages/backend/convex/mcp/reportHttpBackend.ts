@@ -3,6 +3,7 @@ import type { ActionCtx } from "../_generated/server";
 import type { McpCredential } from "./access";
 import { preferencesWritesEnabled, reportsEnabled } from "./config";
 import { preferenceRefs } from "./preferences";
+import { retainReceipt } from "./receiptRetention";
 import type { ReportBackend } from "./reportContracts";
 import { reportRefs } from "./reports";
 import type { PreferenceBackend } from "./reportTools";
@@ -78,10 +79,12 @@ export function createReportBackends(
 				},
 				receipt: async (operationId) => {
 					signal.throwIfAborted();
-					return await ctx.runQuery(preferenceRefs.receipt, {
-						...credential,
-						operationId,
-					});
+					return retainReceipt(
+						await ctx.runQuery(preferenceRefs.receipt, {
+							...credential,
+							operationId,
+						})
+					);
 				},
 			}
 		: undefined;

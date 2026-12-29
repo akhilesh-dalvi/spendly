@@ -153,6 +153,7 @@ import type * as mcp_preferenceSchema from "../mcp/preferenceSchema.js";
 import type * as mcp_preferenceWriteHelpers from "../mcp/preferenceWriteHelpers.js";
 import type * as mcp_preferences from "../mcp/preferences.js";
 import type * as mcp_publishedConfig from "../mcp/publishedConfig.js";
+import type * as mcp_receiptRetention from "../mcp/receiptRetention.js";
 import type * as mcp_reportContracts from "../mcp/reportContracts.js";
 import type * as mcp_reportHttpBackend from "../mcp/reportHttpBackend.js";
 import type * as mcp_reportLinkHelpers from "../mcp/reportLinkHelpers.js";
@@ -329,6 +330,7 @@ declare const fullApi: ApiFromModules<{
   "mcp/preferenceWriteHelpers": typeof mcp_preferenceWriteHelpers;
   "mcp/preferences": typeof mcp_preferences;
   "mcp/publishedConfig": typeof mcp_publishedConfig;
+  "mcp/receiptRetention": typeof mcp_receiptRetention;
   "mcp/reportContracts": typeof mcp_reportContracts;
   "mcp/reportHttpBackend": typeof mcp_reportHttpBackend;
   "mcp/reportLinkHelpers": typeof mcp_reportLinkHelpers;

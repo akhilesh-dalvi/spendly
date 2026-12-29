@@ -6,6 +6,7 @@ import { accountReadRefs } from "./accountReads";
 import type { AccountWriteBackend } from "./accountTools";
 import { accountWriteRefs } from "./accountWrites";
 import { accountReadsEnabled, accountWritesEnabled } from "./config";
+import { retainReceipt } from "./receiptRetention";
 
 const mintRef = makeFunctionReference<
 	"action",
@@ -93,10 +94,12 @@ export function createAccountBackends(
 				},
 				receipt: async (operationId) => {
 					signal.throwIfAborted();
-					return await ctx.runQuery(accountWriteRefs.receipt, {
-						...credential,
-						operationId,
-					});
+					return retainReceipt(
+						await ctx.runQuery(accountWriteRefs.receipt, {
+							...credential,
+							operationId,
+						})
+					);
 				},
 			}
 		: undefined;

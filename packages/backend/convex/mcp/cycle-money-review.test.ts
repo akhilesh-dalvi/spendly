@@ -802,7 +802,7 @@ it.each(["web", "cli", "mcp"])(
 				operationId,
 			});
 			const getApproval = makeFunctionReference<
-				"query",
+				"mutation",
 				{ operationId: string },
 				HighImpactApprovalView
 			>("mcp/highImpactApproval:get");
@@ -811,7 +811,7 @@ it.each(["web", "cli", "mcp"])(
 				{ operationId: string; snapshotHash: string },
 				{ accepted: boolean }
 			>("mcp/highImpactApproval:approve");
-			const approval = await f.web.query(getApproval, { operationId });
+			const approval = await f.web.mutation(getApproval, { operationId });
 			expect(
 				await f.web.mutation(approve, {
 					operationId,

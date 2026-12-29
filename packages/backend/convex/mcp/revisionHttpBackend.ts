@@ -4,6 +4,7 @@ import type { McpCredential } from "./access";
 import { cycleCopyEnabled, expenseEditsEnabled } from "./config";
 import { cycleCopyRefs } from "./cycleCopies";
 import { expenseEditRefs } from "./expenseEdits";
+import { retainReceipt } from "./receiptRetention";
 import type { CycleCopyBackend, ExpenseEditBackend } from "./revisionTools";
 
 const mintRef = makeFunctionReference<
@@ -45,10 +46,12 @@ export function createRevisionBackends(
 				},
 				receipt: async (operationId) => {
 					signal.throwIfAborted();
-					return await ctx.runQuery(expenseEditRefs.receipt, {
-						...credential,
-						operationId,
-					});
+					return retainReceipt(
+						await ctx.runQuery(expenseEditRefs.receipt, {
+							...credential,
+							operationId,
+						})
+					);
 				},
 			}
 		: undefined;
@@ -75,10 +78,12 @@ export function createRevisionBackends(
 				},
 				receipt: async (operationId) => {
 					signal.throwIfAborted();
-					return await ctx.runQuery(cycleCopyRefs.receipt, {
-						...credential,
-						operationId,
-					});
+					return retainReceipt(
+						await ctx.runQuery(cycleCopyRefs.receipt, {
+							...credential,
+							operationId,
+						})
+					);
 				},
 			}
 		: undefined;

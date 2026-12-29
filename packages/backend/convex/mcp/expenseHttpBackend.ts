@@ -6,6 +6,7 @@ import type { ExpenseReadBackend } from "./expenseReadContracts";
 import { expenseReadRefs } from "./expenseReads";
 import type { ExpenseWriteBackend } from "./expenseTools";
 import { expenseWriteRefs } from "./expenseWrites";
+import { retainReceipt } from "./receiptRetention";
 
 const mintRef = makeFunctionReference<
 	"action",
@@ -73,10 +74,12 @@ export function createExpenseBackends(
 				},
 				receipt: async (operationId) => {
 					signal.throwIfAborted();
-					return await ctx.runQuery(expenseWriteRefs.receipt, {
-						...credential,
-						operationId,
-					});
+					return retainReceipt(
+						await ctx.runQuery(expenseWriteRefs.receipt, {
+							...credential,
+							operationId,
+						})
+					);
 				},
 			}
 		: undefined;

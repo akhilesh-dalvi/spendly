@@ -2,6 +2,7 @@ import { makeFunctionReference } from "convex/server";
 import type { ActionCtx } from "../_generated/server";
 import type { McpCredential } from "./access";
 import { tagReadsEnabled, tagWritesEnabled } from "./config";
+import { retainReceipt } from "./receiptRetention";
 import type { TagReadBackend } from "./tagReadContracts";
 import { tagReadRefs } from "./tagReads";
 import type { TagWriteBackend } from "./tagTools";
@@ -61,10 +62,12 @@ export function createTagBackends(
 				},
 				receipt: async (operationId) => {
 					signal.throwIfAborted();
-					return await ctx.runQuery(tagWriteRefs.receipt, {
-						...credential,
-						operationId,
-					});
+					return retainReceipt(
+						await ctx.runQuery(tagWriteRefs.receipt, {
+							...credential,
+							operationId,
+						})
+					);
 				},
 			}
 		: undefined;

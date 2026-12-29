@@ -1,8 +1,6 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 
-const LEADING_SLASHES = /^\/+/;
-
 const isPublicRoute = createRouteMatcher([
 	"/",
 	"/features(.*)",
@@ -26,9 +24,14 @@ export default clerkMiddleware(async (auth, request) => {
 
 	if (!userId) {
 		const signInUrl = new URL("/sign-in", request.url);
-		// A relative return path retains the browser origin behind HTTPS proxies.
-		const returnPath = `/${request.nextUrl.pathname.replace(LEADING_SLASHES, "")}${request.nextUrl.search}`;
-		signInUrl.searchParams.set("redirect_url", returnPath);
+		const { pathname, search } = request.nextUrl;
+		// MCP linking keeps the browser origin behind HTTPS proxies; leave
+		// native sign-in return URLs as they are on master.
+		const mcpRoute = pathname === "/mcp" || pathname.startsWith("/mcp/");
+		signInUrl.searchParams.set(
+			"redirect_url",
+			mcpRoute ? `${pathname}${search}` : request.url
+		);
 		return NextResponse.redirect(signInUrl);
 	}
 

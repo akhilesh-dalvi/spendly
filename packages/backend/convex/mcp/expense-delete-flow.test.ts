@@ -24,7 +24,7 @@ const RESOURCE = "https://test-mcp.convex.site/mcp";
 const opId = (serial = 0) => serial.toString().padStart(43, "a");
 const allScopes: McpScope[] = [READ_SCOPE, WRITE_SCOPE, HIGH_IMPACT_SCOPE];
 const getDeletionApproval = makeFunctionReference<
-	"query",
+	"mutation",
 	{ operationId: string },
 	unknown
 >("mcp/highImpactApproval:get");
@@ -191,7 +191,7 @@ const lunchFixture = async () => {
 		await t.query(highImpactRefs.receipt, { ...credential, operationId });
 	const approve = async (serial = 0) => {
 		const view = highImpactApprovalViewSchema.parse(
-			await web.query(getDeletionApproval, { operationId: opId(serial) })
+			await web.mutation(getDeletionApproval, { operationId: opId(serial) })
 		);
 		return await web.mutation(approveDeletion, {
 			operationId: opId(serial),

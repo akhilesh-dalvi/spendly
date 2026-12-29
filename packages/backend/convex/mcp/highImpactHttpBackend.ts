@@ -4,6 +4,7 @@ import type { McpCredential } from "./access";
 import { highImpactEnabled } from "./config";
 import { highImpactRefs } from "./highImpact";
 import type { HighImpactBackend } from "./highImpactTools";
+import { retainReceipt } from "./receiptRetention";
 
 const mintRef = makeFunctionReference<
 	"action",
@@ -40,10 +41,12 @@ export function createHighImpactBackend(
 		},
 		receipt: async (operationId) => {
 			signal.throwIfAborted();
-			return await ctx.runQuery(highImpactRefs.receipt, {
-				...credential,
-				operationId,
-			});
+			return retainReceipt(
+				await ctx.runQuery(highImpactRefs.receipt, {
+					...credential,
+					operationId,
+				})
+			);
 		},
 	};
 }

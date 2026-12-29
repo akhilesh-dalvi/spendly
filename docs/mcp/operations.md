@@ -45,7 +45,7 @@ files, CLI credential state or secret stores during readiness work.
 | --- | --- | --- |
 | `SPENDLY_MCP_RESOURCE_URL` | UNASSIGNED; canonical `https://<http-action-host>/mcp` | Convex **function** environment, not merely the local CLI env file. Exact `/mcp`, no query/fragment/credentials; public HTTPS domain, no local/IP endpoint. Not the RPC `.cloud` URL. |
 | `SPENDLY_WEB_URL` | UNASSIGNED; `https://<web-host>` origin only | Convex function environment; login/consent/approval origin. No path/query/fragment. Optional trailing `/` normalizes to origin. |
-| `CLERK_JWT_ISSUER_DOMAIN` | UNASSIGNED approved existing Clerk issuer | Web JWT verifier retains the same Clerk issuer/JWKS, RS256 and `convex` audience; signed browser `azp` must exactly match normalized web origin. OIDC parsing consumes `azp` without exposing it. |
+| `CLERK_JWT_ISSUER_DOMAIN` | UNASSIGNED approved existing Clerk issuer | Without valid MCP URLs, native Web keeps its existing Clerk OIDC verifier. With valid MCP URLs, the Web verifier uses the same Clerk issuer/JWKS, RS256 and `convex` audience with signed `azp` preserved; `azp` must exactly match the normalized web origin. |
 | `CONVEX_DEPLOYMENT`, `CONVEX_URL` | UNASSIGNED target | Workspace tooling selection; not the MCP resource and not evidence of function configuration. |
 | `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | UNASSIGNED corresponding web project values | Web build/runtime public settings; not secrets. Preserve other existing web environment requirements. |
 | `CLERK_SECRET_KEY` | Managed secret, never recorded here | Web-only secret where required by existing Clerk integration; never public or passed to MCP hosts. |

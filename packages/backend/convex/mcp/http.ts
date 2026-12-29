@@ -23,6 +23,7 @@ import { createExpenseBackends } from "./expenseHttpBackend";
 import { foundationRefs } from "./foundation";
 import { createHighImpactBackend } from "./highImpactHttpBackend";
 import { oauthRefs, sha256 } from "./oauth";
+import { retainReceipt } from "./receiptRetention";
 import { createReportBackends } from "./reportHttpBackend";
 import { createRevisionBackends } from "./revisionHttpBackend";
 import {
@@ -305,10 +306,12 @@ const serve = async (
 					await prepareCycle({ operation: "rename", ...input }),
 				receipt: async (operationId) => {
 					signal.throwIfAborted();
-					return await ctx.runQuery(cycleWriteRefs.receipt, {
-						...credential,
-						operationId,
-					});
+					return retainReceipt(
+						await ctx.runQuery(cycleWriteRefs.receipt, {
+							...credential,
+							operationId,
+						})
+					);
 				},
 			}
 		: undefined;
@@ -365,10 +368,12 @@ const serve = async (
 						});
 					},
 					receipt: async (operationId) =>
-						await ctx.runQuery(foundationRefs.receipt, {
-							...credential,
-							operationId,
-						}),
+						retainReceipt(
+							await ctx.runQuery(foundationRefs.receipt, {
+								...credential,
+								operationId,
+							})
+						),
 				},
 				`${config.webOrigin}/mcp`,
 				signal,

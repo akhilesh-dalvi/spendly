@@ -6,6 +6,7 @@ import { categoryReadRefs } from "./categoryReads";
 import type { CategoryWriteBackend } from "./categoryTools";
 import { categoryWriteRefs } from "./categoryWrites";
 import { categoryReadsEnabled, categoryWritesEnabled } from "./config";
+import { retainReceipt } from "./receiptRetention";
 
 const mintRef = makeFunctionReference<
 	"action",
@@ -87,10 +88,12 @@ export function createCategoryBackends(
 					},
 					receipt: async (operationId) => {
 						signal.throwIfAborted();
-						return await ctx.runQuery(categoryWriteRefs.receipt, {
-							...credential,
-							operationId,
-						});
+						return retainReceipt(
+							await ctx.runQuery(categoryWriteRefs.receipt, {
+								...credential,
+								operationId,
+							})
+						);
 					},
 				}
 			: undefined;

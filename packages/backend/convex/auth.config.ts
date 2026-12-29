@@ -1,16 +1,20 @@
 import type { AuthConfig } from "convex/server";
+import { loadMcpConfig } from "./mcp/config";
 
 const clerkDomain = process.env.CLERK_JWT_ISSUER_DOMAIN;
 
-const readCliOAuthClientId = (): string | undefined => {
+type OptionalAuthSetting =
+	"CLERK_CLI_OAUTH_CLIENT_ID" | "SPENDLY_MCP_RESOURCE_URL" | "SPENDLY_WEB_URL";
+
+const readOptionalSetting = (key: OptionalAuthSetting): string | undefined => {
 	try {
-		return process.env.CLERK_CLI_OAUTH_CLIENT_ID;
+		return process.env[key];
 	} catch (error) {
-		// Convex throws on missing env reads; CLI OAuth is optional for web-only deployments.
+		// Convex's auth-config evaluator throws when an optional variable is absent.
 		if (
 			error instanceof Error &&
 			error.message.includes(
-				"Environment variable CLERK_CLI_OAUTH_CLIENT_ID is used in auth config file but its value was not set"
+				`Environment variable ${key} is used in auth config file but its value was not set`
 			)
 		) {
 			return undefined;
@@ -23,32 +27,31 @@ if (!clerkDomain) {
 	throw new Error("CLERK_JWT_ISSUER_DOMAIN is required");
 }
 
-const cliOAuthClientId = readCliOAuthClientId();
+const cliOAuthClientId = readOptionalSetting("CLERK_CLI_OAUTH_CLIENT_ID");
+const mcpResource = readOptionalSetting("SPENDLY_MCP_RESOURCE_URL");
+const mcpConfig =
+	mcpResource &&
+	loadMcpConfig({
+		SPENDLY_MCP_RESOURCE_URL: mcpResource,
+		SPENDLY_WEB_URL: readOptionalSetting("SPENDLY_WEB_URL"),
+	});
 
-const webProvider = {
+const customClerkProvider = (applicationID: string) => ({
 	algorithm: "RS256" as const,
-	applicationID: "convex",
+	applicationID,
 	issuer: clerkDomain,
 	jwks: `${clerkDomain}/.well-known/jwks.json`,
-	// OIDC consumes azp without exposing it in UserIdentity. Explicit JWT
-	// verification preserves that signed claim for MCP's browser-origin check,
-	// while retaining the same Clerk issuer, signing keys and web audience.
 	type: "customJwt" as const,
-};
+});
+// Preserve existing Clerk OIDC on deployments with no valid MCP setup. MCP
+// needs the verified azp claim that the default OIDC provider does not expose.
+const webProvider = mcpConfig
+	? customClerkProvider("convex")
+	: { applicationID: "convex", domain: clerkDomain };
 
 export default {
 	providers: [
 		webProvider,
-		...(cliOAuthClientId
-			? [
-					{
-						algorithm: "RS256" as const,
-						applicationID: cliOAuthClientId,
-						issuer: clerkDomain,
-						jwks: `${clerkDomain}/.well-known/jwks.json`,
-						type: "customJwt" as const,
-					},
-				]
-			: []),
+		...(cliOAuthClientId ? [customClerkProvider(cliOAuthClientId)] : []),
 	],
 } satisfies AuthConfig;

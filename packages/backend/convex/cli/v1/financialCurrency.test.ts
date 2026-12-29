@@ -54,7 +54,7 @@ describe("CLI financial preview currency guard", () => {
 		});
 		expect(saved).not.toHaveProperty("currencySnapshot");
 	});
-	it("preserves compatible currency evidence across a native decimal debit", async () => {
+	it("preserves compatible currency evidence across a native decimal debit and Web/CLI reconciliation", async () => {
 		const { client, test, userId, newAccount } = await setup();
 		const accountId = await test.run(
 			async (ctx) =>
@@ -91,6 +91,55 @@ describe("CLI financial preview currency guard", () => {
 			balanceAfter: 0.2,
 			currencySnapshot: "USD",
 		});
+		const web = await client.mutation(api.accounts.updateBalance, {
+			accountId,
+			date: DATE,
+			newBalance: 0.3,
+		});
+		expect(web.currentBalance).toBe(0.3);
+		if (web.revision === undefined) {
+			throw new Error("Missing revision after the Web adjustment");
+		}
+		const input = {
+			accountId,
+			date: DATE,
+			expectedRevision: web.revision,
+			newBalance: 0.2,
+		};
+		expect(
+			await client.mutation(accounts.previewBalanceAdjustment, input)
+		).toMatchObject({ adjustment: -0.1, resultingBalance: 0.2 });
+		await client.mutation(accounts.adjustBalance, {
+			...input,
+			idempotencyKey: "exact-adjustment",
+		});
+		const adjustmentState = await test.run(async (ctx) => ({
+			account: await ctx.db.get(accountId),
+			rows: (
+				await ctx.db
+					.query("account_transactions")
+					.withIndex("by_accountId_date", (q) => q.eq("accountId", accountId))
+					.collect()
+			).filter(({ type }) => type === "manual_adjustment"),
+		}));
+		expect(adjustmentState.account).toMatchObject({
+			currency: "USD",
+			currentBalance: 0.2,
+		});
+		expect(adjustmentState.rows).toMatchObject([
+			{
+				amount: 0.1,
+				balanceAfter: 0.3,
+				currencySnapshot: "USD",
+				source: "web",
+			},
+			{
+				amount: -0.1,
+				balanceAfter: 0.2,
+				currencySnapshot: "USD",
+				source: "cli",
+			},
+		]);
 	});
 	it("rejects stale account creation, balance adjustment, and transfer after a Web currency change", async () => {
 		const { client, createAccount, newAccount } = await setup();
