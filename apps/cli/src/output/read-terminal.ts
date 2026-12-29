@@ -380,13 +380,17 @@ export const renderTransactions = (
 	transactions: TransactionRead[],
 	currency: string,
 	options: HumanRenderOptions & { withSource?: boolean } = {}
-): string =>
-	renderHumanTable(
+): string => {
+	const hasTransfers = transactions.some(
+		({ otherAccount }) => otherAccount !== undefined
+	);
+	return renderHumanTable(
 		[
 			"DATE",
 			"TYPE",
 			"AMOUNT",
 			"BALANCE AFTER",
+			...(hasTransfers ? ["OTHER ACCOUNT"] : []),
 			"NOTE",
 			"ID",
 			...(options.withSource ? ["RECORDED VIA"] : []),
@@ -396,6 +400,9 @@ export const renderTransactions = (
 			transactionTypeLabels[transaction.type],
 			formatMoney(transaction.amount, currency),
 			formatMoney(transaction.balanceAfter, currency),
+			...(hasTransfers
+				? [escapeTerminalText(transaction.otherAccount?.name ?? "-")]
+				: []),
 			transaction.note ?? "-",
 			transaction.id,
 			...(options.withSource
@@ -408,6 +415,7 @@ export const renderTransactions = (
 			rightAlign: [2, 3],
 		}
 	);
+};
 
 export const renderAccountTypes = (
 	accountTypes: AccountType[],

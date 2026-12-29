@@ -94,25 +94,47 @@ function getOwnNote(transaction: AccountTransaction) {
 		: transaction.note;
 }
 
-const isExpense = (transaction: AccountTransaction) =>
-	transaction.expenseId !== undefined;
-/** What names an entry: its note or, without one, its type. */
+/** Where a transfer went or came from, such as "to Savings". */
+const getDirection = ({ otherAccount, type }: AccountTransaction) =>
+	otherAccount &&
+	`${type === "transfer_in" ? "from" : "to"} ${otherAccount.name}`;
+/** What an entry is, naming the other account of a transfer. */
+function getKind(transaction: AccountTransaction) {
+	const direction = getDirection(transaction);
+	return direction ? `Transfer ${direction}` : getType(transaction);
+}
+
+const canOpen = (transaction: AccountTransaction) =>
+	Boolean(transaction.expenseId ?? transaction.otherAccount);
+/** What names an entry: its note or, without one, what it is. */
 const getName = (transaction: AccountTransaction) =>
-	getOwnNote(transaction) || getType(transaction);
+	getOwnNote(transaction) || getKind(transaction);
+/** The direction of a transfer whose name is its note. */
+const getAside = (transaction: AccountTransaction) =>
+	getOwnNote(transaction) ? getDirection(transaction) : undefined;
 const getNameClass = (transaction: AccountTransaction) =>
 	cn(
 		"truncate font-medium",
-		isExpense(transaction) && "underline underline-offset-4"
+		canOpen(transaction) && "underline underline-offset-4"
 	);
+const getFullName = (transaction: AccountTransaction) =>
+	[getName(transaction), getAside(transaction)].filter(Boolean).join(" · ");
 const getLabel = (transaction: AccountTransaction) =>
-	`${getName(transaction)}, ${formatDay(transaction)}`;
+	`${getFullName(transaction)}, ${formatDay(transaction)}`;
 
-/** Opens an entry's expense. Entries outlive their expense, so it may be gone. */
-function useOpenExpense() {
+/**
+ * Opens an entry's expense, or the other account of a transfer. Entries outlive
+ * their expense, so it may be gone.
+ */
+function useOpenEntry() {
 	const convex = useConvex();
 	const router = useRouter();
 	return useCallback(
-		async ({ expenseId }: AccountTransaction) => {
+		async ({ expenseId, otherAccount }: AccountTransaction) => {
+			if (otherAccount) {
+				router.push(`/accounts/${otherAccount._id}`);
+				return;
+			}
 			if (!expenseId) {
 				return;
 			}
@@ -136,6 +158,7 @@ function matchesSearch(transaction: AccountTransaction, search: string) {
 	return [
 		transaction.note,
 		getType(transaction),
+		getKind(transaction),
 		transaction.date,
 		formatDay(transaction),
 		Math.abs(transaction.amount),
@@ -321,10 +344,17 @@ function TransactionSource({
 	);
 }
 
+function Aside({ transaction }: { transaction: AccountTransaction }) {
+	const aside = getAside(transaction);
+	return aside ? (
+		<span className="text-muted-foreground"> · {aside}</span>
+	) : null;
+}
+
 /**
  * An account's ledger, newest first. Each balance adds up to the one above it,
- * and older entries load in parts, so it offers no sorting. Only expenses open;
- * the other entries have nothing more to show.
+ * and older entries load in parts, so it offers no sorting. Expenses open, and
+ * transfers lead to the other account; the rest have nothing more to show.
  */
 export function AccountActivity({
 	accountId,
@@ -353,7 +383,7 @@ export function AccountActivity({
 	const { clear, from, search, through, type } = filters;
 	const { dateError, hasOlder, isLooking, matches, setRowsWanted } =
 		useMatchingTransactions({ filters, onLoadMore, status, transactions });
-	const openExpense = useOpenExpense();
+	const openEntry = useOpenEntry();
 	const currentId = transactions[0]?._id;
 	const formatMoney = useCallback(
 		(amount: number) => formatAccountMoney(amount, currency),
@@ -381,11 +411,11 @@ export function AccountActivity({
 				cell: ({ row }) => (
 					<div className="flex items-center gap-1.5">
 						<TransactionSource transaction={row.original} />
-						<span
-							className={getNameClass(row.original)}
-							title={getName(row.original)}
-						>
-							{getName(row.original)}
+						<span className="truncate" title={getFullName(row.original)}>
+							<span className={getNameClass(row.original)}>
+								{getName(row.original)}
+							</span>
+							<Aside transaction={row.original} />
 						</span>
 					</div>
 				),
@@ -465,8 +495,18 @@ export function AccountActivity({
 						</div>
 						<div className="flex items-center justify-between gap-3 text-muted-foreground text-xs">
 							<ItemDescription className="text-xs">
-								{note ? `${getType(transaction)} · ` : null}
-								{formatDay(transaction)}
+								{/* One line: a long account name gives way to the date. */}
+								<span className="flex">
+									{note ? (
+										<>
+											<span className="truncate first-letter:uppercase">
+												{getDirection(transaction) ?? getType(transaction)}
+											</span>
+											<span className="shrink-0 whitespace-pre"> · </span>
+										</>
+									) : null}
+									<span className="shrink-0">{formatDay(transaction)}</span>
+								</span>
 							</ItemDescription>
 							<span
 								className={cn(
@@ -502,7 +542,7 @@ export function AccountActivity({
 				/>
 			) : (
 				<DataTable
-					canOpen={isExpense}
+					canOpen={canOpen}
 					columns={columns}
 					data={matches}
 					emptyAction={
@@ -516,7 +556,7 @@ export function AccountActivity({
 					hasMore={hasOlder}
 					id="account-activity"
 					noun={ROW_NOUN}
-					onOpen={openExpense}
+					onOpen={openEntry}
 					onRowsWanted={setRowsWanted}
 					openLabel="Open"
 					paginationResetKey={JSON.stringify([search, type, from, through])}

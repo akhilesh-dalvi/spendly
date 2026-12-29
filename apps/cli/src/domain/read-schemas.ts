@@ -108,6 +108,8 @@ const transactionReadSchema = transactionSchema.extend({
 		.object({ basis: z.literal("recorded"), origin: actionOriginSchema })
 		.nullable()
 		.optional(),
+	/** The account on the other side of a transfer. */
+	otherAccount: z.object({ id: idSchema, name: z.string() }).optional(),
 });
 
 export const transactionPageSchema = z.object({
