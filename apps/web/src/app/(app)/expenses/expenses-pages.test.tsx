@@ -50,6 +50,7 @@ const mocks = vi.hoisted(() => ({
 	create: vi.fn(),
 	createTag: vi.fn(),
 	error: vi.fn(),
+	pathname: "/expenses",
 	push: vi.fn(),
 	queries: new Map<string, unknown>(),
 	query: vi.fn(),
@@ -83,6 +84,7 @@ vi.mock("@clerk/nextjs", () => ({
 	useAuth: () => ({ isLoaded: true, isSignedIn: true }),
 }));
 vi.mock("next/navigation", () => ({
+	usePathname: () => mocks.pathname,
 	useRouter: () => ({
 		back: mocks.back,
 		push: mocks.push,
@@ -203,6 +205,7 @@ const uncategorized = expense("taxi", {
 beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.queries.clear();
+	mocks.pathname = "/expenses";
 	mocks.search = new URLSearchParams();
 	vi.useFakeTimers({ toFake: ["Date"] });
 	vi.setSystemTime(new Date(2026, 6, 10, 12));
@@ -959,6 +962,40 @@ describe("expenses index route", () => {
 		);
 		expect(amountHeader()).toHaveAttribute("aria-sort", "descending");
 		expect(screen.getByText("Expense 12")).toBeInTheDocument();
+	});
+
+	it("keeps the reader's place while a dialog is open over the page", async () => {
+		fixture(
+			api.expenses.list,
+			Array.from({ length: 12 }, (_, index) =>
+				expense(`row-${index + 1}`, { spentOn: `Expense ${index + 1}` })
+			)
+		);
+		const tag = { _creationTime: 0, _id: tagId, createdAt: 0, name: "Work" };
+		const homeId = "home" as Id<"tags">;
+		fixture(api.tags.list, [
+			{ ...tag, userId },
+			{ ...tag, _id: homeId, name: "Home", userId },
+		]);
+		const search = `cycle=${cycleId}&tag=${tagId}&tag=${homeId}`;
+		mocks.search = new URLSearchParams(search);
+		const { rerender } = render(<ExpensesPage />);
+		const interaction = userEvent.setup();
+		await interaction.click(screen.getByRole("button", { name: "Next" }));
+		const expectSamePlace = () => {
+			expect(screen.getByText("Page 2 of 2")).toBeVisible();
+			expect(screen.getByRole("button", { name: "Clear all" })).toBeVisible();
+			expect(mocks.query).not.toHaveBeenCalledWith("expenses:list", {});
+		};
+		expectSamePlace();
+		mocks.pathname = "/expenses/row-11";
+		mocks.search = new URLSearchParams();
+		rerender(<ExpensesPage />);
+		expectSamePlace();
+		mocks.pathname = "/expenses";
+		mocks.search = new URLSearchParams(search);
+		rerender(<ExpensesPage />);
+		expectSamePlace();
 	});
 });
 
