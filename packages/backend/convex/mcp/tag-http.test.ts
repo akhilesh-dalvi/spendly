@@ -56,6 +56,7 @@ const fixture = async (reads = true, writes = true) => {
 				role === "read"
 					? ["spendly:read" as const]
 					: ["spendly:read" as const, "spendly:write" as const];
+			// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 			const connectionId = await ctx.db.insert("mcp_connections", {
 				clientId,
 				createdAt: Date.now(),
@@ -165,14 +166,14 @@ describe("Phase 6 tag SDK integration", () => {
 		const f = await fixture();
 		const client = await f.connect("read");
 		try {
-			const tag = tagDetailSchema.parse(
+			const { tag } = tagDetailSchema.parse(
 				(
 					await client.callTool({
 						arguments: { tagId: f.tagId },
 						name: "spendly_get_tag",
 					})
 				).structuredContent
-			).tag;
+			);
 			expect(tag).toMatchObject({
 				name: "Trip",
 				revision: 1,
@@ -269,6 +270,7 @@ describe("Phase 6 tag SDK integration", () => {
 				["replace", [f.tagId], 3],
 				["clear", undefined, 4],
 			] as const) {
+				// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 				const operation = await prepare(client, {
 					expectedRevision: revision,
 					expenseId: f.expenseId,

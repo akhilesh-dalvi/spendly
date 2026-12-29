@@ -31,7 +31,9 @@ export const assertHighImpactBudget = (
 			affectedExpenses: 1000,
 			changed: true,
 			deletedCategories: 1000,
-			ledgerTransactionIds: [largestId, largestId],
+			ledgerTransactionIds: proposal.balances.flatMap(({ ledgerEntries }) =>
+				Array.from({ length: ledgerEntries?.length ?? 1 }, () => largestId)
+			),
 			source: "mcp",
 			transferId: largestId,
 		},

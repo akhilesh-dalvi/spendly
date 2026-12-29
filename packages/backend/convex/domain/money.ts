@@ -5,14 +5,14 @@ import type { supportedCurrencyValidator } from "../onboardingValidators";
 export type SupportedCurrency = Infer<typeof supportedCurrencyValidator>;
 
 const PRECISION: Record<SupportedCurrency, number> = {
-	USD: 2,
+	AED: 2,
+	AUD: 2,
+	CAD: 2,
 	EUR: 2,
 	GBP: 2,
 	INR: 2,
-	CAD: 2,
-	AUD: 2,
 	JPY: 0,
-	AED: 2,
+	USD: 2,
 };
 
 export interface MoneyInput {

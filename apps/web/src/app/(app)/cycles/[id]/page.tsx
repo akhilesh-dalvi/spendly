@@ -494,7 +494,7 @@ function CycleCategoryCard({
 						<div>
 							<h3 className="font-bold text-sm sm:text-base">{cat.name}</h3>
 							<p
-								className="font-bold text-[10px] uppercase tracking-widest"
+								className="font-medium text-xs"
 								style={cat.typeColor ? { color: cat.typeColor } : {}}
 							>
 								{cat.typeName || "Uncategorized"}
@@ -569,7 +569,7 @@ function CycleCategoryCard({
 								: formatCurrency(cat.plannedAmount)}
 						</p>
 						{historicalSpent !== undefined && (
-							<p className="text-[10px] text-muted-foreground/50 italic">
+							<p className="text-[10px] text-muted-foreground/50 italic tabular-nums">
 								Last: {formatCurrency(historicalSpent.amount)}
 							</p>
 						)}

@@ -62,7 +62,7 @@ const fixture = async (write = true) => {
 	});
 	let serial = 0;
 	const connect = async (userId = ids.userId, writable = true) => {
-		serial++;
+		serial += 1;
 		const tokenHash = serial.toString().padStart(64, "a");
 		const connection = await t.run(async (ctx) => {
 			const scopes: McpScope[] = writable
@@ -377,6 +377,7 @@ describe("cycle write permission and rollout guards", () => {
 		await f.prepare();
 		const foreign = await f.connect(f.foreignUserId);
 		for (const id of [operationId(), operationId(100)]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				f.t.query(cycleWriteRefs.receipt, {
 					...foreign.credential,
@@ -399,6 +400,7 @@ describe("cycle write permission and rollout guards", () => {
 		await f.t.run(async (ctx) => await ctx.db.delete(missingId));
 		for (const cycleId of [foreignId, missingId, "not-an-id"]) {
 			for (const command of [rename(cycleId), dates(cycleId)]) {
+				// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 				await expect(f.prepare(command)).rejects.toThrow("RESOURCE_NOT_FOUND");
 			}
 		}
@@ -472,6 +474,7 @@ describe("cycle create and durable recovery", () => {
 			{ function: "expenses:create" },
 		]) {
 			const command = { ...createCommand, ...extra };
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				f.t.mutation(cycleWriteRefs.prepare, {
 					...f.credential,
@@ -699,7 +702,7 @@ describe("cycle create and durable recovery", () => {
 		).toEqual(committed);
 		await expect(f.receipt()).rejects.toThrow("AUTHENTICATION_REQUIRED");
 	});
-	it("expired prepared operations fail permanently while committed snapshots remain replayable before cleanup", async () => {
+	it("expired prepared and committed operations are unavailable even before cleanup", async () => {
 		const f = await fixture();
 		await f.prepare();
 		await f.prepare(
@@ -707,20 +710,12 @@ describe("cycle create and durable recovery", () => {
 			1
 		);
 		const committed = await f.commit(1);
+		expect(await f.receipt(1)).toEqual(committed);
 		vi.useFakeTimers();
 		vi.setSystemTime(Date.now() + OPERATION_RETENTION_MS + 1);
-		expect(await f.receipt()).toMatchObject({
-			errorCode: "OPERATION_EXPIRED",
-			result: null,
-			state: "expired",
-		});
-		const failed = await f.commit();
-		expect(failed).toMatchObject({
-			errorCode: "OPERATION_EXPIRED",
-			state: "failed",
-		});
-		expect(await f.commit()).toEqual(failed);
-		expect(await f.commit(1)).toEqual(committed);
+		await expect(f.receipt()).rejects.toThrow("RESOURCE_NOT_FOUND");
+		await expect(f.commit()).rejects.toThrow("RESOURCE_NOT_FOUND");
+		await expect(f.commit(1)).rejects.toThrow("RESOURCE_NOT_FOUND");
 		expect((await f.snapshot()).cycles).toHaveLength(1);
 	});
 });
@@ -1072,7 +1067,8 @@ describe("safe failures, bounded scans, retention and storage", () => {
 	it("creates after more than 500 ended cycles without treating history as an overlap", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
-			for (let index = 0; index < 600; index++) {
+			for (let index = 0; index < 600; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("expense_cycles", {
 					createdAt: index,
 					endDate: "2020-02-01",
@@ -1092,10 +1088,14 @@ describe("safe failures, bounded scans, retention and storage", () => {
 		});
 	});
 
-	it("bounds predecessor scans and does not silently sample cycles or scan foreign users", async () => {
+	// Two full-size tenants are seeded in order, also under concurrent coverage runs.
+	it("bounds predecessor scans and does not silently sample cycles or scan foreign users", {
+		timeout: 15_000,
+	}, async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
-			for (let index = 0; index <= MAX_CYCLE_WRITE_SCAN; index++) {
+			for (let index = 0; index <= MAX_CYCLE_WRITE_SCAN; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("expense_cycles", {
 					createdAt: index,
 					endDate: "2026-02-01",
@@ -1107,7 +1107,8 @@ describe("safe failures, bounded scans, retention and storage", () => {
 		});
 		await f.prepare();
 		await f.t.run(async (ctx) => {
-			for (let index = 0; index <= MAX_CYCLE_WRITE_SCAN; index++) {
+			for (let index = 0; index <= MAX_CYCLE_WRITE_SCAN; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("expense_cycles", {
 					createdAt: index,
 					endDate: "2026-02-01",
@@ -1138,7 +1139,8 @@ describe("safe failures, bounded scans, retention and storage", () => {
 		const cycleId = await f.addCycle();
 		await f.prepare(dates(cycleId));
 		await f.t.run(async (ctx) => {
-			for (let index = 0; index <= MAX_CYCLE_CATEGORY_SCAN; index++) {
+			for (let index = 0; index <= MAX_CYCLE_CATEGORY_SCAN; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("categories", {
 					createdAt: index,
 					cycleId,
@@ -1157,7 +1159,8 @@ describe("safe failures, bounded scans, retention and storage", () => {
 	});
 	it("caps active pending operations with bounded indexed counts, releasing capacity on commit or expiry", async () => {
 		const f = await fixture();
-		for (let index = 0; index < MAX_PENDING_CYCLE_OPERATIONS; index++) {
+		for (let index = 0; index < MAX_PENDING_CYCLE_OPERATIONS; index += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			await f.prepare(createCommand, index);
 		}
 		await expect(

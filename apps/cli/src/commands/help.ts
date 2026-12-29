@@ -72,6 +72,8 @@ const examples: Readonly<Record<string, CommandExamples>> = {
 			"spendly accounts transfer --from-account-id account_one --to-account-id account_two --amount 250 --dry-run",
 		guided: "spendly accounts transfer --interactive --dry-run",
 	},
+	"analytics status": { flags: "spendly analytics status --json" },
+	"analytics withdraw": { flags: "spendly analytics withdraw" },
 	"auth login": {
 		flags: "spendly auth login --no-browser",
 		guided: "spendly auth login",
@@ -175,6 +177,7 @@ const examples: Readonly<Record<string, CommandExamples>> = {
 const rootHelpGroups: Readonly<Record<string, string>> = {
 	"account-types": "Planning data",
 	accounts: "Accounts",
+	analytics: "Privacy",
 	auth: "Authentication",
 	categories: "Planning data",
 	"category-types": "Planning data",

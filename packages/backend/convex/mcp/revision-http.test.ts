@@ -61,6 +61,7 @@ const fixture = async (edits = true, copies = true) => {
 				role === "read"
 					? ["spendly:read" as const]
 					: ["spendly:read" as const, "spendly:write" as const];
+			// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 			const connectionId = await ctx.db.insert("mcp_connections", {
 				clientId,
 				createdAt: Date.now(),
@@ -376,7 +377,7 @@ describe("Phase 7 expense-edit and cycle-copy SDK integration", () => {
 			await client.close();
 		}
 	});
-	it("requires explicit category intent on date corrections and leaves ledger history untouched", async () => {
+	it("requires explicit category intent and adds dated corrections without rewriting prior entries", async () => {
 		const f = await fixture();
 		const client = await f.connect("write");
 		try {
@@ -410,9 +411,12 @@ describe("Phase 7 expense-edit and cycle-copy SDK integration", () => {
 					date: "2026-02-15",
 				});
 				expect(expense?.categoryId).toBeUndefined();
-				expect(await ctx.db.query("account_transactions").collect()).toEqual(
-					before
-				);
+				const after = await ctx.db.query("account_transactions").collect();
+				expect(after.slice(0, before.length)).toEqual(before);
+				expect(after.slice(before.length)).toMatchObject([
+					{ amount: 0.2, date: "2026-01-15" },
+					{ amount: -0.2, date: "2026-02-15" },
+				]);
 				expect((await ctx.db.get(f.oldAccountId))?.currentBalance).toBe(0.3);
 			});
 		} finally {

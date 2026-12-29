@@ -29,7 +29,7 @@ test("stops at the first failing local check rather than claiming success", () =
 	let calls = 0;
 	assert.equal(
 		runReleaseChecks(() => {
-			calls++;
+			calls += 1;
 			return { status: calls === 3 ? 2 : 0 };
 		}, quiet),
 		1
@@ -44,7 +44,7 @@ test("treats process launch errors and signals as failures without running later
 		let calls = 0;
 		assert.equal(
 			runReleaseChecks(() => {
-				calls++;
+				calls += 1;
 				return result;
 			}, quiet),
 			1

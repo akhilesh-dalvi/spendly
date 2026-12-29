@@ -97,8 +97,10 @@ it("requires the verified issuer, signed web azp and existing user before callin
 		t.withIdentity({ azp, issuer, subject: "no-existing-user" }),
 	];
 	for (const caller of callers) {
+		// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 		await expect(caller.query(get, { operationId })).rejects.toThrow();
 		for (const ref of [approve, deny]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				caller.mutation(ref, { operationId, snapshotHash })
 			).rejects.toThrow();
@@ -157,6 +159,7 @@ it("does not mistake persisted failure receipts for successful approval or denia
 			errorCode,
 			state: "failed",
 		});
+		// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 		expect(await web.mutation(approve, { operationId, snapshotHash })).toEqual({
 			accepted: false,
 		});
@@ -187,6 +190,7 @@ it("rejects malformed operation IDs, hashes, caller identity and opaque bearer f
 		{ confirmed: true },
 		{ accessToken: "opaque-mcp-bearer" },
 	]) {
+		// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 		await expect(
 			web.mutation(approve, { operationId, snapshotHash, ...extra })
 		).rejects.toThrow();

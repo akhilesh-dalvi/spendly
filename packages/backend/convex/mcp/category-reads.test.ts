@@ -205,8 +205,9 @@ const bulkCategories = async (
 ) =>
 	await f.t.run(async (ctx) => {
 		const ids: Id<"categories">[] = [];
-		for (let index = 0; index < count; index++) {
+		for (let index = 0; index < count; index += 1) {
 			ids.push(
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("categories", {
 					createdAt: index + 1,
 					cycleId: f.cycleId,
@@ -225,7 +226,8 @@ const bulkExpenses = async (
 	categoryId = f.categoryId
 ) =>
 	await f.t.run(async (ctx) => {
-		for (let index = 0; index < count; index++) {
+		for (let index = 0; index < count; index += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 			await ctx.db.insert("expenses", {
 				amount: 0.01,
 				categoryId,
@@ -293,6 +295,7 @@ describe("category access boundaries", () => {
 			vi.stubEnv("SPENDLY_MCP_CATEGORY_READS_ENABLED", value);
 			expect(categoryReadsEnabled()).toBe(false);
 			for (const read of reads(f)) {
+				// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 				await expect(read()).rejects.toThrow("FEATURE_NOT_ENABLED");
 			}
 		}
@@ -304,6 +307,7 @@ describe("category access boundaries", () => {
 		const f = await fixture();
 		vi.stubEnv(flag, "false");
 		for (const read of reads(f)) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(read()).rejects.toThrow("FEATURE_NOT_ENABLED");
 		}
 	});
@@ -323,6 +327,7 @@ describe("category access boundaries", () => {
 				}
 			});
 			for (const read of reads(f)) {
+				// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 				await expect(read()).rejects.toThrow("AUTHENTICATION_REQUIRED");
 			}
 		}
@@ -698,7 +703,8 @@ describe("category metadata and monetary context", () => {
 	it("bounds aggregate fan-out across a page", async () => {
 		const f = await fixture();
 		await bulkExpenses(f, 500);
-		for (let index = 0; index < 4; index++) {
+		for (let index = 0; index < 4; index += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 			await bulkExpenses(f, 500, await addCategory(f));
 		}
 		await expect(
@@ -918,6 +924,7 @@ describe("indexed category pagination and response bounds", () => {
 		const found: string[] = [];
 		let pages = 0;
 		do {
+			// biome-ignore lint/performance/noAwaitInLoops: Read each page in sequence using the preceding cursor or fixture state.
 			const page: CategoryPage = await f.t.query(categoryReadRefs.list, {
 				...f.credential,
 				cursor,
@@ -939,7 +946,7 @@ describe("indexed category pagination and response bounds", () => {
 			scanned += page.scanned;
 			found.push(...page.categories.map((category) => category.id));
 			cursor = page.nextCursor;
-			pages++;
+			pages += 1;
 		} while (cursor !== null && pages < 20);
 		expect(scanned).toBe(602);
 		expect(pages).toBe(13);
@@ -961,6 +968,7 @@ describe("indexed category pagination and response bounds", () => {
 		let found = 0;
 		let scanned = 0;
 		do {
+			// biome-ignore lint/performance/noAwaitInLoops: Read each page in sequence using the preceding cursor or fixture state.
 			const page: CategoryPreviousPage = await f.t.query(
 				categoryReadRefs.previous,
 				{
@@ -981,7 +989,8 @@ describe("indexed category pagination and response bounds", () => {
 	it("paginates more than 600 types and keeps indexed order stable", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
-			for (let index = 0; index < 601; index++) {
+			for (let index = 0; index < 601; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("category_types", {
 					createdAt: 1,
 					name: index === 600 ? "Late" : "Other",
@@ -994,6 +1003,7 @@ describe("indexed category pagination and response bounds", () => {
 		let found = 0;
 		let scanned = 0;
 		do {
+			// biome-ignore lint/performance/noAwaitInLoops: Read each page in sequence using the preceding cursor or fixture state.
 			const page: CategoryTypePage = await f.t.query(categoryReadRefs.types, {
 				...f.credential,
 				cursor,
@@ -1042,6 +1052,7 @@ describe("indexed category pagination and response bounds", () => {
 			{ sort: "order_desc" as const },
 			{ mode: "partial" as const },
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				f.t.query(categoryReadRefs.list, { ...base, ...selector })
 			).rejects.toThrow("INVALID_INPUT");
@@ -1083,7 +1094,8 @@ describe("indexed category pagination and response bounds", () => {
 	it("rejects oversized output instead of silently truncating rows or styles", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
-			for (let index = 0; index < 49; index++) {
+			for (let index = 0; index < 49; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("categories", {
 					createdAt: 1,
 					cycleId: f.cycleId,

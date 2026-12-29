@@ -120,7 +120,7 @@ const fixture = async () => {
 	});
 	let serial = 0;
 	const connect = async (userId = ids.userId, writable = true) => {
-		serial++;
+		serial += 1;
 		const tokenHash = serial.toString().padStart(64, "a");
 		const connection = await t.run(async (ctx) => {
 			const scopes: McpScope[] = writable
@@ -203,6 +203,7 @@ type Fixture = Awaited<ReturnType<typeof fixture>>;
 const history = async (f: Fixture) =>
 	await f.t.run(async (ctx) => {
 		for (const date of ["2026-02-01", "2026-02-02", "2026-02-03"]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 			await ctx.db.insert("expenses", {
 				amount: 1,
 				categoryId: f.categoryId,
@@ -409,6 +410,7 @@ describe("expense authorization and rollout", () => {
 		await f.prepare();
 		const foreign = await f.connect(f.foreignUserId);
 		for (const id of [operationId(), operationId(99)]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				f.t.query(expenseWriteRefs.receipt, {
 					...foreign.credential,
@@ -434,6 +436,7 @@ describe("expense authorization and rollout", () => {
 			{ accountId: null, tagIds: [f.tagId] },
 			{ accountId: null, cycleId: f.cycleId },
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			await expect(f.prepare({ ...baseInput, ...input }, 1)).rejects.toThrow(
 				"RESOURCE_NOT_FOUND"
 			);
@@ -719,6 +722,7 @@ describe("expense defaults, resolution, currency and exact money", () => {
 				await ctx.db.delete(rows[0]._id);
 			} else if (kind === "old") {
 				for (const row of rows) {
+					// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 					await ctx.db.patch(row._id, { date: "2024-01-01" });
 				}
 			} else if (kind === "different_note") {
@@ -780,6 +784,7 @@ describe("expense defaults, resolution, currency and exact money", () => {
 			async (ctx) => await ctx.db.patch(f.accountId, { currency: undefined })
 		);
 		for (const currency of [undefined, "USD"] as const) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			await expect(f.prepare({ ...baseInput, currency })).rejects.toThrow(
 				"MONEY_CURRENCY_UNKNOWN"
 			);
@@ -920,6 +925,7 @@ describe("saved-timezone dates and cycle-less creation", () => {
 			{ ...baseInput, categoryId: null, cycleId: null },
 			{ ...baseInput, date: "2024-02-29" },
 		].entries()) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			const prepared = await f.prepare({ ...input, accountId: null }, index);
 			expect(prepared.proposal).toMatchObject({
 				category: null,
@@ -948,7 +954,8 @@ describe("saved-timezone dates and cycle-less creation", () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
 			await ctx.db.patch(f.cycleId, { startDate: "2020-01-01" });
-			for (let i = 0; i < 600; i++) {
+			for (let i = 0; i < 600; i += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("expense_cycles", {
 					createdAt: i,
 					endDate: "2025-02-01",
@@ -983,6 +990,7 @@ describe("warnings and commit-time revalidation", () => {
 			["other"],
 			["NEGATIVE_BALANCE", "NEGATIVE_BALANCE"],
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			expect(await f.commit(0, acknowledgments)).toMatchObject({
 				errorCode: "WARNING_REVIEW_REQUIRED",
 				proposal: prepared.proposal,
@@ -1209,11 +1217,13 @@ const oversizedInput = async (f: Fixture): Promise<ExpenseCreateInput> => {
 		// Valid Unicode strings whose JSON escapes cost six bytes per character.
 		const name = "\u0000".repeat(200);
 		for (const id of [f.accountId, f.accountTypeId, f.categoryId, f.cycleId]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 			await ctx.db.patch(id, { name });
 		}
 		const ids: string[] = [];
-		for (let index = 0; index < 20; index++) {
+		for (let index = 0; index < 20; index += 1) {
 			ids.push(
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("tags", {
 					createdAt: Date.now(),
 					name,
@@ -1300,6 +1310,7 @@ describe("expense reference name integrity", () => {
 				f.cycleId,
 				f.tagId,
 			]) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.patch(id, { name });
 			}
 		});
@@ -1359,6 +1370,12 @@ describe("expense receipt byte budgets", () => {
 				});
 			});
 			const before = await f.snapshot();
+			if (state === "expired") {
+				await expect(f.receipt()).rejects.toThrow("RESOURCE_NOT_FOUND");
+				await expect(f.commit()).rejects.toThrow("RESOURCE_NOT_FOUND");
+				expect(await f.snapshot()).toEqual(before);
+				return;
+			}
 			const recovered = expenseStatusReceiptSchema.parse(await f.receipt());
 			expect(recovered).toMatchObject({
 				operationId: prepared.operationId,
@@ -1367,10 +1384,9 @@ describe("expense receipt byte budgets", () => {
 			});
 			expect(recovered).not.toHaveProperty("proposal");
 			const replay = expenseStatusReceiptSchema.parse(await f.commit());
-			if (state === "prepared" || state === "expired") {
+			if (state === "prepared") {
 				expect(replay).toMatchObject({
-					errorCode:
-						state === "expired" ? "OPERATION_EXPIRED" : "DATA_INTEGRITY_ERROR",
+					errorCode: "DATA_INTEGRITY_ERROR",
 					proposalOmitted: true,
 					state: "failed",
 				});
@@ -1387,9 +1403,11 @@ describe("expense receipt byte budgets", () => {
 		await f.t.run(async (ctx) => {
 			const ids = [f.accountId, f.accountTypeId, f.categoryId, f.cycleId];
 			for (const id of ids) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.patch(id, { name: "界".repeat(200) });
 			}
 			for (const tag of await ctx.db.query("tags").collect()) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.patch(tag._id, { name: "界".repeat(200) });
 			}
 		});
@@ -1634,6 +1652,11 @@ describe("expense receipt byte budgets", () => {
 			if (state === "expired") {
 				vi.useFakeTimers();
 				vi.setSystemTime(Date.now() + OPERATION_RETENTION_MS + 1);
+				const before = await f.snapshot();
+				await expect(f.receipt()).rejects.toThrow("RESOURCE_NOT_FOUND");
+				await expect(f.commit()).rejects.toThrow("RESOURCE_NOT_FOUND");
+				expect(await f.snapshot()).toEqual(before);
+				return;
 			}
 			const before = await f.snapshot();
 			const recovered = expenseStatusReceiptSchema.parse(await f.receipt());
@@ -1745,22 +1768,17 @@ describe("durable intent, replay, rollback and bounded retention", () => {
 		).toEqual(committed);
 		await expect(f.receipt()).rejects.toThrow("AUTHENTICATION_REQUIRED");
 	});
-	it("expired prepared operations fail durably without entity effects; committed results remain immutable until cleanup", async () => {
+	it("expiry blocks prepared commits and withholds saved results immediately, without new entity effects", async () => {
 		const f = await fixture();
 		await f.prepare();
 		await f.prepare({ ...baseInput, accountId: null }, 1);
 		const committed = await f.commit(1);
+		expect(await f.receipt(1)).toEqual(committed);
 		vi.useFakeTimers();
 		vi.setSystemTime(Date.now() + OPERATION_RETENTION_MS + 1);
-		expect(await f.receipt()).toMatchObject({
-			errorCode: "OPERATION_EXPIRED",
-			state: "expired",
-		});
-		expect(await f.commit()).toMatchObject({
-			errorCode: "OPERATION_EXPIRED",
-			state: "failed",
-		});
-		expect(await f.commit(1)).toEqual(committed);
+		await expect(f.receipt()).rejects.toThrow("RESOURCE_NOT_FOUND");
+		await expect(f.commit()).rejects.toThrow("RESOURCE_NOT_FOUND");
+		await expect(f.commit(1)).rejects.toThrow("RESOURCE_NOT_FOUND");
 		expect((await f.snapshot()).expenses).toHaveLength(1);
 		expect((await f.snapshot()).ledger).toHaveLength(0);
 	});
@@ -1834,7 +1852,8 @@ describe("durable intent, replay, rollback and bounded retention", () => {
 	it("limits active prepared operations to 20 with bounded indexed checks, releasing on commit/expiry", async () => {
 		const f = await fixture();
 		const input = { ...baseInput, accountId: null };
-		for (let i = 0; i < MAX_PENDING_EXPENSE_OPERATIONS; i++) {
+		for (let i = 0; i < MAX_PENDING_EXPENSE_OPERATIONS; i += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			await f.prepare(input, i);
 		}
 		await expect(f.prepare(input, 20)).rejects.toThrow(
@@ -1853,7 +1872,8 @@ describe("durable intent, replay, rollback and bounded retention", () => {
 		const f = await fixture();
 		await f.prepare();
 		await f.t.run(async (ctx) => {
-			for (let i = 0; i < MAX_EXPENSE_CYCLE_SCAN; i++) {
+			for (let i = 0; i < MAX_EXPENSE_CYCLE_SCAN; i += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("expense_cycles", {
 					createdAt: i,
 					endDate: "2020-02-01",
@@ -1879,7 +1899,8 @@ describe("durable intent, replay, rollback and bounded retention", () => {
 		await history(f);
 		await f.prepare();
 		await f.t.run(async (ctx) => {
-			for (let i = 0; i < MAX_EXPENSE_CATEGORY_SCAN; i++) {
+			for (let i = 0; i < MAX_EXPENSE_CATEGORY_SCAN; i += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("categories", {
 					createdAt: i,
 					cycleId: f.cycleId,

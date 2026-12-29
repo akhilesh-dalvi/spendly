@@ -269,7 +269,7 @@ export function AccountTypeEditorDialog({
 								autoFocus
 								id={`${formPrefix}-name`}
 								onChange={changeName}
-								placeholder="Brokerage, Mortgage, Travel wallet…"
+								placeholder="Brokerage, mortgage, travel wallet…"
 								value={form.name}
 							/>
 							<FieldDescription>

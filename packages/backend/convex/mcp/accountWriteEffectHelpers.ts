@@ -121,6 +121,7 @@ export const applyAccountWrite = async (
 	const createdTypeIds: string[] = [];
 	if (proposal.operation === "restore_default_types") {
 		for (const type of proposal.typesToCreate) {
+			// biome-ignore lint/performance/noAwaitInLoops: Restore account types in the reviewed order within this mutation.
 			createdTypeIds.push(await writeType(ctx, userId, type, now));
 		}
 	} else if (proposal.changed && after?.kind === "type") {

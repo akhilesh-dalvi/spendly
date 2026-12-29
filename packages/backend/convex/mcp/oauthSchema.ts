@@ -19,6 +19,10 @@ export const rateLimitedValidator = v.object({
 	retryAfterSeconds: v.number(),
 });
 
+/** The account-erasure job uses the same owner-scoped key as authorization. */
+export const authorizationQuotaKey = (userId: string) =>
+	`authorization-user:${userId}`;
+
 /** Spread into the root schema. No bearer credential is stored in plaintext. */
 export const oauthTables = {
 	mcp_connections: defineTable({
@@ -62,7 +66,8 @@ export const oauthTables = {
 		redirectUri: v.string(),
 	})
 		.index("by_hash", ["codeHash"])
-		.index("by_expiresAt", ["expiresAt"]),
+		.index("by_expiresAt", ["expiresAt"])
+		.index("by_connectionId", ["connectionId"]),
 	// Fixed-bucket, indexed authority quotas; never scan token/session tables.
 	mcp_oauth_limits: defineTable({
 		count: v.number(),
@@ -84,7 +89,8 @@ export const oauthTables = {
 		userId: v.optional(v.id("users")),
 	})
 		.index("by_hash", ["requestHash"])
-		.index("by_expiresAt", ["expiresAt"]),
+		.index("by_expiresAt", ["expiresAt"])
+		.index("by_userId", ["userId"]),
 	mcp_oauth_tokens: defineTable({
 		connectionId: v.id("mcp_connections"),
 		consumedAt: v.optional(v.number()),
@@ -94,5 +100,6 @@ export const oauthTables = {
 		tokenHash: v.string(),
 	})
 		.index("by_hash", ["tokenHash"])
-		.index("by_expiresAt", ["expiresAt"]),
+		.index("by_expiresAt", ["expiresAt"])
+		.index("by_connectionId", ["connectionId"]),
 };

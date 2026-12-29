@@ -89,7 +89,7 @@ const snapshot = async (
 	state: StateInput,
 	deps: unknown[]
 ) => {
-	const userId = expense.userId;
+	const { userId } = expense;
 	const account = state.accountId
 		? await ownedEditReference(ctx, "accounts", state.accountId, userId, deps)
 		: null;
@@ -152,6 +152,7 @@ const snapshot = async (
 	const tags: ExpenseEditSnapshot["tags"] = [];
 	for (const tagId of state.tagIds) {
 		tags.push(
+			// biome-ignore lint/performance/noAwaitInLoops: Verify and record ordered tag dependencies before proceeding.
 			editReference(await ownedEditReference(ctx, "tags", tagId, userId, deps))
 		);
 	}
@@ -324,12 +325,15 @@ export const resolveExpenseEdit = async (
 	}
 	after.value.revision = changed ? nextEditRevision(revision) : revision;
 	const financial =
-		changedFields.includes("amount") || changedFields.includes("accountId");
+		changedFields.includes("amount") ||
+		changedFields.includes("accountId") ||
+		(changedFields.includes("date") &&
+			(before.account !== null || after.account !== null));
 	const balances = financial
 		? await resolveExpenseEditBalances(
 				ctx,
 				expense,
-				afterState.amount,
+				{ amount: afterState.amount, date: afterState.date },
 				before.account,
 				after.account,
 				deps

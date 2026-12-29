@@ -204,6 +204,45 @@ afterEach(() => {
 });
 
 describe("internal E2E cleanup", () => {
+	it("refuses analytics consent records rather than bypassing linked erasure", async () => {
+		const testContext = createBackendTest();
+		const fixture = await seedAllUserRecords(testContext);
+		const before = await readUserRecords(testContext, fixture);
+		const preferenceId = await testContext.run(
+			async (ctx) =>
+				await ctx.db.insert("analytics_consent", {
+					decision: "withdrawn",
+					noticeVersion: "1",
+					updatedAt: 1,
+					userId: fixture.userId,
+				})
+		);
+		await expect(testContext.mutation(removeUser, cleanupArgs)).rejects.toThrow(
+			"Analytics fixtures require the privacy erasure workflow"
+		);
+		expect(await readUserRecords(testContext, fixture)).toEqual(before);
+		expect(
+			await testContext.run(async (ctx) => await ctx.db.get(preferenceId))
+		).not.toBeNull();
+	});
+
+	it.each([
+		{ analyticsIdentity: "spendly_user_fixture" },
+		{ analyticsDeletionAt: 1 },
+	])("refuses analytics identity or erasure markers: %j", async (patch) => {
+		const testContext = createBackendTest();
+		const fixture = await seedUser(testContext);
+		await testContext.run(
+			async (ctx) => await ctx.db.patch(fixture.userId, patch)
+		);
+		await expect(testContext.mutation(removeUser, cleanupArgs)).rejects.toThrow(
+			"Analytics fixtures require the privacy erasure workflow"
+		);
+		expect(
+			await testContext.run(async (ctx) => await ctx.db.get(fixture.userId))
+		).not.toBeNull();
+	});
+
 	it("returns null for an absent Clerk ID without deleting a user with the same email", async () => {
 		const testContext = createBackendTest();
 		const otherUser = await seedAllUserRecords(testContext, "user_other_clerk");

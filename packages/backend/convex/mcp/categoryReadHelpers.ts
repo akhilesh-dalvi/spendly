@@ -246,6 +246,7 @@ export const currentCategoryNames = async (
 	budget(rows.length);
 	const names = new Set<string>();
 	for (const row of rows) {
+		// biome-ignore lint/performance/noAwaitInLoops: Validate each owned row before accepting its normalized name.
 		await categoryJoins(ctx, userId, row);
 		names.add(normalizeCategoryName(namedRef(row).name));
 	}
@@ -291,13 +292,14 @@ export const presentCategoryType = async (
 	const cycles = new Set<string>();
 	let hidden = 0;
 	for (const category of categories) {
+		// biome-ignore lint/performance/noAwaitInLoops: Validate each category and cycle before accumulating usage.
 		const joins = await categoryJoins(ctx, userId, category);
 		if (category.categoryTypeId !== row._id) {
 			return fail("DATA_INTEGRITY_ERROR");
 		}
 		cycles.add(joins.cycle.id);
 		if (category.isHidden) {
-			hidden++;
+			hidden += 1;
 		}
 	}
 	return boundExpenseResult(categoryTypeMetadataSchema, {

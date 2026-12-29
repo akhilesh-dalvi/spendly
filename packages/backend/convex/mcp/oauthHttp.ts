@@ -97,6 +97,7 @@ async function boundedBody(
 	try {
 		while (true) {
 			ensureActive(signal);
+			// biome-ignore lint/performance/noAwaitInLoops: Read one chunk at a time so abort and body limits apply before the next read.
 			const { done, value } = await Promise.race([reader.read(), aborted]);
 			ensureActive(signal);
 			if (done) {
@@ -131,8 +132,8 @@ async function boundedBody(
 function parameters(
 	params: URLSearchParams,
 	allowed: string[]
-): Record<string, string> {
-	const result: Record<string, string> = {};
+): Partial<Record<string, string>> {
+	const result: Partial<Record<string, string>> = {};
 	const seen = new Set<string>();
 	for (const [key, value] of params) {
 		if (!allowed.includes(key) || seen.has(key)) {
@@ -367,9 +368,10 @@ async function token(
 	const credentialHash = await sha256(
 		secret(isCode ? params.code : params.refresh_token)
 	);
-	const challenge = isCode
-		? await pkceChallenge(params.code_verifier)
-		: undefined;
+	const challenge =
+		isCode && params.code_verifier
+			? await pkceChallenge(params.code_verifier)
+			: undefined;
 	const args = {
 		challenge,
 		clientHash: await sha256(secret(params.client_id)),

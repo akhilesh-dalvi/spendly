@@ -49,10 +49,15 @@ const slug = (value) =>
 		.replace(TRIM_DASH, "")
 		.toLowerCase() || "root";
 export function checklistCapabilities(text) {
-	return lines(text).flatMap((text, index) => {
-		const match = CAPABILITY.exec(text);
+	return lines(text).flatMap((sourceLine, index) => {
+		const match = CAPABILITY.exec(sourceLine);
 		return match
-			? [{ id: match[1], source: { line: index + 1, path: CHECKLIST, text } }]
+			? [
+					{
+						id: match[1],
+						source: { line: index + 1, path: CHECKLIST, text: sourceLine },
+					},
+				]
 			: [];
 	});
 }
@@ -415,7 +420,9 @@ function actionReferences(ctx, action, capabilities, exclusions) {
 	if (
 		action.disposition === "mapped" &&
 		refs.capabilities.length &&
-		!refs.capabilities.some((id) => DATA_CAPABILITY.test(id))
+		!refs.capabilities.some((capabilityId) =>
+			DATA_CAPABILITY.test(capabilityId)
+		)
 	) {
 		ctx.fail(
 			`${id}: release/listing preparation cannot substitute for an included data capability`

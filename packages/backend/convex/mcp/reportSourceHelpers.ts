@@ -122,6 +122,7 @@ const validateSourceExpense = async (
 		return fail("DATA_INTEGRITY_ERROR");
 	}
 	for (const tag of row.tagIds ?? []) {
+		// biome-ignore lint/performance/noAwaitInLoops: Use the shared source cache and validation budget in tag order.
 		await source.join("tags", tag);
 	}
 };
@@ -208,9 +209,11 @@ export const loadReportSource = async (
 	};
 	validateSourceCycles(cycles, userId);
 	for (const row of categories) {
+		// biome-ignore lint/performance/noAwaitInLoops: Validate each category against the shared source budget before the next read.
 		await validateSourceCategory(source, row, userId);
 	}
 	for (const row of expenses) {
+		// biome-ignore lint/performance/noAwaitInLoops: Validate each expense against the shared source budget before the next read.
 		await validateSourceExpense(source, row, userId);
 	}
 	return source;
@@ -265,20 +268,21 @@ export const validateReportFilters = async (
 	source: ReportSource,
 	input: ReportExpenseFilters
 ) => {
-	if (input.cycleId != null) {
+	if (input.cycleId !== null && input.cycleId !== undefined) {
 		ownedSourceCycle(source, input.cycleId);
 	}
-	if (input.categoryId != null) {
+	if (input.categoryId !== null && input.categoryId !== undefined) {
 		const category = ownedSourceCategory(source, input.categoryId);
 		if (input.cycleId !== undefined && input.cycleId !== category.cycleId) {
 			return fail("CATEGORY_CYCLE_MISMATCH");
 		}
 	}
-	if (input.accountId != null) {
+	if (input.accountId !== null && input.accountId !== undefined) {
 		const account = await source.join("accounts", input.accountId, false);
 		await source.join("account_types", account.accountTypeId);
 	}
 	for (const tag of [...new Set(input.tagIds ?? [])].sort()) {
+		// biome-ignore lint/performance/noAwaitInLoops: Resolve explicit tag selectors in deterministic order against one shared budget.
 		await source.join("tags", tag, false);
 	}
 };

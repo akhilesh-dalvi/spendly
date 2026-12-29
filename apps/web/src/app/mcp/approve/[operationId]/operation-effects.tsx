@@ -50,7 +50,14 @@ function BalanceEffects({ proposal }: { proposal: Proposal }) {
 				<CardContent className="px-4">
 					<ul className="divide-y">
 						{proposal.balances.map(
-							({ accountId, after, before, delta, currency }) => (
+							({
+								accountId,
+								after,
+								before,
+								delta,
+								currency,
+								ledgerEntries,
+							}) => (
 								<li className="flex flex-col gap-2 py-3" key={accountId}>
 									{proposal.balances.length > 1 && (
 										<p className="font-medium">
@@ -88,6 +95,20 @@ function BalanceEffects({ proposal }: { proposal: Proposal }) {
 											</dd>
 										</div>
 									</dl>
+									{ledgerEntries ? (
+										<ul
+											aria-label="Ledger entries to add"
+											className="flex flex-col gap-1 text-sm"
+										>
+											{ledgerEntries.map(({ amount, date }) => (
+												<li key={date}>
+													<time dateTime={date}>{date}</time>:{" "}
+													{amount > 0 && "+"}
+													{formatCurrency(amount, currency)}
+												</li>
+											))}
+										</ul>
+									) : null}
 								</li>
 							)
 						)}

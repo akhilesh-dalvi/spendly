@@ -618,6 +618,11 @@ describe("expense action origin", () => {
 			{ basis: "creation_fallback", origin: "cli" },
 			"Spendly CLI (creation fallback)",
 		],
+		[{ basis: "last_modified", origin: "mcp" }, "Spendly MCP"],
+		[
+			{ basis: "creation_fallback", origin: "mcp" },
+			"Spendly MCP (creation fallback)",
+		],
 		[null, "Unknown (not recorded)"],
 	])(
 		"includes opted-in origin %j in terminal and JSON output",

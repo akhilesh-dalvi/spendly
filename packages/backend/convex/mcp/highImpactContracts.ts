@@ -3,6 +3,7 @@ import { cycleDateSchema } from "./cycleContracts";
 import {
 	expenseEditBalanceSchema,
 	expenseEditReferenceSchema,
+	MAX_DATED_EXPENSE_ENTRIES,
 } from "./expenseEditContracts";
 import { expenseWriteErrorCodeSchema } from "./expenseWriteContracts";
 
@@ -178,7 +179,7 @@ export const highImpactResultSchema = z.strictObject({
 	affectedExpenses: z.number().int().min(0).max(1000),
 	changed: z.boolean(),
 	deletedCategories: z.number().int().min(0).max(1000),
-	ledgerTransactionIds: z.array(id).max(2),
+	ledgerTransactionIds: z.array(id).max(MAX_DATED_EXPENSE_ENTRIES),
 	source: z.literal("mcp"),
 	transferId: id.nullable(),
 });

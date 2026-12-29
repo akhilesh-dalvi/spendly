@@ -1,8 +1,10 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { seedDefaultAccountTypes } from "./accountTypeHelpers";
 import { commitDefaultAccount } from "./domain/accountOperations";
 import { actionSourceValidator } from "./domain/actionSource";
+import { scheduleAnalyticsOutcome } from "./domain/analyticsQueue";
+import { deletionSubjectHash } from "./domain/deletionPolicy";
 import { getCurrentUser, getCurrentUserOrNull } from "./helpers";
 import { supportedCurrencyValidator } from "./onboardingValidators";
 
@@ -12,14 +14,18 @@ const userValidator = v.object({
 	accountsOnboardingStatus: v.optional(
 		v.union(v.literal("pending"), v.literal("skipped"), v.literal("completed"))
 	),
+	analyticsDeletionAt: v.optional(v.number()),
+	analyticsIdentity: v.optional(v.string()),
 	clerkId: v.string(),
 	createdAt: v.number(),
 	currency: v.optional(v.string()),
-	timezone: v.optional(v.string()),
-	mcpPreferencesRevision: v.optional(v.number()),
 	dashboardViewMode: v.optional(v.string()),
 	defaultAccountId: v.optional(v.id("accounts")),
+	deletedAt: v.optional(v.number()),
 	email: v.string(),
+	expenseRecordingVersion: v.optional(v.literal(1)),
+	firstExpenseCreatedAt: v.optional(v.number()),
+	mcpPreferencesRevision: v.optional(v.number()),
 	name: v.optional(v.string()),
 	onboardingCompletedAt: v.optional(v.number()),
 	onboardingCycleId: v.optional(v.id("expense_cycles")),
@@ -33,6 +39,7 @@ const userValidator = v.object({
 			v.literal("complete")
 		)
 	),
+	timezone: v.optional(v.string()),
 });
 
 export const get = query({
@@ -52,12 +59,24 @@ export const create = mutation({
 			throw new Error("Called create user without authentication");
 		}
 
+		const subjectHash = await deletionSubjectHash(identity.subject);
+		const guard = await ctx.db
+			.query("account_deletion_guards")
+			.withIndex("by_subjectHash", (q) => q.eq("subjectHash", subjectHash))
+			.unique();
+		if (guard) {
+			throw new ConvexError("USER_DELETED");
+		}
+		// Check if user already exists
 		const existingUser = await ctx.db
 			.query("users")
 			.withIndex("by_clerkId", (q) => q.eq("clerkId", identity.subject))
 			.unique();
 
 		if (existingUser) {
+			if (existingUser.deletedAt !== undefined) {
+				throw new ConvexError("USER_DELETED");
+			}
 			return existingUser._id;
 		}
 
@@ -67,6 +86,7 @@ export const create = mutation({
 			createdAt: Date.now(),
 			currency: "USD",
 			email: args.email,
+			expenseRecordingVersion: 1,
 			name: args.name,
 			onboardingStep: "start",
 		});
@@ -200,6 +220,15 @@ export const advanceOnboarding = mutation({
 			throw new Error("Create an expense cycle before continuing");
 		}
 		await ctx.db.patch(user._id, { onboardingStep: args.step });
+		if (user.onboardingStep !== args.step) {
+			await scheduleAnalyticsOutcome(ctx, {
+				deduplicationKey: `onboarding:categories:${user.onboardingCycleId}`,
+				event: "onboarding_step_completed",
+				flags: { path: user.onboardingPath, step: "categories" },
+				source: "web",
+				userId: user._id,
+			});
+		}
 		return null;
 	},
 	returns: v.null(),
@@ -219,6 +248,27 @@ export const completeOnboarding = mutation({
 			onboardingCompletedAt: Date.now(),
 			onboardingStep: "complete",
 		});
+		if (user.onboardingStep !== "complete") {
+			if (args.accountStatus === "completed") {
+				await scheduleAnalyticsOutcome(ctx, {
+					deduplicationKey: `onboarding:account:${user.onboardingCycleId}`,
+					event: "onboarding_step_completed",
+					flags: { path: user.onboardingPath, step: "account" },
+					source: "web",
+					userId: user._id,
+				});
+			}
+			await scheduleAnalyticsOutcome(ctx, {
+				deduplicationKey: `onboarding:completed:${user.onboardingCycleId}`,
+				event: "onboarding_completed",
+				flags: {
+					account_status: args.accountStatus,
+					path: user.onboardingPath,
+				},
+				source: "web",
+				userId: user._id,
+			});
+		}
 		return null;
 	},
 	returns: v.null(),
@@ -237,7 +287,7 @@ export const updateCurrency = mutation({
 			.withIndex("by_clerkId", (q) => q.eq("clerkId", identity.subject))
 			.unique();
 
-		if (!user) {
+		if (!user || user.deletedAt !== undefined) {
 			throw new Error("User not found");
 		}
 
@@ -290,7 +340,7 @@ export const updateDashboardViewMode = mutation({
 			.withIndex("by_clerkId", (q) => q.eq("clerkId", identity.subject))
 			.unique();
 
-		if (!user) {
+		if (!user || user.deletedAt !== undefined) {
 			throw new Error("User not found");
 		}
 

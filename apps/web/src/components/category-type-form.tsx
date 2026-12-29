@@ -173,19 +173,21 @@ export function CategoryTypeForm({
 	return (
 		<form className="space-y-6" onSubmit={handleSubmit}>
 			<div className="space-y-2">
-				<Label htmlFor="type-name">Type Name</Label>
+				<Label htmlFor="type-name">Type name</Label>
 				<Input
 					autoFocus
 					id="type-name"
 					onChange={changeName}
-					placeholder="e.g. Fixed, Variable, Business"
+					placeholder="e.g. Fixed, variable, business"
 					value={name}
 				/>
 			</div>
 
 			<div className="space-y-3">
 				<div className="flex items-center justify-between">
-					<Label>Color Identity</Label>
+					<p className="flex select-none items-center gap-2 font-medium text-sm leading-none">
+						Color identity
+					</p>
 					<div
 						className="h-4 w-4 rounded-full border shadow-xs transition-colors"
 						style={{ backgroundColor: color }}
@@ -243,9 +245,9 @@ export function CategoryTypeForm({
 
 			{filteredSuggestions.length > 0 && (
 				<div className="space-y-3">
-					<Label className="font-bold text-[10px] text-muted-foreground/60 uppercase tracking-widest">
+					<p className="flex select-none items-center gap-2 font-bold text-[10px] text-muted-foreground/60 uppercase tracking-widest">
 						Suggestions
-					</Label>
+					</p>
 					<div className="flex flex-wrap gap-2">
 						{filteredSuggestions.map((t) => (
 							<TypeSuggestion
@@ -264,7 +266,7 @@ export function CategoryTypeForm({
 				type="submit"
 			>
 				<Plus className="h-4 w-4" />
-				{isSubmitting ? "Adding..." : "Add Category Type"}
+				{isSubmitting ? "Adding..." : "Add category type"}
 			</Button>
 		</form>
 	);

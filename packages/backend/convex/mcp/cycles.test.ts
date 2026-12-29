@@ -90,8 +90,9 @@ type Fixture = Awaited<ReturnType<typeof fixture>>;
 const bulk = async (f: Fixture, count: number, lateName?: string) =>
 	await f.t.run(async (ctx) => {
 		const ids: Id<"expense_cycles">[] = [];
-		for (let index = 0; index < count; index++) {
+		for (let index = 0; index < count; index += 1) {
 			ids.push(
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("expense_cycles", {
 					createdAt: index,
 					endDate: "2020-02-01",
@@ -265,6 +266,7 @@ describe("cycle database authorization", () => {
 		await f.t.run(async (ctx) => await ctx.db.delete(missingId));
 		const args = { ...f.credential, date: DATE };
 		for (const cycleId of [foreignId, missingId, "not-an-id", f.userId]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				f.t.query(cycleRefs.get, { ...args, cycleId })
 			).rejects.toThrow("RESOURCE_NOT_FOUND");
@@ -302,6 +304,7 @@ describe("cycle database authorization", () => {
 			"mcp_audit",
 		] as const) {
 			expect(
+				// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 				await f.t.run(async (ctx) => await ctx.db.query(table).collect())
 			).toEqual([]);
 		}
@@ -373,15 +376,13 @@ describe("cycle dates and temporal ordering", () => {
 		});
 		const args = { ...f.credential, date: DATE };
 		for (const cycleId of [march, sameStart]) {
-			expect(
-				(
-					await f.t.query(cycleRefs.adjacent, {
-						...args,
-						cycleId,
-						direction: "previous",
-					})
-				).cycle?.id
-			).toBe(feb);
+			// biome-ignore lint/performance/noAwaitInLoops: Use the same cycle fixture in order.
+			const previous = await f.t.query(cycleRefs.adjacent, {
+				...args,
+				cycleId,
+				direction: "previous",
+			});
+			expect(previous.cycle?.id).toBe(feb);
 			expect(
 				(
 					await f.t.query(cycleRefs.adjacent, {
@@ -434,6 +435,7 @@ describe("cycle dates and temporal ordering", () => {
 		const seen: string[] = [];
 		let cursor: string | null = null;
 		do {
+			// biome-ignore lint/performance/noAwaitInLoops: Read each page in sequence using the preceding cursor or fixture state.
 			const page: CyclePage = await f.t.query(cycleRefs.list, {
 				...f.credential,
 				cursor,
@@ -603,6 +605,7 @@ describe("cycle search and bounded pagination", () => {
 		const seen: string[] = [];
 		let cursor: string | null = null;
 		do {
+			// biome-ignore lint/performance/noAwaitInLoops: Read each page in sequence using the preceding cursor or fixture state.
 			const page: CycleFindPage = await f.t.query(cycleRefs.find, {
 				...f.credential,
 				cursor,
@@ -656,6 +659,7 @@ describe("cycle search and bounded pagination", () => {
 		const seen: string[] = [];
 		let cursor: string | null = null;
 		do {
+			// biome-ignore lint/performance/noAwaitInLoops: Read each page in sequence using the preceding cursor or fixture state.
 			const page: CyclePage = await f.t.query(cycleRefs.list, {
 				...f.credential,
 				cursor,
@@ -680,6 +684,7 @@ describe("cycle search and bounded pagination", () => {
 		let scanned = 0;
 		const seen: string[] = [];
 		do {
+			// biome-ignore lint/performance/noAwaitInLoops: Read each page in sequence using the preceding cursor or fixture state.
 			const page: CycleFindPage = await f.t.query(cycleRefs.find, {
 				...f.credential,
 				cursor,
@@ -728,6 +733,7 @@ describe("cycle search and bounded pagination", () => {
 		let cursor: string | null = null;
 		const seen = new Set<string>();
 		do {
+			// biome-ignore lint/performance/noAwaitInLoops: Read each page in sequence using the preceding cursor or fixture state.
 			const page: CycleFindPage = await f.t.query(cycleRefs.find, {
 				...f.credential,
 				containingDate: "2020-01-01",
@@ -756,6 +762,7 @@ describe("cycle search and bounded pagination", () => {
 			["upcoming", upcoming],
 		] as const) {
 			expect(
+				// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 				(await f.t.query(cycleRefs.list, { ...args, status })).cycles.map(
 					(cycle) => cycle.id
 				)
@@ -787,6 +794,7 @@ describe("cycle search and bounded pagination", () => {
 			if (operation === "containing") {
 				await f.t.run(async (ctx) => {
 					for (const id of ids) {
+						// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 						await ctx.db.patch(id, {
 							endDate: "2026-04-01",
 							startDate: "2026-03-01",
@@ -858,6 +866,7 @@ describe("cycle search and bounded pagination", () => {
 			{ date: "2026-03-02" },
 			{ status: "history" as const },
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				f.t.query(cycleRefs.find, { ...args, ...change, cursor })
 			).rejects.toThrow("INVALID_INPUT");
@@ -895,6 +904,7 @@ describe("cycle search and bounded pagination", () => {
 			tampered,
 			"a".repeat(8193),
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				f.t.query(cycleRefs.list, { ...args, cursor })
 			).rejects.toThrow("INVALID_INPUT");
@@ -978,7 +988,8 @@ describe("stored cycle integrity", () => {
 	});
 	it("enforces a byte result bound for multibyte names", async () => {
 		const f = await fixture();
-		for (let index = 0; index < 50; index++) {
+		for (let index = 0; index < 50; index += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 			await f.add({ name: "界".repeat(200) });
 		}
 		await expect(

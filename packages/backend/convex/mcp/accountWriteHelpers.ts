@@ -250,7 +250,7 @@ const resolveRestore = (
 		if (matches.length > 1) {
 			return rejectAccountWrite("DATA_INTEGRITY_ERROR");
 		}
-		const existing = matches[0];
+		const [existing] = matches;
 		if (existing) {
 			proposal.retainedTypeIds.push(existing._id);
 			continue;
@@ -268,7 +268,7 @@ const resolveRestore = (
 			order,
 			revision: 1,
 		});
-		order++;
+		order += 1;
 	}
 	if (
 		types.length + proposal.typesToCreate.length > MAX_ACCOUNT_TYPES_PER_USER ||

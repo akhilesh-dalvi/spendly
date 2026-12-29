@@ -31,17 +31,17 @@ describe("CategoryTypeForm", () => {
 			screen.queryByRole("button", { name: "Wants" })
 		).not.toBeInTheDocument();
 		expect(
-			screen.getByRole("button", { name: "Add Category Type" })
+			screen.getByRole("button", { name: "Add category type" })
 		).toBeDisabled();
-		const form = screen.getByLabelText("Type Name").closest("form");
+		const form = screen.getByLabelText("Type name").closest("form");
 		if (!form) {
 			throw new Error("Missing category type form");
 		}
 		fireEvent.submit(form);
 		expect(mocks.create).not.toHaveBeenCalled();
 		await user.click(screen.getByRole("button", { name: "Savings" }));
-		expect(screen.getByLabelText("Type Name")).toHaveValue("Savings");
-		await user.click(screen.getByRole("button", { name: "Add Category Type" }));
+		expect(screen.getByLabelText("Type name")).toHaveValue("Savings");
+		await user.click(screen.getByRole("button", { name: "Add category type" }));
 		await waitFor(() => expect(onSuccess).toHaveBeenCalledWith("type-needs"));
 		expect(mocks.create).toHaveBeenCalledWith({
 			color: "#10b981",
@@ -67,7 +67,7 @@ describe("CategoryTypeForm", () => {
 			/>
 		);
 		expect(screen.queryByText("Suggestions")).not.toBeInTheDocument();
-		await user.type(screen.getByLabelText("Type Name"), "Travel");
+		await user.type(screen.getByLabelText("Type name"), "Travel");
 		// Preset swatches are currently unnamed; select the actual color control by its visual identity.
 		const swatch = container.querySelector<HTMLButtonElement>(
 			'button[style="background-color: rgb(239, 68, 68);"]'
@@ -76,7 +76,7 @@ describe("CategoryTypeForm", () => {
 			throw new Error("Missing red preset");
 		}
 		await user.click(swatch);
-		await user.click(screen.getByRole("button", { name: "Add Category Type" }));
+		await user.click(screen.getByRole("button", { name: "Add category type" }));
 		await waitFor(() =>
 			expect(mocks.create).toHaveBeenCalledWith({
 				color: "#ef4444",
@@ -117,13 +117,13 @@ describe("CategoryTypeForm", () => {
 		);
 		const onSuccess = vi.fn();
 		render(<CategoryTypeForm onSuccess={onSuccess} />);
-		await user.type(screen.getByLabelText("Type Name"), "Custom");
-		await user.click(screen.getByRole("button", { name: "Add Category Type" }));
+		await user.type(screen.getByLabelText("Type name"), "Custom");
+		await user.click(screen.getByRole("button", { name: "Add category type" }));
 		expect(screen.getByRole("button", { name: "Adding..." })).toBeDisabled();
 		finish(null);
 		await waitFor(() =>
 			expect(
-				screen.getByRole("button", { name: "Add Category Type" })
+				screen.getByRole("button", { name: "Add category type" })
 			).toBeEnabled()
 		);
 		expect(onSuccess).not.toHaveBeenCalled();
@@ -139,20 +139,20 @@ describe("CategoryTypeForm", () => {
 			mocks.create.mockRejectedValueOnce(failure);
 			const onSuccess = vi.fn();
 			render(<CategoryTypeForm onSuccess={onSuccess} />);
-			await user.type(screen.getByLabelText("Type Name"), "Needs");
+			await user.type(screen.getByLabelText("Type name"), "Needs");
 			await user.click(
-				screen.getByRole("button", { name: "Add Category Type" })
+				screen.getByRole("button", { name: "Add category type" })
 			);
 			await waitFor(() =>
 				expect(mocks.error).toHaveBeenCalledWith(expectedMessage)
 			);
 			expect(onSuccess).not.toHaveBeenCalled();
-			expect(screen.getByLabelText("Type Name")).toHaveValue("Needs");
+			expect(screen.getByLabelText("Type name")).toHaveValue("Needs");
 			expect(
-				screen.getByRole("button", { name: "Add Category Type" })
+				screen.getByRole("button", { name: "Add category type" })
 			).toBeEnabled();
 			await user.click(
-				screen.getByRole("button", { name: "Add Category Type" })
+				screen.getByRole("button", { name: "Add category type" })
 			);
 			await waitFor(() => expect(onSuccess).toHaveBeenCalledWith("type-needs"));
 		}

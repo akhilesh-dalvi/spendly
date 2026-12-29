@@ -45,6 +45,7 @@ const fixture = async (reads = true, writes = true) => {
 				role === "write"
 					? ["spendly:read" as const, "spendly:write" as const]
 					: ["spendly:read" as const];
+			// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 			const connectionId = await ctx.db.insert("mcp_connections", {
 				clientId,
 				createdAt: Date.now(),
@@ -245,8 +246,9 @@ describe("Phase 3 SDK expense integration", () => {
 		try {
 			const tagIds = await f.t.run(async (ctx) => {
 				const ids: Id<"tags">[] = [];
-				for (let index = 0; index < 20; index++) {
+				for (let index = 0; index < 20; index += 1) {
 					ids.push(
+						// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 						await ctx.db.insert("tags", {
 							createdAt: Date.now(),
 							name: `${index}`.padEnd(200, "t"),
@@ -257,7 +259,8 @@ describe("Phase 3 SDK expense integration", () => {
 				return ids;
 			});
 			const operations: Array<{ operationId: string }> = [];
-			for (let index = 0; index < 10; index++) {
+			for (let index = 0; index < 10; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 				const prepared = await prepare(client, {
 					accountId: null,
 					amount: 0.01,
@@ -424,7 +427,7 @@ describe("Phase 3 SDK expense integration", () => {
 				).structuredContent
 			);
 			expect(recovered).toEqual(applied.results[0]);
-			const result = recovered.result;
+			const { result } = recovered;
 			if (!result) {
 				throw new Error("Expected committed expense");
 			}

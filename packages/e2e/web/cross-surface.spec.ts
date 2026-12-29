@@ -6,8 +6,6 @@ import { test } from "../src/playwright-fixtures";
 import { seedUser } from "../src/users";
 
 const NOTE_LABEL = /Note/u;
-const TRANSFER_OUT_LABEL = /^Transfer out · /u;
-const TRANSFER_IN_LABEL = /^Transfer in · /u;
 const success = z.object({ data: z.unknown(), schemaVersion: z.literal(1) });
 const expenseResult = success.extend({
 	data: z.object({
@@ -203,7 +201,6 @@ test("a tag created by the CLI appears unused in Web", async ({
 		has: page.getByText(name, { exact: true }),
 	});
 	await expect(row.getByText("0 expenses", { exact: true })).toBeVisible();
-	await expect(row.getByText("Unused", { exact: true })).toBeVisible();
 });
 
 test("CLI renames a linked tag in Web without changing its expense links or ledger", async ({
@@ -321,7 +318,7 @@ test("CLI edits a referenced account type and Web shows the new metadata without
 	await expect(
 		page.getByRole("button", {
 			exact: true,
-			name: "Manage Cross-surface reserve",
+			name: "Edit Cross-surface reserve",
 		})
 	).toBeVisible();
 	expect(await user.query(api.accountTypes.get, typeArgs)).toMatchObject({
@@ -439,31 +436,30 @@ test("CLI transfer appears in Web balances and history without creating an expen
 	});
 	await expect(
 		page
-			.getByText("Current", { exact: true })
+			.getByText("Current balance", { exact: true })
 			.locator("..")
 			.getByText("$875.00", { exact: true })
 	).toBeVisible();
 	await expect(
 		page.getByText("CLI-to-Web reserve transfer", { exact: true })
 	).toBeVisible();
-	await expect(page.getByText(TRANSFER_OUT_LABEL)).toBeVisible();
-	await expect(page.getByText("-$125.00", { exact: true })).toBeVisible();
+	const ledgerRow = page
+		.getByRole("row")
+		.filter({ hasText: "CLI-to-Web reserve transfer" });
+	await expect(ledgerRow).toContainText("Transfer out-$125.00$875.00");
 	await page.reload();
-	await expect(
-		page.getByText("$875.00 balance", { exact: true })
-	).toBeVisible();
+	await expect(ledgerRow).toContainText("Transfer out-$125.00$875.00");
 	await page.goto(`/accounts/${seed.destinationId}`);
 	await expect(
 		page
-			.getByText("Current", { exact: true })
+			.getByText("Current balance", { exact: true })
 			.locator("..")
 			.getByText("$325.00", { exact: true })
 	).toBeVisible();
 	await expect(
 		page.getByText("CLI-to-Web reserve transfer", { exact: true })
 	).toBeVisible();
-	await expect(page.getByText(TRANSFER_IN_LABEL)).toBeVisible();
-	await expect(page.getByText("+$125.00", { exact: true })).toBeVisible();
+	await expect(ledgerRow).toContainText("Transfer in+$125.00$325.00");
 	const outgoing = await user.query(api.accounts.listTransactions, {
 		accountId: seed.accountId,
 	});
@@ -497,9 +493,6 @@ test("CLI transfer appears in Web balances and history without creating an expen
 	await expect(
 		page.getByRole("heading", { exact: true, name: "No expenses found" })
 	).toBeVisible();
-	await expect(
-		page.getByText("Loaded total", { exact: true }).locator("..")
-	).toHaveText("Loaded total$0.00");
 });
 
 test("Web default-account change is used by fresh CLI processes unless --without-account overrides it", async ({
@@ -511,14 +504,13 @@ test("Web default-account change is used by fresh CLI processes unless --without
 	// across surfaces rather than merely loading the preference at login.
 	await user.loginCli();
 	await page.goto(`/accounts/${seed.destinationId}`);
-	await page.getByRole("button", { exact: true, name: "Make default" }).click();
-	await expect(
-		page.getByRole("button", { exact: true, name: "Default account" })
-	).toBeDisabled();
+	await page.getByRole("button", { exact: true, name: "More actions" }).click();
+	await page
+		.getByRole("menuitem", { exact: true, name: "Make default" })
+		.click();
+	await expect(page.getByText("Default", { exact: true })).toBeVisible();
 	await page.reload();
-	await expect(
-		page.getByRole("button", { exact: true, name: "Default account" })
-	).toBeDisabled();
+	await expect(page.getByText("Default", { exact: true })).toBeVisible();
 	expect((await user.query(api.users.get, {})).defaultAccountId).toBe(
 		seed.destinationId
 	);
@@ -605,14 +597,14 @@ test("Web default-account change is used by fresh CLI processes unless --without
 	await page.reload();
 	await expect(
 		page
-			.getByText("Current", { exact: true })
+			.getByText("Current balance", { exact: true })
 			.locator("..")
 			.getByText("$190.00", { exact: true })
 	).toBeVisible();
 	await page.goto("/expenses");
 	await expect(
-		page.getByText("Loaded total", { exact: true }).locator("..")
-	).toHaveText("Loaded total$30.00");
+		page.getByRole("cell", { exact: true, name: "$30.00" }).last()
+	).toBeVisible();
 	await expect(
 		page
 			.getByRole("row")

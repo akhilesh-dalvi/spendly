@@ -31,6 +31,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
+import { useCurrency } from "@/hooks/use-currency";
 
 const cycleSchema = z.object({
 	categoryPlannedOverrides: z
@@ -151,12 +152,14 @@ type SourceCategory = FunctionReturnType<typeof api.categories.list>[number];
 
 function SourceCategoryRow({
 	category,
+	currency,
 	onPlannedAmountChange,
 	onSelectedChange,
 	plannedAmount,
 	selected,
 }: {
 	category: SourceCategory;
+	currency: string;
 	onPlannedAmountChange: (
 		id: Id<"categories">,
 		value: number | undefined
@@ -192,6 +195,8 @@ function SourceCategoryRow({
 			</div>
 			<div className="w-full sm:w-48">
 				<CurrencyInput
+					aria-label={`Planned amount for ${category.name} (${currency})`}
+					currency={currency}
 					disabled={!selected}
 					onChange={handlePlannedAmountChange}
 					placeholder="Planned amount"
@@ -211,6 +216,7 @@ export function CycleForm({
 	const createCycle = useMutation(api.cycles.create);
 	const updateCycle = useMutation(api.cycles.update);
 	const allCycles = useQuery(api.cycles.list);
+	const { currency } = useCurrency();
 	const isEditing = Boolean(cycleId);
 	const [copyFromCycleId, setCopyFromCycleId] = useState<
 		Id<"expense_cycles"> | ""
@@ -452,7 +458,7 @@ export function CycleForm({
 				<form.Field name="name">
 					{(field) => (
 						<div className="space-y-2">
-							<Label htmlFor={field.name}>Cycle Name</Label>
+							<Label htmlFor={field.name}>Cycle name</Label>
 							<CycleNameInput
 								name={field.name}
 								onBlur={field.handleBlur}
@@ -470,19 +476,21 @@ export function CycleForm({
 				</form.Field>
 
 				<div className="space-y-2">
-					<Label>Date Range</Label>
+					<p className="flex select-none items-center gap-2 font-medium text-sm leading-none">
+						Date range
+					</p>
 					<DatePickerWithRange date={dateRange} onDateChange={setDateRange} />
 				</div>
 
 				{!isEditing && allCycles && allCycles.length > 0 && (
 					<div className="space-y-4 rounded-lg border bg-muted/30 p-4">
 						<div className="space-y-2">
-							<Label>Copy from previous cycle</Label>
+							<Label htmlFor="copy-from-cycle">Copy from previous cycle</Label>
 							<Select
 								onValueChange={handleCopySourceChange}
 								value={copyFromCycleId || "none"}
 							>
-								<SelectTrigger>
+								<SelectTrigger id="copy-from-cycle">
 									<SelectValue placeholder="Choose a cycle to copy" />
 								</SelectTrigger>
 								<SelectContent>
@@ -541,6 +549,7 @@ export function CycleForm({
 										{sourceCategories.map((category) => (
 											<SourceCategoryRow
 												category={category}
+												currency={currency}
 												key={category._id}
 												onPlannedAmountChange={
 													handleCategoryPlannedAmountChange

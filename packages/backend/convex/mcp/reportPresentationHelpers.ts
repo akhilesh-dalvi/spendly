@@ -226,7 +226,7 @@ export const selectBreakdownRows = <
 			(input.budgetStatus === undefined ||
 				(group(row)?.budgetStatus ?? "no_plan") === input.budgetStatus)
 	);
-	const metric = input.sort.split("_")[0];
+	const [metric] = input.sort.split("_");
 	const direction = input.sort.endsWith("asc") ? 1 : -1;
 	const value = (row: T) => {
 		const money = group(row);
@@ -270,7 +270,7 @@ export const priorCategoryActual = (
 	const candidates = source.cycles
 		.filter((row) => row.startDate < current.startDate)
 		.sort((left, right) => right.startDate.localeCompare(left.startDate));
-	const prior = candidates[0];
+	const [prior] = candidates;
 	if (prior && candidates[1]?.startDate === prior.startDate) {
 		return fail("CYCLE_AMBIGUOUS");
 	}

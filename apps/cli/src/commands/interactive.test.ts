@@ -455,6 +455,99 @@ describe("Phase 8.8 guided interactive inputs", () => {
 		}
 	);
 
+	it("shows the startup banner before the menu on bare TTY launches", async () => {
+		const events: string[] = [];
+		let promptOutputText = "";
+		const testRuntime = createTestRuntime({
+			selects: { "What would you like to work with?": "exit" },
+		});
+		const originalSelect = testRuntime.runtime.prompter?.select;
+		if (testRuntime.runtime.prompter && originalSelect) {
+			testRuntime.runtime.prompter.select = async (options) => {
+				events.push(`prompt:${options.message}`);
+				return await originalSelect(options);
+			};
+		}
+		const promptOutput = Object.assign(new PassThrough(), {
+			columns: 80,
+			isTTY: true,
+		});
+		promptOutput.on("data", (chunk: Buffer) => {
+			if (!events.includes("banner")) {
+				events.push("banner");
+			}
+			promptOutputText += chunk.toString("utf8");
+		});
+		testRuntime.runtime.promptInput = Object.assign(new PassThrough(), {
+			isTTY: true,
+		});
+		testRuntime.runtime.promptOutput = promptOutput;
+
+		const exitCode = await runCli([], testRuntime.runtime);
+
+		expect(exitCode).toBe(CLI_EXIT_CODE.success);
+		expect(events).toEqual([
+			"banner",
+			"prompt:What would you like to work with?",
+		]);
+		expect(promptOutputText).toContain("/ __/__  ___ ___  ___/ / /_ __");
+		expect(promptOutputText).toContain("\u001b[1m");
+		expect(promptOutputText).toContain("spendly --help for all commands");
+		expect(promptOutputText).toContain(
+			"https://spendly.akhileshdalvi.com/dashboard"
+		);
+		expect(promptOutputText).toContain(
+			"https://spendly.akhileshdalvi.com/docs/cli"
+		);
+		expect(testRuntime.getStdout()).toBe("");
+	});
+
+	it("respects NO_COLOR and skips the banner on explicit --interactive launches", async () => {
+		let bareNoColorOutput = "";
+		const noColorRuntime = createTestRuntime({
+			selects: { "What would you like to work with?": "exit" },
+		});
+		noColorRuntime.runtime.environment = { NO_COLOR: "1" };
+		const noColorStream = Object.assign(new PassThrough(), {
+			columns: 80,
+			isTTY: true,
+		});
+		noColorStream.on("data", (chunk: Buffer) => {
+			bareNoColorOutput += chunk.toString("utf8");
+		});
+		noColorRuntime.runtime.promptInput = Object.assign(new PassThrough(), {
+			isTTY: true,
+		});
+		noColorRuntime.runtime.promptOutput = noColorStream;
+
+		expect(await runCli([], noColorRuntime.runtime)).toBe(
+			CLI_EXIT_CODE.success
+		);
+		expect(bareNoColorOutput).toContain("/ __/__  ___ ___  ___/ / /_ __");
+		expect(bareNoColorOutput).not.toContain("\u001b[");
+
+		let explicitInteractiveOutput = "";
+		const explicitRuntime = createTestRuntime({
+			selects: { "What would you like to work with?": "exit" },
+		});
+		const explicitStream = Object.assign(new PassThrough(), {
+			columns: 80,
+			isTTY: true,
+		});
+		explicitStream.on("data", (chunk: Buffer) => {
+			explicitInteractiveOutput += chunk.toString("utf8");
+		});
+		explicitRuntime.runtime.promptInput = Object.assign(new PassThrough(), {
+			isTTY: true,
+		});
+		explicitRuntime.runtime.promptOutput = explicitStream;
+
+		expect(await runCli(["--interactive"], explicitRuntime.runtime)).toBe(
+			CLI_EXIT_CODE.success
+		);
+		expect(explicitInteractiveOutput).toBe("");
+	});
+
 	it.each([{ args: [] }, { args: ["--interactive"] }])(
 		"offers a launcher exit without backend access (args: $args)",
 		async ({ args }) => {

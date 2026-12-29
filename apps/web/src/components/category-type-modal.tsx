@@ -52,7 +52,7 @@ export function CategoryTypeModal({
 			{trigger ? <DialogTrigger asChild>{trigger}</DialogTrigger> : null}
 			<DialogContent>
 				<DialogHeader>
-					<DialogTitle>Add Category Type</DialogTitle>
+					<DialogTitle>Add category type</DialogTitle>
 				</DialogHeader>
 				<CategoryTypeForm
 					existingTypeNames={existingTypeNames}

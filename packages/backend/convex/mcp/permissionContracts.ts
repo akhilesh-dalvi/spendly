@@ -17,9 +17,7 @@ export const connectionPermissionsSchema = z.strictObject({
 export type ConnectionPermissions = z.infer<typeof connectionPermissionsSchema>;
 export type SensitiveAction = (typeof SENSITIVE_ACTIONS)[number]["key"];
 export type PermissionAction =
-	| "createRecords"
-	| "editRecords"
-	| SensitiveAction;
+	"createRecords" | "editRecords" | SensitiveAction;
 
 export function defaultPermissions(access: AccessLevel): ConnectionPermissions {
 	const full = access === "full";

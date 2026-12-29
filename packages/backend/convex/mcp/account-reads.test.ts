@@ -226,8 +226,9 @@ const bulkAccounts = async (
 ) =>
 	await f.t.run(async (ctx) => {
 		const ids: Id<"accounts">[] = [];
-		for (let index = 0; index < count; index++) {
+		for (let index = 0; index < count; index += 1) {
 			ids.push(
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("accounts", {
 					accountTypeId: f.accountTypeId,
 					createdAt: index + 2,
@@ -248,6 +249,7 @@ describe("account read authorization", () => {
 	it("revalidates all six private queries without a web identity", async () => {
 		const f = await fixture();
 		for (const read of reads(f)) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			expect(await read()).toBeDefined();
 		}
 	});
@@ -257,6 +259,7 @@ describe("account read authorization", () => {
 			const f = await fixture();
 			vi.stubEnv(`SPENDLY_MCP_${flag}_READS_ENABLED`, "false");
 			for (const read of reads(f)) {
+				// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 				await expect(read()).rejects.toThrow("FEATURE_NOT_ENABLED");
 			}
 		}
@@ -315,6 +318,7 @@ describe("account read authorization", () => {
 			f.credential.resource = "https://other.test/mcp";
 		}
 		for (const read of reads(f)) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(read()).rejects.toThrow("AUTHENTICATION_REQUIRED");
 		}
 	});
@@ -325,6 +329,7 @@ describe("account read authorization", () => {
 			f.accountTypeId,
 			"not-an-id",
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				f.t.query(accountReadRefs.get, { ...f.credential, accountId })
 			).rejects.toThrow("RESOURCE_NOT_FOUND");
@@ -353,6 +358,7 @@ describe("account read authorization", () => {
 			users: await ctx.db.query("users").collect(),
 		}));
 		for (const read of reads(f)) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			expect(JSON.stringify(await read())).not.toMatch(PRIVATE_FIELDS);
 		}
 		const after = await f.t.run(async (ctx) => ({
@@ -673,6 +679,7 @@ describe("bounded account pagination and cursor isolation", () => {
 		let pages = 0;
 		const found: string[] = [];
 		do {
+			// biome-ignore lint/performance/noAwaitInLoops: Read each page in sequence using the preceding cursor or fixture state.
 			const result: AccountPage = await f.t.query(accountReadRefs.list, {
 				...f.credential,
 				cursor,
@@ -684,7 +691,7 @@ describe("bounded account pagination and cursor isolation", () => {
 			expect(result.scanned).toBeLessThanOrEqual(50);
 			expect(result.globalFilteredCount).toBeNull();
 			scanned += result.scanned;
-			pages++;
+			pages += 1;
 			found.push(...result.accounts.map((row) => row.id));
 			cursor = result.nextCursor;
 		} while (cursor);
@@ -699,6 +706,7 @@ describe("bounded account pagination and cursor isolation", () => {
 			let cursor: string | null = null;
 			const ids: string[] = [];
 			do {
+				// biome-ignore lint/performance/noAwaitInLoops: Read each page in sequence using the preceding cursor or fixture state.
 				const page: AccountPage = await f.t.query(accountReadRefs.list, {
 					...f.credential,
 					cursor,
@@ -978,7 +986,8 @@ describe("recorded ledger reads", () => {
 		const f = await fixture();
 		const target = await f.t.run(async (ctx) => {
 			let last: Id<"account_transactions"> | undefined;
-			for (let i = 0; i < 605; i++) {
+			for (let i = 0; i < 605; i += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				last = await ctx.db.insert("account_transactions", {
 					accountId: f.accountId,
 					amount: -1,
@@ -996,6 +1005,7 @@ describe("recorded ledger reads", () => {
 		let count = 0;
 		const ids: string[] = [];
 		do {
+			// biome-ignore lint/performance/noAwaitInLoops: Read each page in sequence using the preceding cursor or fixture state.
 			const page: AccountLedgerPage = await f.t.query(accountReadRefs.ledger, {
 				...f.credential,
 				accountId: f.accountId,
@@ -1050,6 +1060,7 @@ describe("recorded ledger reads", () => {
 			{ sort: "date_asc" as const },
 			{ accountId: other },
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				f.t.query(accountReadRefs.ledger, {
 					...f.credential,
@@ -1249,7 +1260,8 @@ describe("account type metadata and verified archived usage", () => {
 	it("paginates 605 types with exact/partial discovery and archived filtering", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
-			for (let i = 0; i < 605; i++) {
+			for (let i = 0; i < 605; i += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("account_types", {
 					balanceNature: "asset",
 					createdAt: 1,
@@ -1265,6 +1277,7 @@ describe("account type metadata and verified archived usage", () => {
 		let scanned = 0;
 		const names: string[] = [];
 		do {
+			// biome-ignore lint/performance/noAwaitInLoops: Read each page in sequence using the preceding cursor or fixture state.
 			const page: AccountTypePage = await f.t.query(accountReadRefs.types, {
 				...f.credential,
 				cursor,
@@ -1294,6 +1307,7 @@ describe("account type metadata and verified archived usage", () => {
 			{ sort: "order_desc" as const },
 			{ includeArchived: true },
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				f.t.query(accountReadRefs.types, {
 					...f.credential,
@@ -1364,7 +1378,8 @@ describe("bounded strict account read contracts", () => {
 	it("fails safely on an output over 32768 UTF-8 bytes, not silent page truncation", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
-			for (let i = 0; i < 20; i++) {
+			for (let i = 0; i < 20; i += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("account_transactions", {
 					accountId: f.accountId,
 					amount: 0,

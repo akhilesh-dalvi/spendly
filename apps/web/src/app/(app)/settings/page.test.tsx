@@ -23,6 +23,9 @@ vi.mock("convex/react", () => ({
 vi.mock("next-themes", () => ({
 	useTheme: () => ({ setTheme: vi.fn(), theme: "system" }),
 }));
+vi.mock("@/components/analytics-settings", () => ({
+	AnalyticsSettings: () => null,
+}));
 vi.mock("sonner", () => ({
 	toast: { error: mocks.error, success: mocks.success },
 }));

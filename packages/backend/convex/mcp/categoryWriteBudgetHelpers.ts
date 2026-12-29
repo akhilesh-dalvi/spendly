@@ -5,7 +5,7 @@ import {
 	categoryWriteReceiptSchema,
 	compactCategoryReceipt,
 } from "./categoryWriteContracts";
-import { rejectCategoryWrite } from "./categoryWriteHelpers";
+import { rejectCategoryWrite } from "./categoryWriteReferences";
 import { OPERATION_RETENTION_MS } from "./foundation";
 
 export const MAX_CATEGORY_RECEIPT_BYTES = 32_768;

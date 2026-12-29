@@ -1,6 +1,8 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { normalizeSpentOnForSearch } from "../domain/expenseOperations";
+import { sumDerivedAmounts } from "../domain/money";
+import { forEachSequential } from "../lib/async";
 import type { ExpenseEditProposal } from "./expenseEditContracts";
 
 type ExpensePatch = Partial<
@@ -80,44 +82,77 @@ const expensePatch = (
 	}
 	return patch;
 };
+/** Apply the freshly revalidated plan; append, never rewrite, prior ledger entries. */
+export const applyDatedExpenseEffects = async (
+	ctx: MutationCtx,
+	expense: Doc<"expenses">,
+	balances: ExpenseEditProposal["balances"],
+	now: number
+) => {
+	const effects = balances.map((effect) => {
+		const accountId = ctx.db.normalizeId("accounts", effect.accountId);
+		if (!(accountId && effect.ledgerEntries?.length)) {
+			throw new Error("Dated expense effect plan is incomplete");
+		}
+		return { accountId, effect, ledgerEntries: effect.ledgerEntries };
+	});
+	const ids: Id<"account_transactions">[] = [];
+	await forEachSequential(
+		effects,
+		async ({ accountId, effect, ledgerEntries }) => {
+			let balanceAfter = effect.before;
+			await forEachSequential(ledgerEntries, async ({ amount, date }) => {
+				balanceAfter = sumDerivedAmounts(
+					[balanceAfter, amount],
+					effect.currency
+				);
+				ids.push(
+					await ctx.db.insert("account_transactions", {
+						accountId,
+						amount,
+						balanceAfter,
+						createdAt: now,
+						currencySnapshot: effect.currency,
+						date,
+						expenseId: expense._id,
+						source: "mcp",
+						type: "expense",
+						userId: expense.userId,
+					})
+				);
+			});
+			if (balanceAfter !== effect.after) {
+				throw new Error(
+					"Dated expense effects do not match the reviewed balance"
+				);
+			}
+			await ctx.db.patch(accountId, {
+				currentBalance: balanceAfter,
+				lastModifiedSource: "mcp",
+				revision: effect.resultingRevision,
+				updatedAt: now,
+			});
+		}
+	);
+	return ids;
+};
+
 /** No catches: expense, exact balances, appended ledger, receipt and audit must roll back together. */
 export const applyExpenseEdit = async (
 	ctx: MutationCtx,
-	userId: Id<"users">,
 	expense: Doc<"expenses">,
 	proposal: ExpenseEditProposal,
 	now: number
 ) => {
-	const ledgerTransactionIds: Id<"account_transactions">[] = [];
 	if (proposal.changed) {
 		await ctx.db.patch(expense._id, expensePatch(ctx, proposal));
 	}
-	for (const effect of proposal.balances) {
-		const accountId = ctx.db.normalizeId("accounts", effect.accountId);
-		if (!accountId) {
-			throw new Error("Missing resolved edit account ID");
-		}
-		await ctx.db.patch(accountId, {
-			currentBalance: effect.after,
-			lastModifiedSource: "mcp",
-			revision: effect.resultingRevision,
-			updatedAt: now,
-		});
-		ledgerTransactionIds.push(
-			await ctx.db.insert("account_transactions", {
-				accountId,
-				amount: effect.delta,
-				balanceAfter: effect.after,
-				createdAt: now,
-				currencySnapshot: effect.currency,
-				date: proposal.after.date,
-				expenseId: expense._id,
-				source: "mcp",
-				type: "expense",
-				userId,
-			})
-		);
-	}
+	const ledgerTransactionIds = await applyDatedExpenseEffects(
+		ctx,
+		expense,
+		proposal.balances,
+		now
+	);
 	return {
 		changed: proposal.changed,
 		expenseId: expense._id,

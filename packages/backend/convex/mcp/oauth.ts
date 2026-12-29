@@ -27,7 +27,9 @@ import {
 	validScopeGrant,
 	WRITE_SCOPE,
 } from "./config";
+import { validateTimezone } from "./dates";
 import {
+	authorizationQuotaKey,
 	oauthTables,
 	principalValidator,
 	rateLimitedValidator,
@@ -95,7 +97,8 @@ export function parsePublicAuthorization(request: string) {
 	try {
 		value = JSON.parse(request);
 	} catch {
-		throw new Error("invalid_request");
+		// Parser error details could contain request values.
+		value = null;
 	}
 	const parsed = publicAuthorizationSchema.safeParse(value);
 	if (!parsed.success || JSON.stringify(value) !== request) {
@@ -193,7 +196,7 @@ export async function requireExistingWebUser(
 	// The default OIDC parser consumes azp without exposing it in UserIdentity.
 	// Require that web origin, not a CLI OAuth client ID, without inventing a
 	// new provider or assuming an audience claim survives identity mapping.
-	const webOrigin = requireMcpConfig().webOrigin;
+	const { webOrigin } = requireMcpConfig();
 	if (
 		!(
 			identity &&
@@ -208,7 +211,7 @@ export async function requireExistingWebUser(
 		.query("users")
 		.withIndex("by_clerkId", (q) => q.eq("clerkId", identity.subject))
 		.unique();
-	if (!user) {
+	if (!user || user.deletedAt !== undefined) {
 		throw new Error("USER_NOT_FOUND");
 	}
 	return user;
@@ -436,7 +439,7 @@ async function admitAuthorization(
 		!(
 			(await quota(
 				ctx,
-				`authorization-user:${user._id}`,
+				authorizationQuotaKey(user._id),
 				AUTHORIZATIONS_PER_USER
 			)) &&
 			(await quota(ctx, "authenticated-authorization", REQUESTS_PER_MINUTE))
@@ -494,13 +497,22 @@ function requireAvailableScopes(scopes: readonly string[]): void {
 	}
 }
 
-async function boundRequest(ctx: Ctx, requestHash: string) {
+function isValidTimezone(value: string): boolean {
+	try {
+		validateTimezone(value);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+async function boundRequest(ctx: Ctx, pendingHash: string) {
 	requireMcpConfig();
-	checkHash(requestHash);
+	checkHash(pendingHash);
 	const user = await requireExistingWebUser(ctx);
 	const request = await ctx.db
 		.query("mcp_oauth_requests")
-		.withIndex("by_hash", (q) => q.eq("requestHash", requestHash))
+		.withIndex("by_hash", (q) => q.eq("requestHash", pendingHash))
 		.unique();
 	if (
 		!request ||
@@ -562,19 +574,8 @@ async function prepareConsent(
 			throw new Error("invalid_scope");
 		}
 	}
-	if (args.timezone !== undefined) {
-		if (
-			!args.timezone ||
-			args.timezone.length > 100 ||
-			args.timezone.trim() !== args.timezone
-		) {
-			throw new Error("INVALID_TIMEZONE");
-		}
-		try {
-			new Intl.DateTimeFormat("en", { timeZone: args.timezone });
-		} catch {
-			throw new Error("INVALID_TIMEZONE");
-		}
+	if (args.timezone !== undefined && !isValidTimezone(args.timezone)) {
+		throw new Error("INVALID_TIMEZONE");
 	}
 	const client = await ctx.db.get(request.clientId);
 	if (!client?.redirectUris.includes(request.redirectUri)) {
@@ -684,12 +685,15 @@ async function isLiveConnection(
 	ctx: Ctx,
 	connection: OAuthModel["mcp_connections"]["document"]
 ): Promise<boolean> {
-	return (
-		connection.expiresAt > Date.now() &&
-		connection.revokedAt === undefined &&
-		validScopeGrant(connection.scopes) &&
-		(await ctx.db.get(connection.userId)) !== null
-	);
+	if (
+		connection.expiresAt <= Date.now() ||
+		connection.revokedAt !== undefined ||
+		!validScopeGrant(connection.scopes)
+	) {
+		return false;
+	}
+	const user = await ctx.db.get(connection.userId);
+	return user !== null && user.deletedAt === undefined;
 }
 
 function matchesCodeExchange(
@@ -847,6 +851,7 @@ export const preflight = internalMutation({
 			.withIndex("by_expiresAt", (q) => q.lte("expiresAt", Date.now()))
 			.take(100);
 		for (const row of expired) {
+			// biome-ignore lint/performance/noAwaitInLoops: Delete expired admissions in this transaction before creating another.
 			await ctx.db.delete(row._id);
 		}
 		const admission = await ctx.db.insert("mcp_oauth_admissions", {

@@ -139,13 +139,13 @@ const fixture = async () => {
 	});
 	let serial = 0;
 	const connect = async (writable = true, userId = ids.userId) => {
-		serial++;
+		serial += 1;
 		const tokenHash = serial.toString().padStart(64, "a");
 		const connectionId = await t.run(async (ctx) => {
 			const scopes: McpScope[] = writable
 				? [READ_SCOPE, WRITE_SCOPE]
 				: [READ_SCOPE];
-			const connectionId = await ctx.db.insert("mcp_connections", {
+			const insertedConnectionId = await ctx.db.insert("mcp_connections", {
 				clientId: ids.clientId,
 				createdAt: Date.now(),
 				expiresAt: Date.now() + OPERATION_RETENTION_MS * 2,
@@ -156,13 +156,13 @@ const fixture = async () => {
 				userId,
 			});
 			await ctx.db.insert("mcp_oauth_tokens", {
-				connectionId,
+				connectionId: insertedConnectionId,
 				expiresAt: Date.now() + OPERATION_RETENTION_MS * 2,
 				kind: "access",
 				scopes,
 				tokenHash,
 			});
-			return connectionId;
+			return insertedConnectionId;
 		});
 		return { connectionId, credential: { resource: RESOURCE, tokenHash } };
 	};
@@ -359,7 +359,8 @@ describe("cycle-copy explicit configuration contract", () => {
 		async (categoryIds) => {
 			const f = await fixture();
 			await f.t.run(async (ctx) => {
-				for (let i = 0; i < 101; i++) {
+				for (let i = 0; i < 101; i += 1) {
+					// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 					await ctx.db.insert("categories", {
 						createdAt: 1,
 						cycleId: f.sourceCycleId,
@@ -393,7 +394,7 @@ describe("cycle-copy explicit configuration contract", () => {
 			],
 			selection: { categoryIds: [f.categoryId], mode: "subset" },
 		});
-		const result = cycleCopyReceiptSchema.parse(await f.commit()).result;
+		const { result } = cycleCopyReceiptSchema.parse(await f.commit());
 		const created = (await f.entities()).categories.filter(
 			(category) => category.cycleId === result?.cycleId
 		);
@@ -426,6 +427,7 @@ describe("cycle-copy explicit configuration contract", () => {
 				],
 			},
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			await expect(f.preflight(input)).rejects.toThrow("RESOURCE_NOT_FOUND");
 		}
 		await expect(
@@ -720,6 +722,7 @@ describe("cycle-copy reviewed snapshot and durable atomic recovery", () => {
 			for (const mapping of full.result?.categoryMappings ?? []) {
 				const categoryId = ctx.db.normalizeId("categories", mapping.categoryId);
 				if (categoryId) {
+					// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 					await ctx.db.delete(categoryId);
 				}
 			}
@@ -759,6 +762,7 @@ describe("cycle-copy reviewed snapshot and durable atomic recovery", () => {
 		).rejects.toThrow("RESOURCE_NOT_FOUND");
 		for (const flag of ["CYCLE_COPY", "CYCLE_WRITES", "CATEGORY_WRITES"]) {
 			vi.stubEnv(`SPENDLY_MCP_${flag}_ENABLED`, "TRUE");
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(f.t.query(cycleCopyRefs.receipt, args)).rejects.toThrow(
 				"FEATURE_NOT_ENABLED"
 			);
@@ -781,11 +785,8 @@ describe("cycle-copy reviewed snapshot and durable atomic recovery", () => {
 		await f.prepare(f.input, 1);
 		vi.useFakeTimers();
 		vi.advanceTimersByTime(OPERATION_RETENTION_MS + 1);
-		expect((await f.receipt()).state).toBe("expired");
-		expect(await f.commit()).toMatchObject({
-			errorCode: "OPERATION_EXPIRED",
-			state: "failed",
-		});
+		await expect(f.receipt()).rejects.toThrow("RESOURCE_NOT_FOUND");
+		await expect(f.commit()).rejects.toThrow("RESOURCE_NOT_FOUND");
 		vi.useRealTimers();
 		// A new test database avoids rewinding Convex’s monotonic transaction clock.
 		const tampered = await fixture();
@@ -868,7 +869,8 @@ describe("cycle-copy bounds and compact recovery", () => {
 	it("bounds all-source scans at 100, never truncates; subset/none remain usable on oversized sources", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
-			for (let i = 2; i < MAX_CYCLE_COPY_CATEGORIES + 1; i++) {
+			for (let i = 2; i < MAX_CYCLE_COPY_CATEGORIES + 1; i += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("categories", {
 					createdAt: 1,
 					cycleId: f.sourceCycleId,
@@ -891,7 +893,8 @@ describe("cycle-copy bounds and compact recovery", () => {
 		const f = await fixture();
 		await f.prepare();
 		await f.t.run(async (ctx) => {
-			for (let i = 2; i <= MAX_CYCLE_COPY_CATEGORIES; i++) {
+			for (let i = 2; i <= MAX_CYCLE_COPY_CATEGORIES; i += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("categories", {
 					createdAt: 1,
 					cycleId: f.sourceCycleId,
@@ -910,7 +913,8 @@ describe("cycle-copy bounds and compact recovery", () => {
 	});
 	it("enforces separate per-user 20-pending capacity in preflight and prepare before new receipts", async () => {
 		const f = await fixture();
-		for (let i = 0; i < MAX_PENDING_CYCLE_COPIES; i++) {
+		for (let i = 0; i < MAX_PENDING_CYCLE_COPIES; i += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			await f.prepare(f.input, i);
 		}
 		await expect(f.preflight()).rejects.toThrow("RESOURCE_LIMIT_EXCEEDED");
@@ -927,7 +931,8 @@ describe("cycle-copy bounds and compact recovery", () => {
 		).rejects.toThrow("CYCLE_OVERLAP");
 		await f.preflight();
 		await f.t.run(async (ctx) => {
-			for (let i = 0; i < MAX_CYCLE_COPY_SCAN; i++) {
+			for (let i = 0; i < MAX_CYCLE_COPY_SCAN; i += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("expense_cycles", {
 					createdAt: 1,
 					endDate: "2000-01-02",
@@ -954,7 +959,8 @@ describe("cycle-copy bounds and compact recovery", () => {
 			"RESOURCE_LIMIT_EXCEEDED"
 		);
 		await f.t.run(async (ctx) => {
-			for (let i = 2; i < 100; i++) {
+			for (let i = 2; i < 100; i += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("categories", {
 					createdAt: 1,
 					cycleId: f.sourceCycleId,
@@ -973,7 +979,8 @@ describe("cycle-copy bounds and compact recovery", () => {
 		const f = await fixture();
 		await f.prepare();
 		await f.t.run(async (ctx) => {
-			for (let i = 2; i < MAX_CYCLE_COPY_CATEGORIES; i++) {
+			for (let i = 2; i < MAX_CYCLE_COPY_CATEGORIES; i += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("categories", {
 					createdAt: 1,
 					cycleId: f.sourceCycleId,

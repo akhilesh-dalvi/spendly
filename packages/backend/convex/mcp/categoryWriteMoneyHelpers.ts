@@ -12,7 +12,7 @@ import {
 	ownedCategoryDependency,
 	rejectCategoryWrite,
 	validateCategoryCycle,
-} from "./categoryWriteHelpers";
+} from "./categoryWriteReferences";
 import { cycleDateSchema } from "./cycleContracts";
 
 export const MAX_CATEGORY_ACTUAL_EXPENSES = 1000;

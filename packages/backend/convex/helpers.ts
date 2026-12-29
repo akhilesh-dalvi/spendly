@@ -4,6 +4,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { ActionSource } from "./domain/actionSource";
 import {
 	type SupportedCurrency,
+	sumDerivedAmounts,
 	verifyCurrency,
 	verifyMoney,
 } from "./domain/money";
@@ -20,7 +21,7 @@ export async function getCurrentUser(ctx: QueryCtx | MutationCtx) {
 		.withIndex("by_clerkId", (q) => q.eq("clerkId", identity.subject))
 		.unique();
 
-	if (!user) {
+	if (!user || user.deletedAt !== undefined) {
 		throw new ConvexError("User not found");
 	}
 
@@ -33,10 +34,11 @@ export async function getCurrentUserOrNull(ctx: QueryCtx | MutationCtx) {
 		return null;
 	}
 
-	return await ctx.db
+	const user = await ctx.db
 		.query("users")
 		.withIndex("by_clerkId", (q) => q.eq("clerkId", identity.subject))
 		.unique();
+	return user?.deletedAt === undefined ? user : null;
 }
 
 export async function findCycleForDate(
@@ -154,28 +156,43 @@ export async function applyAccountBalanceChange(
 		throw new ConvexError("ACCOUNT_ARCHIVED");
 	}
 
-	const balanceAfter = account.currentBalance + args.amount;
-	const user = await ctx.db.get(args.userId);
-	const expense = args.expenseId ? await ctx.db.get(args.expenseId) : null;
-	const recordedCurrency = getVerifiedCurrencySnapshot(account.currency, [
-		account.currentBalance,
-		args.amount,
-		balanceAfter,
-	]);
-	const preferredCurrency = getVerifiedCurrencySnapshot(user?.currency, [
-		args.amount,
-	]);
-	// Web/CLI keep their current preference-based arithmetic. If its units no
-	// longer match recorded evidence, invalidate the MCP identity, never relabel
-	// the balance or infer an unknown legacy expense's original debit currency.
-	const currencySnapshot =
-		account.currency === recordedCurrency &&
-		recordedCurrency === preferredCurrency &&
-		(!args.expenseId ||
-			(expense?.userId === args.userId &&
-				expense.currencySnapshot === recordedCurrency))
-			? recordedCurrency
-			: undefined;
+	let balanceAfter = account.currentBalance + args.amount;
+	let currencySnapshot: SupportedCurrency | undefined;
+	if (account.currency !== undefined) {
+		const user = await ctx.db.get(args.userId);
+		const expense = args.expenseId ? await ctx.db.get(args.expenseId) : null;
+		const recordedCurrency = getVerifiedCurrencySnapshot(account.currency, [
+			account.currentBalance,
+			args.amount,
+		]);
+		const preferredCurrency = getVerifiedCurrencySnapshot(user?.currency, [
+			args.amount,
+		]);
+		// Use exact cents only when both inputs already carry compatible evidence.
+		// Otherwise keep native arithmetic without relabeling an unknown balance.
+		if (
+			recordedCurrency !== undefined &&
+			account.currency === recordedCurrency &&
+			recordedCurrency === preferredCurrency &&
+			(!args.expenseId ||
+				(expense?.userId === args.userId &&
+					expense.currencySnapshot === recordedCurrency))
+		) {
+			try {
+				balanceAfter = sumDerivedAmounts(
+					[account.currentBalance, args.amount],
+					recordedCurrency
+				);
+				currencySnapshot = recordedCurrency;
+			} catch (error) {
+				if (!(error instanceof ConvexError)) {
+					throw error;
+				}
+				// Native writes still allow legacy precision and amounts outside
+				// the MCP safe-money range; such results have no verified unit.
+			}
+		}
+	}
 	await ctx.db.patch(args.accountId, {
 		currency: currencySnapshot,
 		currentBalance: balanceAfter,

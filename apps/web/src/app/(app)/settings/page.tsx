@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useTheme } from "next-themes";
 import { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
+import { AnalyticsSettings } from "@/components/analytics-settings";
 import {
 	AlertDialog,
 	AlertDialogCancel,
@@ -137,11 +138,13 @@ export default function SettingsPage() {
 								</div>
 							</div>
 							<Button onClick={manageProfile} variant="outline">
-								Manage Profile
+								Manage profile
 							</Button>
 						</div>
 					</CardContent>
 				</Card>
+
+				<AnalyticsSettings />
 
 				<section className="space-y-4">
 					<div className="flex items-center gap-2">

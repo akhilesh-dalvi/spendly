@@ -1,5 +1,6 @@
 import { ConvexError, v } from "convex/values";
-import { mutation, query } from "../../_generated/server";
+import type { Doc, Id } from "../../_generated/dataModel";
+import { mutation, type QueryCtx, query } from "../../_generated/server";
 import { accountTypeBalanceNatureValidator } from "../../accountTypeValidators";
 import {
 	commitAccountArchive,
@@ -21,7 +22,9 @@ import {
 	resolveCliActionSource,
 } from "../../domain/actionSource";
 import { executeIdempotentMutation } from "../../domain/idempotency";
+import { balanceBefore, withBalancesByDate } from "../../domain/ledgerBalances";
 import { INITIAL_REVISION } from "../../domain/revisions";
+import { getOtherAccounts } from "../../domain/transferAccounts";
 import { getCurrentUser, validateAccountOwnership } from "../../helpers";
 import { forEachSequential } from "../../lib/async";
 import { withCliErrors } from "./errors";
@@ -45,6 +48,7 @@ const DEFAULT_PAGE_SIZE = 50;
 const MAXIMUM_PAGE_SIZE = 100;
 const MAXIMUM_ACCOUNTS = 1000;
 const MAXIMUM_BATCH_ACCOUNTS = 100;
+const MAXIMUM_NEWER_TRANSACTIONS = 20_000;
 
 const normalizeLimit = (limit: number | undefined): number => {
 	const resolved = limit ?? DEFAULT_PAGE_SIZE;
@@ -145,6 +149,35 @@ export const get = query({
 	}),
 });
 
+const queryNewestTransactions = (ctx: QueryCtx, accountId: Id<"accounts">) =>
+	ctx.db
+		.query("account_transactions")
+		.withIndex("by_accountId_date_createdAt", (queryBuilder) =>
+			queryBuilder.eq("accountId", accountId)
+		)
+		.order("desc");
+
+/** The balance after an entry, once every newer one is taken off. */
+const getBalanceByDate = async (
+	ctx: QueryCtx,
+	account: Doc<"accounts">,
+	transactionId: Id<"account_transactions">
+): Promise<number> => {
+	let balance = account.currentBalance;
+	let newer = 0;
+	for await (const transaction of queryNewestTransactions(ctx, account._id)) {
+		if (transaction._id === transactionId) {
+			break;
+		}
+		newer += 1;
+		if (newer > MAXIMUM_NEWER_TRANSACTIONS) {
+			throw new ConvexError("RESOURCE_LIMIT_EXCEEDED");
+		}
+		balance = balanceBefore(balance, transaction);
+	}
+	return balance;
+};
+
 export const listTransactions = query({
 	args: {
 		accountId: v.id("accounts"),
@@ -155,28 +188,45 @@ export const listTransactions = query({
 	handler: async (ctx, args) =>
 		await withCliErrors(async () => {
 			const user = await getCurrentUser(ctx);
-			await validateAccountOwnership(ctx, args.accountId, user._id);
-			const page = await ctx.db
-				.query("account_transactions")
-				.withIndex("by_accountId_date_createdAt", (queryBuilder) =>
-					queryBuilder.eq("accountId", args.accountId)
-				)
-				.order("desc")
-				.paginate({
-					cursor: args.cursor ?? null,
-					numItems: normalizeLimit(args.limit),
-				});
+			const account = await validateAccountOwnership(
+				ctx,
+				args.accountId,
+				user._id
+			);
+			const page = await queryNewestTransactions(ctx, account._id).paginate({
+				cursor: args.cursor ?? null,
+				numItems: normalizeLimit(args.limit),
+			});
+			const [first] = page.page;
+			const transactions = first
+				? withBalancesByDate(
+						page.page,
+						await getBalanceByDate(ctx, account, first._id)
+					)
+				: [];
+			const otherAccounts = await getOtherAccounts(ctx, transactions);
 			return {
 				hasMore: !page.isDone,
-				items: args.withSource
-					? page.page.map((transaction) => ({
-							...presentTransaction(transaction),
-							actionSource:
-								transaction.source === undefined
-									? null
-									: { basis: "recorded" as const, origin: transaction.source },
-						}))
-					: page.page.map(presentTransaction),
+				items: transactions.map((transaction) => {
+					const other = otherAccounts.get(transaction._id);
+					return {
+						...presentTransaction(transaction),
+						...(other
+							? { otherAccount: { id: other._id, name: other.name } }
+							: {}),
+						...(args.withSource
+							? {
+									actionSource:
+										transaction.source === undefined
+											? null
+											: {
+													basis: "recorded" as const,
+													origin: transaction.source,
+												},
+								}
+							: {}),
+					};
+				}),
 				nextCursor: page.isDone ? null : page.continueCursor,
 			};
 		}),
@@ -193,6 +243,10 @@ export const listTransactions = query({
 							origin: actionSourceValidator,
 						})
 					)
+				),
+				/** The account on the other side of a transfer. */
+				otherAccount: v.optional(
+					v.object({ id: v.id("accounts"), name: v.string() })
 				),
 			})
 		),

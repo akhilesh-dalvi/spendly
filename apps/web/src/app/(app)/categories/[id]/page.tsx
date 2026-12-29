@@ -18,6 +18,8 @@ import { use, useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { CategoryForm } from "@/components/category-form";
 import { ExpenseForm } from "@/components/expense-form";
+import { ExpenseLimitNotice } from "@/components/expense-limit-notice";
+import { ExpenseTable } from "@/components/expense-table";
 import { Loader } from "@/components/loader";
 import {
 	AlertDialog,
@@ -31,7 +33,6 @@ import {
 	AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { DataTable } from "@/components/ui/data-table";
 import {
 	Dialog,
 	DialogContent,
@@ -40,9 +41,10 @@ import {
 	DialogTrigger,
 } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
+import { SearchInput } from "@/components/ui/search-input";
 import { useCurrency } from "@/hooks/use-currency";
+import { useSavedSearch } from "@/hooks/use-saved-search";
 import { cn } from "@/lib/utils";
-import { columns } from "./columns";
 
 interface CategoryStatsSummary {
 	isOver: boolean;
@@ -271,7 +273,7 @@ function CategoryDetailHeader({
 						<div className="flex items-center gap-2">
 							{categoryType !== null && (
 								<span
-									className="font-bold text-[10px] uppercase tracking-widest"
+									className="font-medium text-xs"
 									style={{ color: categoryType.color || undefined }}
 								>
 									{categoryType.name}
@@ -507,22 +509,33 @@ function CategorySummaryCards({
 }
 
 function CategoryTransactionsSection({
+	categoryId,
 	expenses,
 	onAddExpense,
 }: {
+	categoryId: string;
 	expenses: CategoryExpenses;
 	onAddExpense: () => void;
 }) {
+	const [search, setSearch] = useSavedSearch(`category:${categoryId}`);
+	const clearSearch = useCallback(() => setSearch(""), [setSearch]);
 	return (
 		<div className="space-y-4">
-			<div className="flex items-center justify-between px-1">
-				<h2 className="font-bold text-xl tracking-tight">Transactions</h2>
-				<span className="rounded-full bg-muted px-2 py-0.5 font-medium text-muted-foreground text-xs">
-					{expenses.length} total
-				</span>
-			</div>
+			<h2 className="font-bold text-xl tracking-tight">Transactions</h2>
 			{expenses.length > 0 ? (
-				<DataTable columns={columns} data={expenses} />
+				<ExpenseTable
+					expenses={expenses}
+					onClearSearch={clearSearch}
+					search={search}
+					showCategory={false}
+					toolbar={
+						<SearchInput
+							onValueChange={setSearch}
+							placeholder="Search transactions..."
+							value={search}
+						/>
+					}
+				/>
 			) : (
 				<EmptyState
 					action={
@@ -651,6 +664,11 @@ export default function CategoryDetailPage({
 				totalSpent={totalSpent}
 			/>
 
+			<ExpenseLimitNotice count={expenses.length}>
+				Showing up to 500 of the most recently added expenses. Spent, remaining
+				and the total cover these expenses only.
+			</ExpenseLimitNotice>
+
 			<CategorySummaryCards
 				format={format}
 				stats={stats}
@@ -658,6 +676,7 @@ export default function CategoryDetailPage({
 			/>
 
 			<CategoryTransactionsSection
+				categoryId={categoryId}
 				expenses={expenses}
 				onAddExpense={addExpense}
 			/>

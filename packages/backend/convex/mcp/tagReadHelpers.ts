@@ -49,7 +49,7 @@ export const checkedTagReference = (row: Doc<"tags">, userId: Id<"users">) => {
 };
 const storedTagIds = (value: unknown): string[] => {
 	// Legacy null/absent links mean untagged; other malformed shapes fail closed.
-	if (value == null) {
+	if (value === null || value === undefined) {
 		return [];
 	}
 	if (!Array.isArray(value)) {
@@ -97,6 +97,7 @@ export const readTagUsage = async (
 		for (const tagId of tagIds) {
 			if (!verified.has(tagId)) {
 				checkedTagReference(
+					// biome-ignore lint/performance/noAwaitInLoops: Finish each ownership check before marking the tag ID verified.
 					await ownedExpenseEntity(ctx, userId, "tags", tagId, true),
 					userId
 				);

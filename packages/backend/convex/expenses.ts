@@ -138,91 +138,64 @@ const validateExpenseListOwnershipFilters = async (
 	});
 };
 
-const getCandidateExpenses = async (
+/** The narrowest index that covers every expense the filters could match. */
+const getExpenseSource = (
+	ctx: QueryCtx,
+	userId: Id<"users">,
+	args: ExpenseListFilters
+) => {
+	const expenses = ctx.db.query("expenses");
+	const spansHistory =
+		args.unassigned || args.uncategorized || args.startDate || args.endDate;
+	if (args.accountId && !spansHistory) {
+		return expenses.withIndex("by_accountId", (q) =>
+			q.eq("accountId", args.accountId)
+		);
+	}
+	if (args.categoryId && !spansHistory) {
+		return expenses.withIndex("by_categoryId", (q) =>
+			q.eq("categoryId", args.categoryId)
+		);
+	}
+	if (args.cycleId && !spansHistory) {
+		return expenses.withIndex("by_cycleId", (q) =>
+			q.eq("cycleId", args.cycleId)
+		);
+	}
+	return expenses.withIndex("by_userId_date_createdAt", (q) => {
+		const userExpenses = q.eq("userId", userId);
+		if (args.startDate && args.endDate) {
+			return userExpenses.gte("date", args.startDate).lt("date", args.endDate);
+		}
+		if (args.startDate) {
+			return userExpenses.gte("date", args.startDate);
+		}
+		if (args.endDate) {
+			return userExpenses.lt("date", args.endDate);
+		}
+		return userExpenses;
+	});
+};
+
+const getMatchingExpenses = async (
 	ctx: QueryCtx,
 	userId: Id<"users">,
 	args: ExpenseListFilters
 ): Promise<Doc<"expenses">[]> => {
-	if (args.unassigned || args.uncategorized || args.startDate || args.endDate) {
-		const filteredExpenses = ctx.db
-			.query("expenses")
-			.withIndex("by_userId_date_createdAt", (q) => {
-				const userExpenses = q.eq("userId", userId);
-				if (args.startDate && args.endDate) {
-					return userExpenses
-						.gte("date", args.startDate)
-						.lt("date", args.endDate);
-				}
-				if (args.startDate) {
-					return userExpenses.gte("date", args.startDate);
-				}
-				if (args.endDate) {
-					return userExpenses.lt("date", args.endDate);
-				}
-				return userExpenses;
-			})
-			.filter((q) =>
-				q.and(
-					...(args.unassigned ? [q.eq(q.field("accountId"), undefined)] : []),
-					...(args.uncategorized
-						? [q.eq(q.field("categoryId"), undefined)]
-						: [])
-				)
-			)
-			.order("desc");
-		const matches: Doc<"expenses">[] = [];
-		// Cap matching results, not candidates: other filters must not hide
-		// historical matches inside an explicitly requested date range.
-		for await (const expense of filteredExpenses) {
-			if (matchesExpenseListFilters(expense, args)) {
-				matches.push(expense);
-				if (matches.length === MAX_EXPENSE_QUERY_RESULTS) {
-					break;
-				}
+	const matches: Doc<"expenses">[] = [];
+	// Cap matching results, not candidates: an older match must not be hidden by
+	// newer expenses that the other filters leave out.
+	for await (const expense of getExpenseSource(ctx, userId, args).order(
+		"desc"
+	)) {
+		if (expense.userId === userId && matchesExpenseListFilters(expense, args)) {
+			matches.push(expense);
+			if (matches.length === MAX_EXPENSE_QUERY_RESULTS) {
+				break;
 			}
 		}
-		return matches;
 	}
-	if (args.accountId) {
-		return await ctx.db
-			.query("expenses")
-			.withIndex("by_accountId", (q) => q.eq("accountId", args.accountId))
-			.order("desc")
-			.take(MAX_EXPENSE_QUERY_RESULTS);
-	}
-	if (args.categoryId) {
-		return await ctx.db
-			.query("expenses")
-			.withIndex("by_categoryId", (q) => q.eq("categoryId", args.categoryId))
-			.order("desc")
-			.take(MAX_EXPENSE_QUERY_RESULTS);
-	}
-	if (args.cycleId) {
-		return await ctx.db
-			.query("expenses")
-			.withIndex("by_cycleId", (q) => q.eq("cycleId", args.cycleId))
-			.order("desc")
-			.take(MAX_EXPENSE_QUERY_RESULTS);
-	}
-	return await ctx.db
-		.query("expenses")
-		.withIndex("by_userId_date", (q) => {
-			const userExpenses = q.eq("userId", userId);
-			if (args.startDate && args.endDate) {
-				return userExpenses
-					.gte("date", args.startDate)
-					.lt("date", args.endDate);
-			}
-			if (args.startDate) {
-				return userExpenses.gte("date", args.startDate);
-			}
-			if (args.endDate) {
-				return userExpenses.lt("date", args.endDate);
-			}
-			return userExpenses;
-		})
-		.order("desc")
-		.take(MAX_EXPENSE_QUERY_RESULTS);
+	return matches;
 };
 
 const enrichExpense = async (
@@ -303,13 +276,7 @@ export const list = query({
 			throw new ConvexError("INVALID_FILTERS");
 		}
 		await validateExpenseListOwnershipFilters(ctx, user._id, args);
-		let expenses = await getCandidateExpenses(ctx, user._id, args);
-
-		expenses = expenses.filter((expense) => expense.userId === user._id);
-
-		expenses = expenses.filter((expense) =>
-			matchesExpenseListFilters(expense, args)
-		);
+		const expenses = await getMatchingExpenses(ctx, user._id, args);
 		expenses.sort(
 			(a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt
 		);

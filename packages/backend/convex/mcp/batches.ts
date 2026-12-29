@@ -26,6 +26,7 @@ export const commitIndividually = async <
 			continue;
 		}
 		try {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each independent operation before deciding whether to attempt the next.
 			results.push(await commit(operationId));
 		} catch (error) {
 			const code = safeErrorCode(error);

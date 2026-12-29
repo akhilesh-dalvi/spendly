@@ -286,7 +286,7 @@ export const ColorPickerOutput = ({
 
 	return (
 		<Select onValueChange={setMode} value={mode}>
-			<SelectTrigger className="h-8 w-20 shrink-0 text-xs" {...props}>
+			<SelectTrigger className="w-20 shrink-0 text-xs" size="sm" {...props}>
 				<SelectValue placeholder="Mode" />
 			</SelectTrigger>
 			<SelectContent>
@@ -375,7 +375,7 @@ export const ColorPickerFormat = ({
 						key={RGB_CHANNEL_KEYS[index]}
 						readOnly
 						type="text"
-						value={value ?? 0}
+						value={value}
 					/>
 				))}
 				<PercentageInput value={Math.round(alpha)} />
@@ -425,7 +425,7 @@ export const ColorPickerFormat = ({
 						key={HSL_CHANNEL_KEYS[index]}
 						readOnly
 						type="text"
-						value={value ?? 0}
+						value={value}
 					/>
 				))}
 				<PercentageInput value={Math.round(alpha)} />

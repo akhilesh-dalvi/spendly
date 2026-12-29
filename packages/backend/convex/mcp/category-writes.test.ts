@@ -149,13 +149,13 @@ const fixture = async () => {
 	});
 	let serial = 0;
 	const connect = async (writable = true, userId = ids.userId) => {
-		serial++;
+		serial += 1;
 		const tokenHash = serial.toString().padStart(64, "a");
 		const connectionId = await t.run(async (ctx) => {
 			const scopes: McpScope[] = writable
 				? [READ_SCOPE, WRITE_SCOPE]
 				: [READ_SCOPE];
-			const connectionId = await ctx.db.insert("mcp_connections", {
+			const insertedConnectionId = await ctx.db.insert("mcp_connections", {
 				clientId: ids.clientId,
 				createdAt: Date.now(),
 				expiresAt: Date.now() + OPERATION_RETENTION_MS * 2,
@@ -166,13 +166,13 @@ const fixture = async () => {
 				userId,
 			});
 			await ctx.db.insert("mcp_oauth_tokens", {
-				connectionId,
+				connectionId: insertedConnectionId,
 				expiresAt: Date.now() + OPERATION_RETENTION_MS * 2,
 				kind: "access",
 				scopes,
 				tokenHash,
 			});
-			return connectionId;
+			return insertedConnectionId;
 		});
 		return { connectionId, credential: { resource: RESOURCE, tokenHash } };
 	};
@@ -366,6 +366,7 @@ describe("category write contracts and gates", () => {
 			() => f.commit(),
 			() => f.receipt(),
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(call()).rejects.toThrow("FEATURE_NOT_ENABLED");
 		}
 	});
@@ -685,7 +686,7 @@ describe("category metadata, money, type and ordering semantics", () => {
 		const made = await f.commit();
 		expect(
 			(await f.entities()).types.find(
-				(type) => type._id === made.result?.entityId
+				(storedType) => storedType._id === made.result?.entityId
 			)
 		).toMatchObject({ color: "#aAbBcC", name: "Wants", order: 10 });
 		await expect(
@@ -861,7 +862,8 @@ describe("explicit actual-spending plans", () => {
 	it("fails closed beyond full source expense cap and bounded duplicate-type cap", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
-			for (let i = 0; i < MAX_CATEGORY_ACTUAL_EXPENSES; i++) {
+			for (let i = 0; i < MAX_CATEGORY_ACTUAL_EXPENSES; i += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("expenses", {
 					amount: 0,
 					categoryId: f.sourceCategoryId,
@@ -872,7 +874,8 @@ describe("explicit actual-spending plans", () => {
 					userId: f.userId,
 				});
 			}
-			for (let i = 0; i < MAX_CATEGORY_TYPE_SCAN; i++) {
+			for (let i = 0; i < MAX_CATEGORY_TYPE_SCAN; i += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("category_types", {
 					createdAt: Date.now(),
 					name: `Type ${i}`,
@@ -1095,7 +1098,8 @@ describe("commit snapshots, concurrency, idempotency and atomicity", () => {
 	});
 	it("limits active operations to 20, rechecks readonly preflight, releases on commit", async () => {
 		const f = await fixture();
-		for (let i = 0; i < MAX_PENDING_CATEGORY_OPERATIONS; i++) {
+		for (let i = 0; i < MAX_PENDING_CATEGORY_OPERATIONS; i += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			await f.prepare(f.create, i);
 		}
 		await expect(f.preflight()).rejects.toThrow("RESOURCE_LIMIT_EXCEEDED");
@@ -1105,23 +1109,20 @@ describe("commit snapshots, concurrency, idempotency and atomicity", () => {
 		await f.commit();
 		expect((await f.prepare(f.create, 20)).state).toBe("prepared");
 	});
-	it("30-day expiry prevents effects, preserves committed replay; audit contains no payload", async () => {
+	it("30-day expiry hides prepared and committed details without deleting payload-free audit rows", async () => {
 		const f = await fixture();
 		const p = await f.prepare();
 		expect(p.expiresAt - p.createdAt).toBe(OPERATION_RETENTION_MS);
 		await f.prepare(f.update(), 1);
 		const c = await f.commit(1);
+		expect(await f.receipt(1)).toEqual(c);
 		vi.useFakeTimers();
 		vi.setSystemTime(Date.now() + OPERATION_RETENTION_MS + 1);
-		expect(await f.receipt()).toMatchObject({
-			errorCode: "OPERATION_EXPIRED",
-			state: "expired",
-		});
-		expect(await f.commit()).toMatchObject({
-			errorCode: "OPERATION_EXPIRED",
-			state: "failed",
-		});
-		expect(await f.commit(1)).toEqual(c);
+		await expect(f.receipt()).rejects.toThrow("RESOURCE_NOT_FOUND");
+		await expect(f.commit()).rejects.toThrow("RESOURCE_NOT_FOUND");
+		await expect(f.receipt(1)).rejects.toThrow("RESOURCE_NOT_FOUND");
+		await expect(f.commit(1)).rejects.toThrow("RESOURCE_NOT_FOUND");
+		// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 		for (const audit of (await f.records()).audits) {
 			expect(Object.keys(audit).sort()).toEqual(
 				[
@@ -1239,10 +1240,15 @@ describe("terminal budgets and legacy recovery", () => {
 			if (state === "expired") {
 				vi.useFakeTimers();
 				vi.setSystemTime(Date.now() + OPERATION_RETENTION_MS + 1);
+				const before = await f.entities();
+				await expect(f.receipt()).rejects.toThrow("RESOURCE_NOT_FOUND");
+				await expect(f.commit()).rejects.toThrow("RESOURCE_NOT_FOUND");
+				expect(await f.entities()).toEqual(before);
+				return;
 			}
 			const receipt = await f.receipt();
 			expect(receipt).toMatchObject({ proposalOmitted: true, state });
-			if (state === "prepared" || state === "expired") {
+			if (state === "prepared") {
 				expect(await f.commit()).toMatchObject({
 					proposalOmitted: true,
 					state: "failed",

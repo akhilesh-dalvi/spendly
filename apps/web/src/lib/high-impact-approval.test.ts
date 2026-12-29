@@ -69,7 +69,8 @@ vi.mock("react", async (importOriginal) => {
 			if (!state.capture) {
 				return fallback;
 			}
-			const index = state.index++;
+			const { index } = state;
+			state.index += 1;
 			if (!(index in state.slots)) {
 				state.slots[index] = initial;
 			}
@@ -214,6 +215,7 @@ it("accepts exactly one opaque operation ID, never financial payloads, identity 
 		{ snapshotHash },
 	]) {
 		const html = renderToStaticMarkup(
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await ApprovalPage({
 				params: Promise.resolve({ operationId }),
 				searchParams: Promise.resolve(query),
@@ -432,7 +434,7 @@ it.each(["approve", "deny"] as const)(
 		});
 		expect(state.approve).not.toHaveBeenCalled();
 		expect(state.deny).not.toHaveBeenCalled();
-		const form = state.form;
+		const { form } = state;
 		if (!form) {
 			throw new Error("Missing approval form");
 		}
@@ -459,7 +461,7 @@ it.each(["expired", "failed", "committed"] as const)(
 it("does not approve an expired displayed preview or retry with a new hash after failure", async () => {
 	const view = fixture();
 	await loadClient(view);
-	const form = state.form;
+	const { form } = state;
 	if (!form) {
 		throw new Error("Missing approval form");
 	}
@@ -480,7 +482,7 @@ it.each([false, true])(
 		} else {
 			state.approve.mockResolvedValue({ accepted: false });
 		}
-		const form = state.form;
+		const { form } = state;
 		if (!form) {
 			throw new Error("Missing approval form");
 		}

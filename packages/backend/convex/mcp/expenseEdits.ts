@@ -82,7 +82,11 @@ const findOperation = async (
 		.query("mcp_expense_edit_operations")
 		.withIndex("by_operationId", (q) => q.eq("operationId", operationId))
 		.unique();
-	if (!operation || operation.userId !== userId) {
+	if (
+		!operation ||
+		operation.userId !== userId ||
+		operation.expiresAt <= Date.now()
+	) {
 		return fail("RESOURCE_NOT_FOUND");
 	}
 	return operation;
@@ -318,7 +322,6 @@ export const commit = internalMutation({
 		// No catch after the first entity effect. Unexpected failures roll back money, outcome and audit.
 		const result = await applyExpenseEdit(
 			ctx,
-			user._id,
 			resolved.expense,
 			resolved.proposal,
 			now

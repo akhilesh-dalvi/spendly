@@ -145,7 +145,7 @@ const resolveCreate = async (
 	) {
 		return rejectTagWrite("INVALID_INPUT");
 	}
-	const match = matches[0];
+	const [match] = matches;
 	if (match) {
 		const before = snapshot(match);
 		Object.assign(proposal, {
@@ -211,6 +211,7 @@ const resolveExpenseTags = async (
 	const requested = input.tagIds ?? [];
 	const tags = new Map<string, TagSnapshot>();
 	for (const tagId of new Set([...beforeIds, ...requested])) {
+		// biome-ignore lint/performance/noAwaitInLoops: Verify each tag before adding it to the ordered snapshot.
 		const tag = await ownedTag(ctx, userId, tagId);
 		deps.push(tag);
 		tags.set(tagId, snapshot(tag));

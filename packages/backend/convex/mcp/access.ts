@@ -30,8 +30,7 @@ export const requireAccess = async (
 		.withIndex("by_hash", (q) => q.eq("tokenHash", credential.tokenHash))
 		.unique();
 	if (
-		!token ||
-		token.kind !== "access" ||
+		token?.kind !== "access" ||
 		token.consumedAt !== undefined ||
 		token.expiresAt <= Date.now()
 	) {
@@ -52,6 +51,10 @@ export const requireAccess = async (
 	if (!token.scopes.includes(READ_SCOPE)) {
 		return fail("AUTHENTICATION_REQUIRED");
 	}
+	const user = await ctx.db.get(connection.userId);
+	if (!user || user.deletedAt !== undefined) {
+		return fail("AUTHENTICATION_REQUIRED");
+	}
 	if (!token.scopes.includes(scope)) {
 		return fail(
 			scope === HIGH_IMPACT_SCOPE
@@ -61,10 +64,6 @@ export const requireAccess = async (
 	}
 	if (action) {
 		requirePermission(connection, action);
-	}
-	const user = await ctx.db.get(connection.userId);
-	if (!user) {
-		return fail("AUTHENTICATION_REQUIRED");
 	}
 	return { connection, token, user };
 };

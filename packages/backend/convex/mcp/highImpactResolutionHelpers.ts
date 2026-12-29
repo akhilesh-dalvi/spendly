@@ -261,7 +261,7 @@ const resolveDeleteExpense = async (
 	resolved.proposal.balances = await resolveExpenseEditBalances(
 		ctx,
 		expense,
-		expense.amount,
+		null,
 		beforeAccount,
 		null,
 		deps
@@ -281,7 +281,7 @@ const resolveDeleteExpense = async (
 	resolved.proposal.date = expense.date;
 	resolved.proposal.counts.affectedExpenses = 1;
 	resolved.proposal.effects = [
-		"Delete this expense only. Retain all existing ledger history and append the listed exact refund, including to an archived account if assigned.",
+		"Delete this expense only. Retain existing entries and append the listed dated corrections to cancel the verified debit, including on an archived account.",
 	];
 };
 const resolveDeleteCycle = async (

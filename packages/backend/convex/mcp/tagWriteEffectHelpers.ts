@@ -32,7 +32,7 @@ export const applyTagWrite = async (
 			tagIds,
 		});
 	} else if (proposal.changed) {
-		const after = proposal.after[0];
+		const [after] = proposal.after;
 		if (!after) {
 			throw new Error("Missing resolved tag");
 		}

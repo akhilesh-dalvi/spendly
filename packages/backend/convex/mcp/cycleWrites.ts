@@ -187,6 +187,7 @@ const assertNoExpenses = async (
 	}
 	for (const category of categories) {
 		if (
+			// biome-ignore lint/performance/noAwaitInLoops: Stop at the first linked expense rather than starting every indexed lookup.
 			await ctx.db
 				.query("expenses")
 				.withIndex("by_categoryId", (q) => q.eq("categoryId", category._id))
@@ -254,7 +255,11 @@ const findOperation = async (
 		.unique();
 	// A reconnect for the same verified user is allowed; connectionId is provenance,
 	// never a way around requireAccess or a reason to strand a durable receipt.
-	if (!operation || operation.userId !== userId) {
+	if (
+		!operation ||
+		operation.userId !== userId ||
+		operation.expiresAt <= Date.now()
+	) {
 		return fail("RESOURCE_NOT_FOUND");
 	}
 	return operation;

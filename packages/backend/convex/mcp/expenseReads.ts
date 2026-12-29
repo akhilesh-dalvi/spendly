@@ -55,16 +55,17 @@ const validateFilters = async (
 	userId: Id<"users">,
 	input: ListInput
 ) => {
-	if (input.cycleId != null) {
+	if (input.cycleId !== null && input.cycleId !== undefined) {
 		await ownedExpenseEntity(ctx, userId, "expense_cycles", input.cycleId);
 	}
-	if (input.categoryId != null) {
+	if (input.categoryId !== null && input.categoryId !== undefined) {
 		await checkedCategory(ctx, userId, input.categoryId, false);
 	}
-	if (input.accountId != null) {
+	if (input.accountId !== null && input.accountId !== undefined) {
 		await checkedAccount(ctx, userId, input.accountId, false);
 	}
 	for (const tag of normalizedTags(input.tagIds)) {
+		// biome-ignore lint/performance/noAwaitInLoops: Validate selectors in order and stop at the first invalid tag.
 		await ownedExpenseEntity(ctx, userId, "tags", tag);
 	}
 };
@@ -166,6 +167,7 @@ export const list = internalQuery({
 		const expenses: ExpenseMetadata[] = [];
 		for (const row of page.page) {
 			// Validate ALL scanned amounts, dates and stored joins before filtering.
+			// biome-ignore lint/performance/noAwaitInLoops: Validate the bounded scan in order before admitting filtered expense rows.
 			const expense = await presentExpense(ctx, user._id, row);
 			if (matches(row, input)) {
 				expenses.push(expense);
@@ -271,6 +273,7 @@ export const choices = internalQuery({
 		}
 		const result: ExpenseChoice[] = [];
 		for (const row of page.page) {
+			// biome-ignore lint/performance/noAwaitInLoops: Validate each owned choice in order before applying filters.
 			const choice = await presentExpenseChoice(ctx, user._id, row, input.kind);
 			const name = choice.name.trim().toLowerCase();
 			const nameMatches =

@@ -54,7 +54,9 @@ const override = z
 			),
 	})
 	.refine(
-		(value) => value.currency === undefined || value.plannedAmount != null,
+		(value) =>
+			value.currency === undefined ||
+			(value.plannedAmount !== null && value.plannedAmount !== undefined),
 		"Currency requires an explicit non-null plannedAmount"
 	);
 export const prepareCycleCopySchema = z

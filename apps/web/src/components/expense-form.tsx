@@ -30,6 +30,7 @@ import {
 import { toast } from "sonner";
 import { z } from "zod";
 import { AccountTypeIcon } from "@/components/account-type-icon";
+import { useExpenseCreationAnalytics } from "@/components/analytics-consent-provider";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -53,6 +54,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { useCurrency } from "@/hooks/use-currency";
+import { getCurrencySymbol } from "@/lib/currencies";
 import { reportError } from "@/lib/report-error";
 
 const expenseSchema = z.object({
@@ -296,7 +298,7 @@ function ExpenseNoteField({
 			<Input
 				aria-describedby={isEditing ? descriptionId : undefined}
 				id="spentOn"
-				placeholder="What was this for? e.g., Lunch, Uber, Groceries"
+				placeholder="What was this for? e.g. Lunch, Uber, groceries"
 				{...props}
 			/>
 			{Boolean(isEditing) && (
@@ -319,8 +321,10 @@ export function ExpenseForm({
 	const updateExpense = useMutation(api.expenses.update);
 	const tags = useQuery(api.tags.list);
 	const user = useQuery(api.users.get);
-	const { format: formatCurrency } = useCurrency();
+	const { currency, format: formatCurrency } = useCurrency();
+	const currencySymbol = getCurrencySymbol(currency);
 	const isEditing = Boolean(expenseId);
+	useExpenseCreationAnalytics(isEditing);
 	const accountSelectionExplicit = useRef(
 		defaultValues?.accountId !== undefined
 	);
@@ -546,9 +550,23 @@ export function ExpenseForm({
 						<div className="space-y-2">
 							<Label htmlFor={field.name}>Amount</Label>
 							<div className="relative">
+								<span
+									aria-hidden="true"
+									className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-foreground text-sm"
+								>
+									{currencySymbol}
+								</span>
+								<span className="sr-only" id={`${field.name}-currency`}>
+									Amount in {currency}
+								</span>
 								<Input
+									aria-describedby={`${field.name}-currency`}
 									autoFocus
-									className=""
+									className={
+										currencySymbol.length > 1
+											? "pl-11 tabular-nums"
+											: "pl-7 tabular-nums"
+									}
 									id={field.name}
 									inputMode="decimal"
 									onBlur={field.handleBlur}
@@ -576,7 +594,9 @@ export function ExpenseForm({
 				<form.Field name="date">
 					{(field) => (
 						<div className="space-y-2">
-							<Label>Date</Label>
+							<p className="flex select-none items-center gap-2 font-medium text-sm leading-none">
+								Date
+							</p>
 							<DatePicker date={field.state.value} onDateChange={changeDate} />
 							<CyclePreview cycle={cycle} />
 							{cycle === null && <MissingCycleNotice isEditing={isEditing} />}

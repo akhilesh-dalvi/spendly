@@ -26,7 +26,10 @@
       "!**/.svelte-kit",
       "!**/wrangler.jsonc",
       "!**/.source",
-      "!**/convex/_generated"
+      "!**/convex/_generated",
+      "!**/*.md",
+      "!**/*.yaml",
+      "!**/*.yml"
     ]
   },
   "formatter": {
@@ -36,7 +39,8 @@
   "assist": {
     "actions": {
       "source": {
-        "organizeImports": "on"
+        "organizeImports": "on",
+        "useSortedKeys": "on"
       }
     }
   },
@@ -44,23 +48,33 @@
     "enabled": true,
     "rules": {
       "preset": "recommended",
+      "complexity": {
+        "noVoid": "error"
+      },
       "correctness": {
         "useExhaustiveDependencies": "info"
       },
       "nursery": {
-        "useSortedClasses": {
-          "level": "warn",
-          "fix": "safe",
-          "options": {
-            "functions": ["clsx", "cva", "cn"]
-          }
-        }
+        "useTailwindSortedClasses": "off"
+      },
+      "performance": {
+        "noBarrelFile": "error",
+        "noJsxPropsBind": "error",
+        "noNamespaceImport": "error"
       },
       "style": {
+        "noExcessiveClassesPerFile": "off",
         "noParameterAssign": "error",
         "useAsConstAssertion": "error",
         "useDefaultParameterLast": "error",
+        "useDomQuerySelector": "off",
         "useEnumInitializers": "error",
+        "useImportType": {
+          "level": "error",
+          "options": { "style": "auto" }
+        },
+        "useNamedCaptureGroup": "off",
+        "useUnicodeRegex": "off",
         "useSelfClosingElements": "error",
         "useSingleVarDeclarator": "error",
         "noUnusedTemplateLiteral": "error",
@@ -70,17 +84,19 @@
       }
     }
   },
-  "javascript": {
-    "formatter": {
-      "quoteStyle": "double"
-    }
-  },
-  "css": {
-    "parser": {
-      "tailwindDirectives": true
-    }
-  },
   "overrides": [
+    {
+      "includes": ["**/package.json"],
+      "assist": { "actions": { "source": { "useSortedKeys": "off" } } }
+    },
+    {
+      "includes": ["**/*.test.ts"],
+      "linter": { "rules": { "style": { "useThisInClassMethods": "off" } } }
+    },
+    {
+      "includes": ["apps/web/src/components/ui/**"],
+      "linter": { "rules": { "a11y": { "noLabelWithoutControl": "off" } } }
+    },
     {
       "includes": ["packages/backend/convex/mcp/**/*.ts", "!**/*.test.ts"],
       "linter": {
@@ -95,6 +111,16 @@
       }
     }
   ],
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "double"
+    }
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
+  },
   "extends": [
     "ultracite/biome/core",
     "ultracite/biome/next",

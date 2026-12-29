@@ -151,6 +151,7 @@ const selectedCategories = async (
 	}
 	const categories: Doc<"categories">[] = [];
 	for (const categoryId of input.selection.categoryIds) {
+		// biome-ignore lint/performance/noAwaitInLoops: Resolve the explicitly ordered selection and stop on the first invalid category.
 		const category = await owned(ctx, "categories", categoryId, userId);
 		if (category.cycleId !== sourceCycle._id) {
 			return rejectCycleCopy("CATEGORY_CYCLE_MISMATCH");
@@ -179,7 +180,9 @@ const hasMoney = (
 ) =>
 	(input.copyPlans &&
 		categories.some((category) => category.plannedAmount !== undefined)) ||
-	input.overrides.some((item) => item.plannedAmount != null);
+	input.overrides.some(
+		(item) => item.plannedAmount !== null && item.plannedAmount !== undefined
+	);
 const resolvePlan = (
 	category: Doc<"categories">,
 	override: CopyOverride | undefined,
@@ -206,7 +209,7 @@ const resolvePlan = (
 		return rejectCycleCopy("MONEY_CURRENCY_MISMATCH");
 	}
 	if (override?.plannedAmount !== undefined) {
-		plannedAmount = override.plannedAmount;
+		({ plannedAmount } = override);
 	}
 	if (plannedAmount !== null) {
 		verifyMoney({ amount: plannedAmount, currency });
@@ -284,6 +287,7 @@ export const resolveCycleCopy = async (
 	const copied: CycleCopyProposal["categories"] = [];
 	for (const category of categories) {
 		copied.push(
+			// biome-ignore lint/performance/noAwaitInLoops: Validate each selected copy and record dependencies in order.
 			await resolveCopiedCategory(
 				ctx,
 				user,

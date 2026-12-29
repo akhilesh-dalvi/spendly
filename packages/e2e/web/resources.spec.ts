@@ -22,7 +22,7 @@ test("creates and edits a cycle and category with persisted planned totals throu
 		startDate: "2019-01-01",
 	});
 	await page.goto("/cycles/new");
-	await page.getByLabel("Cycle Name", { exact: true }).fill("Resource cycle");
+	await page.getByLabel("Cycle name", { exact: true }).fill("Resource cycle");
 	await page.getByRole("button", { exact: true, name: "Create Cycle" }).click();
 	await expect(page).toHaveURL(CYCLE_DETAIL_URL);
 	await expect(
@@ -43,11 +43,11 @@ test("creates and edits a cycle and category with persisted planned totals throu
 		startDate: `${month}-01`,
 	});
 	await page.goto(`/cycles/${cycle._id}/edit`);
-	await expect(page.getByLabel("Cycle Name", { exact: true })).toHaveValue(
+	await expect(page.getByLabel("Cycle name", { exact: true })).toHaveValue(
 		"Resource cycle"
 	);
 	await page
-		.getByLabel("Cycle Name", { exact: true })
+		.getByLabel("Cycle name", { exact: true })
 		.fill("Resource cycle revised");
 	await page.getByRole("button", { exact: true, name: "Save Changes" }).click();
 	await expect(page).toHaveURL(CYCLE_DETAIL_URL);
@@ -135,24 +135,23 @@ test("creates, renames and removes an unused global tag through Web", async ({
 	// the desktop management path once; preferences cover narrow keyboard use.
 	await page.setViewportSize({ height: 900, width: 1280 });
 	await page.goto("/data/tags");
-	await page.getByRole("button", { exact: true, name: "New Tag" }).click();
-	const creator = page.getByRole("dialog", { exact: true, name: "Create Tag" });
+	await page.getByRole("button", { exact: true, name: "New tag" }).click();
+	const creator = page.getByRole("dialog", { exact: true, name: "Create tag" });
 	await creator
-		.getByLabel("Tag Name", { exact: true })
+		.getByLabel("Tag name", { exact: true })
 		.fill("Resource errands");
 	await creator
-		.getByRole("button", { exact: true, name: "Create Tag" })
+		.getByRole("button", { exact: true, name: "Create tag" })
 		.click();
 	await expect(creator).toBeHidden();
 	const row = page
 		.getByRole("row")
 		.filter({ has: page.getByText("Resource errands", { exact: true }) });
 	await expect(row.getByText("0 expenses", { exact: true })).toBeVisible();
-	await row.getByRole("button").click();
-	await page.getByRole("menuitem", { exact: true, name: "Edit" }).click();
-	const editor = page.getByRole("dialog", { exact: true, name: "Edit Tag" });
+	await row.click();
+	const editor = page.getByRole("dialog", { exact: true, name: "Edit tag" });
 	await editor
-		.getByLabel("Tag Name", { exact: true })
+		.getByLabel("Tag name", { exact: true })
 		.fill("Resource errands revised");
 	await editor
 		.getByRole("button", { exact: true, name: "Save Changes" })
@@ -165,8 +164,12 @@ test("creates, renames and removes an unused global tag through Web", async ({
 	await expect(revised).toBeVisible();
 	const tags = await user.query(api.tags.list, {});
 	expect(tags.map((tag) => tag.name)).toEqual(["Resource errands revised"]);
-	await revised.getByRole("button").click();
-	await page.getByRole("menuitem", { exact: true, name: "Delete" }).click();
+	await revised.click();
+	await editor.getByRole("button", { exact: true, name: "Delete" }).click();
+	await page
+		.getByRole("alertdialog", { exact: true, name: "Delete tag?" })
+		.getByRole("button", { exact: true, name: "Delete" })
+		.click();
 	await expect(
 		page.getByRole("heading", { exact: true, name: "No tags found" })
 	).toBeVisible();
@@ -189,10 +192,11 @@ test("creates and edits a custom account type, then archives and reactivates it 
 		.getByRole("button", { exact: true, name: "Create type" })
 		.click();
 	await expect(creator).toBeHidden();
-	await page
-		.getByRole("button", { exact: true, name: "Manage Resource reserve" })
+	// Narrow screens list the same types instead of showing a table.
+	const rows = page.getByRole("row").or(page.getByRole("listitem"));
+	await rows
+		.filter({ has: page.getByText("Resource reserve", { exact: true }) })
 		.click();
-	await page.getByRole("menuitem", { exact: true, name: "Edit" }).click();
 	const editor = page.getByRole("dialog", {
 		exact: true,
 		name: "Edit account type",
@@ -215,13 +219,12 @@ test("creates and edits a custom account type, then archives and reactivates it 
 	}
 	expect(type.balanceNature).toBe("asset");
 	expect(type.color?.toUpperCase()).toBe("#14B8A6");
-	await page
-		.getByRole("button", {
-			exact: true,
-			name: "Manage Resource reserve revised",
-		})
-		.click();
-	await page.getByRole("menuitem", { exact: true, name: "Archive" }).click();
+	const row = rows.filter({
+		has: page.getByText("Resource reserve revised", { exact: true }),
+	});
+	await expect(row.getByText("Archived", { exact: true })).toHaveCount(0);
+	await row.click();
+	await editor.getByRole("button", { exact: true, name: "Archive" }).click();
 	const confirmation = page.getByRole("alertdialog", {
 		exact: true,
 		name: "Archive Resource reserve revised?",
@@ -230,37 +233,33 @@ test("creates and edits a custom account type, then archives and reactivates it 
 		.getByRole("button", { exact: true, name: "Archive type" })
 		.click();
 	await expect(confirmation).toBeHidden();
-	const card = page.getByRole("listitem").filter({
-		has: page.getByRole("button", {
-			exact: true,
-			name: "Manage Resource reserve revised",
-		}),
+	const reactivate = editor.getByRole("button", {
+		exact: true,
+		name: "Reactivate",
 	});
-	await expect(card.getByText("Archived", { exact: true })).toBeVisible();
+	await expect(reactivate).toBeEnabled();
 	expect(
 		(await user.query(api.accountTypes.list, {})).some(
 			(candidate) => candidate._id === type._id
 		)
 	).toBe(false);
-	await card
-		.getByRole("button", {
-			exact: true,
-			name: "Manage Resource reserve revised",
-		})
-		.click();
-	await page.getByRole("menuitem", { exact: true, name: "Reactivate" }).click();
+	await page.keyboard.press("Escape");
+	await expect(row.getByText("Archived", { exact: true })).toBeVisible();
+	await row.click();
+	await reactivate.click();
 	await expect(
-		card.getByText("Available for accounts", { exact: true })
-	).toBeVisible();
+		editor.getByRole("button", { exact: true, name: "Archive" })
+	).toBeEnabled();
+	await page.keyboard.press("Escape");
+	await expect(row.getByText("Archived", { exact: true })).toHaveCount(0);
 	expect(
 		(await user.query(api.accountTypes.list, {})).find(
 			(candidate) => candidate._id === type._id
 		)
 	).toMatchObject({ isArchived: false });
 	await page.reload();
-	await expect(
-		card.getByText("Available for accounts", { exact: true })
-	).toBeVisible();
+	await expect(row).toBeVisible();
+	await expect(row.getByText("Archived", { exact: true })).toHaveCount(0);
 });
 
 publicTest(
@@ -279,11 +278,19 @@ publicTest(
 			exact: true,
 			name: "Open Menu",
 		});
-		await openMenu.focus();
-		await openMenu.press("Enter");
-		await expect(
-			page.getByRole("button", { exact: true, name: "Close Menu" })
-		).toHaveAttribute("aria-expanded", "true");
+		const closeMenu = page.getByRole("button", {
+			exact: true,
+			name: "Close Menu",
+		});
+		// The server-rendered button is visible before React handles its key presses.
+		await expect(async () => {
+			if (await openMenu.isVisible()) {
+				await openMenu.press("Enter", { timeout: 1000 });
+			}
+			await expect(closeMenu).toHaveAttribute("aria-expanded", "true", {
+				timeout: 1000,
+			});
+		}).toPass({ timeout: 15_000 });
 		await page.keyboard.press("Escape");
 		await expect(openMenu).toHaveAttribute("aria-expanded", "false");
 		await openMenu.press("Enter");

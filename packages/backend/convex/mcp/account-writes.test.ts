@@ -147,13 +147,13 @@ const fixture = async () => {
 	});
 	let serial = 0;
 	const connect = async (writable = true, userId = ids.userId) => {
-		serial++;
+		serial += 1;
 		const tokenHash = serial.toString().padStart(64, "a");
 		const connectionId = await t.run(async (ctx) => {
 			const scopes: McpScope[] = writable
 				? [READ_SCOPE, WRITE_SCOPE]
 				: [READ_SCOPE];
-			const connectionId = await ctx.db.insert("mcp_connections", {
+			const insertedConnectionId = await ctx.db.insert("mcp_connections", {
 				clientId: ids.clientId,
 				createdAt: Date.now(),
 				expiresAt: Date.now() + OPERATION_RETENTION_MS * 2,
@@ -164,13 +164,13 @@ const fixture = async () => {
 				userId,
 			});
 			await ctx.db.insert("mcp_oauth_tokens", {
-				connectionId,
+				connectionId: insertedConnectionId,
 				expiresAt: Date.now() + OPERATION_RETENTION_MS * 2,
 				kind: "access",
 				scopes,
 				tokenHash,
 			});
-			return connectionId;
+			return insertedConnectionId;
 		});
 		return { connectionId, credential: { resource: RESOURCE, tokenHash } };
 	};
@@ -407,6 +407,7 @@ describe("account operation admission", () => {
 		await f.prepare();
 		for (const value of ["false", "TRUE", "1", ""]) {
 			vi.stubEnv(`SPENDLY_MCP_${flag}_ENABLED`, value);
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			await expect(f.preflight()).rejects.toThrow("FEATURE_NOT_ENABLED");
 			await expect(f.prepare(f.create, 1)).rejects.toThrow(
 				"FEATURE_NOT_ENABLED"
@@ -488,6 +489,7 @@ describe("account operation admission", () => {
 				operation: "update_type" as const,
 			},
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			await expect(f.preflight(input)).rejects.toThrow("RESOURCE_NOT_FOUND");
 		}
 	});
@@ -715,6 +717,7 @@ describe("account metadata/default and type writes", () => {
 				operation: "set_default_account" as const,
 			},
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			await expect(f.prepare(input)).rejects.toThrow("ACCOUNT_ARCHIVED");
 		}
 		await f.t.run(async (ctx) => {
@@ -866,6 +869,7 @@ describe("account metadata/default and type writes", () => {
 			order: 41,
 		});
 		for (const name of [" CASH ", " travel card ", "OLD"]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				f.prepare({ balanceNature: "asset", name, operation: "create_type" }, 1)
 			).rejects.toThrow("INVALID_INPUT");
@@ -980,7 +984,8 @@ describe("capacity, concurrency, durable receipts and atomicity", () => {
 	it("allows the final account slot, then rejects overflow without another opening entry", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
-			for (let index = 2; index < MAX_ACCOUNTS - 1; index++) {
+			for (let index = 2; index < MAX_ACCOUNTS - 1; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("accounts", {
 					accountTypeId: f.typeId,
 					createdAt: Date.now(),
@@ -1006,7 +1011,8 @@ describe("capacity, concurrency, durable receipts and atomicity", () => {
 		const f = await fixture();
 		await f.prepare();
 		await f.t.run(async (ctx) => {
-			for (let index = 2; index < MAX_ACCOUNTS; index++) {
+			for (let index = 2; index < MAX_ACCOUNTS; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("accounts", {
 					accountTypeId: f.typeId,
 					createdAt: Date.now(),
@@ -1032,7 +1038,8 @@ describe("capacity, concurrency, durable receipts and atomicity", () => {
 	it("preflights restore capacity for ALL missing types without a partial seed; single create fits final slot", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
-			for (let index = 3; index < MAX_ACCOUNT_TYPES_PER_USER - 1; index++) {
+			for (let index = 3; index < MAX_ACCOUNT_TYPES_PER_USER - 1; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("account_types", {
 					balanceNature: "asset",
 					createdAt: Date.now(),
@@ -1068,7 +1075,8 @@ describe("capacity, concurrency, durable receipts and atomicity", () => {
 		const f = await fixture();
 		await f.prepare({ operation: "restore_default_types" });
 		await f.t.run(async (ctx) => {
-			for (let index = 3; index < MAX_ACCOUNT_TYPES_PER_USER - 1; index++) {
+			for (let index = 3; index < MAX_ACCOUNT_TYPES_PER_USER - 1; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("account_types", {
 					balanceNature: "asset",
 					createdAt: Date.now(),
@@ -1162,6 +1170,7 @@ describe("capacity, concurrency, durable receipts and atomicity", () => {
 				operation: "update_type" as const,
 			},
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			await expect(f.prepare(input)).rejects.toThrow("REVISION_CONFLICT");
 		}
 	});
@@ -1201,42 +1210,38 @@ describe("capacity, concurrency, durable receipts and atomicity", () => {
 		expect(await f.receipt()).toEqual(c);
 		expect(await f.commit()).toEqual(c);
 		vi.setSystemTime(p.expiresAt + 1);
-		expect(await f.receipt()).toEqual(c); // Until indexed maintenance deletes it.
+		await expect(f.receipt()).rejects.toThrow("RESOURCE_NOT_FOUND");
+		await expect(f.commit()).rejects.toThrow("RESOURCE_NOT_FOUND");
 		await f.t.run(async (ctx) => {
 			const expired = await ctx.db
 				.query("mcp_account_operations")
 				.withIndex("by_expiresAt", (q) => q.lte("expiresAt", Date.now()))
 				.take(10);
 			for (const row of expired) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.delete(row._id);
 			}
 		});
 		await expect(f.receipt()).rejects.toThrow("RESOURCE_NOT_FOUND");
 		expect((await f.entities()).ledger).toHaveLength(1);
 	});
-	it("expires pending proposals and persists known failure before any entity effect", async () => {
+	it("withholds expired proposals without writing a failure receipt or changing entities", async () => {
 		vi.useFakeTimers();
 		const f = await fixture();
 		const p = await f.prepare();
 		const before = await f.entities();
 		vi.setSystemTime(p.expiresAt);
-		expect(await f.receipt()).toMatchObject({
-			errorCode: "OPERATION_EXPIRED",
-			state: "expired",
-		});
-		expect(await f.commit()).toMatchObject({
-			errorCode: "OPERATION_EXPIRED",
-			state: "failed",
-		});
+		await expect(f.receipt()).rejects.toThrow("RESOURCE_NOT_FOUND");
+		await expect(f.commit()).rejects.toThrow("RESOURCE_NOT_FOUND");
 		expect(await f.entities()).toEqual(before);
 		expect((await f.records()).audits.map((row) => row.outcome)).toEqual([
 			"prepared",
-			"failed",
 		]);
 	});
 	it("limits active pending operations to 20, readonly preflight too; terminal failure releases a slot", async () => {
 		const f = await fixture();
-		for (let index = 0; index < MAX_PENDING_ACCOUNT_OPERATIONS; index++) {
+		for (let index = 0; index < MAX_PENDING_ACCOUNT_OPERATIONS; index += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			await f.prepare(f.create, index);
 		}
 		await expect(f.preflight()).rejects.toThrow("RESOURCE_LIMIT_EXCEEDED");
@@ -1331,6 +1336,7 @@ describe("capacity, concurrency, durable receipts and atomicity", () => {
 		expect(await f.records()).toEqual({ audits: [], operations: [] });
 		await f.prepare();
 		await f.commit();
+		// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 		for (const row of (await f.records()).audits) {
 			expect(Object.keys(row).sort()).toEqual([
 				"_creationTime",
@@ -1386,6 +1392,7 @@ describe("account receipt and batch byte budgets", () => {
 			{ operation: "restore_default_types" },
 		];
 		for (const [index, input] of commands.entries()) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			const prepared = await f.prepare(input, index);
 			expect(() =>
 				assertAccountProposalBudget(prepared.proposal, prepared.createdAt)

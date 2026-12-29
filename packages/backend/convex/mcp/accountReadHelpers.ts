@@ -214,7 +214,7 @@ export const presentAccountType = async (
 			return fail("DATA_INTEGRITY_ERROR");
 		}
 		if (index < ACCOUNT_TYPE_USAGE_LIMIT && account.isArchived) {
-			archived++;
+			archived += 1;
 		}
 	}
 	const complete = accounts.length <= ACCOUNT_TYPE_USAGE_LIMIT;

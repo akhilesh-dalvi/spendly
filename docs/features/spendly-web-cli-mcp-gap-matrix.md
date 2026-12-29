@@ -11,7 +11,7 @@ Web/CLI cells retain that baseline's feature definitions and existing deferrals;
 the MCP column is checked against the current contracts and handlers. This is a
 source snapshot, **not** a fresh browser audit of every baseline row, a deployment
 claim, or proof that no uncatalogued feature exists. No percentage-parity score
-is claimed. The older coverage manifest is stale, so it cannot certify completion.
+is claimed. The reconciled capability manifest checks the documented Web action inventory; it does not certify full parity or host acceptance.
 
 **MCP availability is local code only.** It remains subject to OAuth scopes,
 per-app permissions, rollout flags, ownership, evidence and resource limits.
@@ -89,9 +89,9 @@ decisions, not permission to implement, deploy, publish or change live records.
 - [ ] **G11: Add the missing Web/CLI timezone setting.** Expose the shared stored
   timezone through a general editor/command, reusing MCP's existing setting tools.
   Verification of existing relative dates/ranges belongs under 🧪 G08 below.
-- [ ] **R05/R06: Repair known mapping and lint failures.** Reconcile stale capability
-  mappings and fix remaining source/test lint diagnostics without lowering gates
-  or blanket unsafe fixes. Running checks alone is validation, not this code task.
+- [ ] **R05/R06: Verify integration gates against the review head.** The capability
+  manifest was reconciled with the updated baseline inventory. Record release-gate
+  and host evidence separately; a clean source audit is not rollout approval.
 
 ### P2 — Useful code improvements after connecting
 

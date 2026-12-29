@@ -1,6 +1,9 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
-import { EXPENSE_EDIT_NOTICE } from "./expenseEditContracts";
+import {
+	EXPENSE_EDIT_NOTICE,
+	LEGACY_EXPENSE_EDIT_NOTICE,
+} from "./expenseEditContracts";
 
 const nullableString = v.union(v.string(), v.null());
 const nullableNumber = v.union(v.number(), v.null());
@@ -72,6 +75,9 @@ export const expenseEditProposalValidator = v.object({
 			),
 			delta: v.number(),
 			expectedRevision: v.number(),
+			ledgerEntries: v.optional(
+				v.array(v.object({ amount: v.number(), date: v.string() }))
+			),
 			resultingRevision: v.number(),
 		})
 	),
@@ -89,7 +95,10 @@ export const expenseEditProposalValidator = v.object({
 		)
 	),
 	financial: v.boolean(),
-	notice: v.literal(EXPENSE_EDIT_NOTICE),
+	notice: v.union(
+		v.literal(EXPENSE_EDIT_NOTICE),
+		v.literal(LEGACY_EXPENSE_EDIT_NOTICE)
+	),
 	warnings: v.array(
 		v.object({ code: v.literal("NEGATIVE_BALANCE"), message: v.string() })
 	),

@@ -67,17 +67,12 @@ const accounts = [source, savings, wallet, archived];
 const CURRENT_BALANCE = /Current Spendly balance/;
 const RESULTING_BALANCE = /The resulting balance will be/;
 const INELIGIBLE_DESTINATIONS = /Checking|Old savings/;
-const renderActions = (
-	account = source,
-	presentation: "buttons" | "menu" = "buttons",
-	candidates = accounts
-) =>
+const renderActions = (account = source, candidates = accounts) =>
 	render(
 		<AccountActionDialogs
 			account={account}
 			accounts={candidates}
 			defaultCurrency="USD"
-			presentation={presentation}
 		/>
 	);
 
@@ -95,22 +90,16 @@ describe("AccountActionDialogs", () => {
 		expect(mocks.transfer).not.toHaveBeenCalled();
 	});
 
-	it("opens the real dropdown, cancels adjustments and transfers without mutations", async () => {
+	it("cancels adjustments and transfers without mutations", async () => {
 		const user = userEvent.setup();
-		renderActions(source, "menu");
-		await user.click(
-			screen.getByRole("button", { name: "Actions for Checking" })
-		);
-		await user.click(screen.getByRole("menuitem", { name: "Adjust balance" }));
+		renderActions();
+		await user.click(screen.getByRole("button", { name: "Adjust balance" }));
 		expect(
 			screen.getByRole("dialog", { name: "Adjust Checking" })
 		).toBeVisible();
 		await user.click(screen.getByRole("button", { name: "Cancel" }));
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-		await user.click(
-			screen.getByRole("button", { name: "Actions for Checking" })
-		);
-		await user.click(screen.getByRole("menuitem", { name: "Transfer" }));
+		await user.click(screen.getByRole("button", { name: "Transfer" }));
 		await user.keyboard("{Escape}");
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 		expect(mocks.adjust).not.toHaveBeenCalled();
@@ -273,7 +262,7 @@ describe("AccountActionDialogs", () => {
 
 	it("explains unavailable destinations when only the source and archived accounts exist", async () => {
 		const user = userEvent.setup();
-		renderActions(source, "buttons", [source, archived]);
+		renderActions(source, [source, archived]);
 		await user.click(screen.getByRole("button", { name: "Transfer" }));
 		expect(
 			screen.getByText("Create another active account before transferring.")

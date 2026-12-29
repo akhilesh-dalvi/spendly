@@ -88,7 +88,7 @@ export const categoryWriteCommandSchema = z
 			(command.operation === "create_category" ||
 				command.operation === "update_category") &&
 			command.currency !== undefined &&
-			command.plannedAmount == null
+			(command.plannedAmount === null || command.plannedAmount === undefined)
 		) {
 			ctx.addIssue({
 				code: "custom",
@@ -244,7 +244,7 @@ export const compactCategoryReceipt = (
 		return compact.data;
 	}
 	const metadata = categoryReceiptMetadataSchema.parse(full);
-	const result = metadata.result;
+	const { result } = metadata;
 	return categoryCompactReceiptSchema.parse({
 		...metadata,
 		proposalOmitted: true,

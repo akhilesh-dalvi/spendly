@@ -180,7 +180,7 @@ const decodeCursor = async (
 	credential: McpCredential,
 	userId: Id<"users">
 ): Promise<string | null> => {
-	if (cursor == null) {
+	if (cursor === null || cursor === undefined) {
 		return null;
 	}
 	let envelope: z.output<typeof cursorEnvelopeSchema>;
@@ -265,9 +265,9 @@ const normalizeName = (name: string) => name.trim().toLowerCase();
 /** Deterministic Levenshtein; 200 raw UTF-16 units can expand to 400 on lowercasing. */
 const editDistance = (left: string, right: string): number => {
 	let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
-	for (let row = 1; row <= left.length; row++) {
+	for (let row = 1; row <= left.length; row += 1) {
 		const current = [row];
-		for (let col = 1; col <= right.length; col++) {
+		for (let col = 1; col <= right.length; col += 1) {
 			current.push(
 				Math.min(
 					current[col - 1] + 1,
@@ -307,7 +307,7 @@ const selectionState = (
 	if (count > 1) {
 		return { ambiguous: true, selection: "ambiguous" as const };
 	}
-	if (!complete || cursor != null) {
+	if (!complete || (cursor !== null && cursor !== undefined)) {
 		return { ambiguous: null, selection: "unresolved" as const };
 	}
 	if (count === 0) {

@@ -96,7 +96,8 @@ const addExpenses = async (
 	values: ExpenseFields = {}
 ) =>
 	await f.t.run(async (ctx) => {
-		for (let index = 0; index < count; index++) {
+		for (let index = 0; index < count; index += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 			await ctx.db.insert("expenses", {
 				amount: 1,
 				createdAt: index,
@@ -125,6 +126,7 @@ describe("tag read authorization", () => {
 			}));
 		const before = await snapshot();
 		for (const read of reads(f)) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			expect(JSON.stringify(await read())).not.toMatch(PRIVATE_FIELDS);
 		}
 		expect(await snapshot()).toEqual(before);
@@ -135,6 +137,7 @@ describe("tag read authorization", () => {
 			const f = await fixture();
 			vi.stubEnv(`SPENDLY_MCP_${flag}_READS_ENABLED`, "false");
 			for (const read of reads(f)) {
+				// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 				await expect(read()).rejects.toThrow("FEATURE_NOT_ENABLED");
 			}
 		}
@@ -146,6 +149,7 @@ describe("tag read authorization", () => {
 			vi.stubEnv("SPENDLY_MCP_TAG_READS_ENABLED", flag);
 			expect(tagReadsEnabled()).toBe(false);
 			for (const read of reads(f)) {
+				// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 				await expect(read()).rejects.toThrow("FEATURE_NOT_ENABLED");
 			}
 		}
@@ -196,6 +200,7 @@ describe("tag read authorization", () => {
 			f.credential.resource = "https://other.test/mcp";
 		}
 		for (const read of reads(f)) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(read()).rejects.toThrow("AUTHENTICATION_REQUIRED");
 		}
 	});
@@ -204,6 +209,7 @@ describe("tag read authorization", () => {
 		const deleted = await addTag(f);
 		await f.t.run(async (ctx) => await ctx.db.delete(deleted));
 		for (const tagId of [f.foreignTagId, deleted, "not-an-id", f.userId]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				f.t.query(tagReadRefs.get, { ...f.credential, tagId })
 			).rejects.toThrow("RESOURCE_NOT_FOUND");
@@ -304,6 +310,7 @@ describe("tag metadata and discovery", () => {
 			const f = await fixture();
 			await f.t.run(async (ctx) => await ctx.db.patch(f.tagId, { name }));
 			for (const read of reads(f)) {
+				// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 				await expect(read()).rejects.toThrow(
 					name.length > 200 ? "RESOURCE_LIMIT_EXCEEDED" : "DATA_INTEGRITY_ERROR"
 				);
@@ -344,7 +351,8 @@ describe("tag metadata and discovery", () => {
 	it("rejects a >32KiB UTF-8 page rather than silently dropping or truncating rows", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
-			for (let index = 0; index < 49; index++) {
+			for (let index = 0; index < 49; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("tags", {
 					createdAt: index + 2,
 					name: "界".repeat(200),
@@ -372,7 +380,8 @@ describe("indexed tag pagination", () => {
 		const f = await fixture();
 		const lastId = await f.t.run(async (ctx) => {
 			let last: Id<"tags"> = f.tagId;
-			for (let index = 0; index < 525; index++) {
+			for (let index = 0; index < 525; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				last = await ctx.db.insert("tags", {
 					createdAt: index + 2,
 					name: index === 524 ? "Late TARGET" : "Ordinary",
@@ -384,7 +393,8 @@ describe("indexed tag pagination", () => {
 		let cursor: string | null = null;
 		let scanned = 0;
 		const matches: string[] = [];
-		for (let index = 0; index < 11; index++) {
+		for (let index = 0; index < 11; index += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: Read each page in sequence using the preceding cursor or fixture state.
 			const page: TagPage = await f.t.query(tagReadRefs.list, {
 				...f.credential,
 				cursor,
@@ -433,7 +443,8 @@ describe("indexed tag pagination", () => {
 		);
 		const seen: string[] = [];
 		let cursor: string | null = null;
-		for (let index = 0; index < 4; index++) {
+		for (let index = 0; index < 4; index += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: Read each page in sequence using the preceding cursor or fixture state.
 			const page: TagPage = await f.t.query(tagReadRefs.list, {
 				...f.credential,
 				cursor,
@@ -466,6 +477,7 @@ describe("indexed tag pagination", () => {
 			{ mode: "partial" as const, query: "travel" },
 			{ query: "travel", sort: "created_desc" as const },
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				f.t.query(tagReadRefs.list, { ...f.credential, cursor, ...selectors })
 			).rejects.toThrow("INVALID_INPUT");
@@ -475,6 +487,7 @@ describe("indexed tag pagination", () => {
 			`${cursor}x`,
 			JSON.stringify({ payload: "{}", signature: "a".repeat(64) }),
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				f.t.query(tagReadRefs.list, { ...f.credential, cursor: invalid })
 			).rejects.toThrow("INVALID_INPUT");
@@ -542,7 +555,8 @@ describe("user-wide tag usage", () => {
 				startingBalance: 0,
 				userId: f.userId,
 			});
-			for (let index = 0; index < 2; index++) {
+			for (let index = 0; index < 2; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				const cycleId = await ctx.db.insert("expense_cycles", {
 					createdAt: index,
 					endDate: "2026-02-01",
@@ -622,7 +636,8 @@ describe("user-wide tag usage", () => {
 	it("computes one shared scan for 50 tags and caches owned reference validation across 1000 expenses", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
-			for (let index = 0; index < 49; index++) {
+			for (let index = 0; index < 49; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("tags", {
 					createdAt: index + 2,
 					name: `T${index}`,
@@ -703,6 +718,7 @@ describe("user-wide tag usage", () => {
 					? "RESOURCE_LIMIT_EXCEEDED"
 					: "DATA_INTEGRITY_ERROR";
 			for (const read of reads(f)) {
+				// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 				await expect(read()).rejects.toThrow(code);
 			}
 			await expect(
@@ -731,6 +747,7 @@ describe("user-wide tag usage", () => {
 			).size
 		).toBe(0);
 		for (const tagIds of ["not-an-array", {}, [null], [1]]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(usageFor([{ tagIds, userId: f.userId }])).rejects.toThrow(
 				"DATA_INTEGRITY_ERROR"
 			);

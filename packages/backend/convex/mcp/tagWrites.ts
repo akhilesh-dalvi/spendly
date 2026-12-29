@@ -81,7 +81,11 @@ const findOperation = async (
 		.query("mcp_tag_operations")
 		.withIndex("by_operationId", (q) => q.eq("operationId", operationId))
 		.unique();
-	if (!operation || operation.userId !== userId) {
+	if (
+		!operation ||
+		operation.userId !== userId ||
+		operation.expiresAt <= Date.now()
+	) {
 		return fail("RESOURCE_NOT_FOUND");
 	}
 	return operation;

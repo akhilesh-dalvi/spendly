@@ -67,6 +67,17 @@ const parseBackendError = (error: unknown): CliError | null => {
 	if (!isConvexError(error)) {
 		return null;
 	}
+	if (
+		error.data === "UNAUTHENTICATED" ||
+		error.data === "User not found" ||
+		error.data === "ANALYTICS_SUBJECT_CHANGED"
+	) {
+		return new CliError(
+			"AUTHENTICATION_REQUIRED",
+			"Sign in to the intended Spendly account and try again",
+			{ cause: error }
+		);
+	}
 	const parsed = backendErrorSchema.safeParse(error.data);
 	if (!(parsed.success && isCliErrorCode(parsed.data.code))) {
 		return new CliError("INTERNAL_ERROR", "The backend request failed", {

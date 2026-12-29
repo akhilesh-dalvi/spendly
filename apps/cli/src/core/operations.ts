@@ -628,6 +628,27 @@ export const operationDefinitions = {
 			name: z.string(),
 		}),
 	},
+	"analytics.status": {
+		functionName: "consent:get",
+		inputSchema: noArgumentsSchema,
+		mode: "query",
+		outputSchema: z.object({
+			allowed: z.boolean(),
+			decision: z.enum(["unknown", "granted", "denied", "withdrawn"]),
+			generation: z.number().nullable(),
+			noticeVersion: z.string().nullable(),
+			requiredNoticeVersion: z.string(),
+			stale: z.boolean(),
+			subject: z.string().min(1).nullable(),
+			updatedAt: z.number().nullable(),
+		}),
+	},
+	"analytics.withdraw": {
+		functionName: "consent:withdraw",
+		inputSchema: z.object({ expectedSubject: idSchema }).strict(),
+		mode: "mutation",
+		outputSchema: z.null(),
+	},
 	"categories.create": {
 		commit: true,
 		functionName: "cli/v1/resources:createCategory",
@@ -1358,6 +1379,13 @@ export const createSpendlyOperations = (
 				error instanceof CliError &&
 				error.code === "NETWORK_ERROR"
 			) {
+				if (name === "analytics.withdraw") {
+					throw new CliError(
+						"NETWORK_ERROR",
+						"Withdrawal outcome is uncertain; check analytics status or repeat analytics withdraw",
+						{ cause: error, details: { outcome: "unknown" }, retryable: true }
+					);
+				}
 				throw toUncertainMutationError(error, name, parsedInput);
 			}
 			throw error;

@@ -1,5 +1,7 @@
 import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
+// The hoisted mock captures the actual proxy callback to verify route wiring.
+import "../proxy";
 
 type Handler = (
 	auth: () => Promise<{ userId: string | null }>,
@@ -18,9 +20,6 @@ vi.mock("@clerk/nextjs/server", async (importOriginal) => {
 		},
 	};
 });
-
-// Import the actual proxy so these assertions cover its route matcher wiring.
-import "../proxy";
 
 const request = (path: string, userId: string | null = null) => {
 	if (!captured.handler) {

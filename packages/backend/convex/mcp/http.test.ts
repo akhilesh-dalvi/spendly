@@ -75,15 +75,13 @@ describe("MCP HTTP foundation", () => {
 	it("rejects ID/session JWT strings, forged credentials and foreign browser origins", async () => {
 		const { t, token } = await fixture();
 		for (const bearer of ["header.payload.signature", "b".repeat(43)]) {
-			expect(
-				(
-					await t.fetch("/mcp", {
-						body: "{}",
-						headers: { Authorization: `Bearer ${bearer}` },
-						method: "POST",
-					})
-				).status
-			).toBe(401);
+			// biome-ignore lint/performance/noAwaitInLoops: Check each rejected request in order against the shared fixture.
+			const response = await t.fetch("/mcp", {
+				body: "{}",
+				headers: { Authorization: `Bearer ${bearer}` },
+				method: "POST",
+			});
+			expect(response.status).toBe(401);
 		}
 		expect(
 			(

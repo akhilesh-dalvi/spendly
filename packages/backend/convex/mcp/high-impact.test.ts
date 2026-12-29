@@ -220,10 +220,10 @@ const fixture = async () => {
 		scopes: McpScope[] = allScopes,
 		userId = ids.userId
 	) => {
-		serial++;
+		serial += 1;
 		const tokenHash = serial.toString().padStart(64, "b");
 		const connectionId = await t.run(async (ctx) => {
-			const connectionId = await ctx.db.insert("mcp_connections", {
+			const insertedConnectionId = await ctx.db.insert("mcp_connections", {
 				clientId: ids.clientId,
 				createdAt: Date.now(),
 				expiresAt: Date.now() + 2 * OPERATION_RETENTION_MS,
@@ -234,22 +234,22 @@ const fixture = async () => {
 				userId,
 			});
 			await ctx.db.insert("mcp_oauth_tokens", {
-				connectionId,
+				connectionId: insertedConnectionId,
 				expiresAt: Date.now() + 2 * OPERATION_RETENTION_MS,
 				kind: "access",
 				scopes,
 				tokenHash,
 			});
-			return connectionId;
+			return insertedConnectionId;
 		});
 		return { connectionId, credential: { resource: RESOURCE, tokenHash } };
 	};
 	const { credential, connectionId } = await connect();
-	const prepare = async (input: HighImpactCommand, serial = 0) =>
+	const prepare = async (input: HighImpactCommand, attemptIndex = 0) =>
 		await t.mutation(highImpactRefs.prepare, {
 			...credential,
 			input,
-			operationId: opId(serial),
+			operationId: opId(attemptIndex),
 		});
 	const view = async (operationId = opId()) =>
 		await t.run(
@@ -681,6 +681,7 @@ describe("approval and access boundaries", () => {
 						operationId: opId(),
 					}),
 			]) {
+				// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 				await expect(call()).rejects.toThrow();
 			}
 			expect(await f.operation()).toBeNull();
@@ -870,6 +871,7 @@ describe("approval and access boundaries", () => {
 			"CYCLE_COPY",
 		]) {
 			vi.stubEnv(`SPENDLY_MCP_${flag}_ENABLED`, "TRUE");
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(f.receipt()).rejects.toThrow("FEATURE_NOT_ENABLED");
 			await expect(f.commit()).rejects.toThrow("FEATURE_NOT_ENABLED");
 			await expect(f.view()).rejects.toThrow("FEATURE_NOT_ENABLED");
@@ -1254,6 +1256,7 @@ describe("complete dependency ranges and additional safety edges", () => {
 		];
 		const before = await f.entities();
 		for (const input of inputs) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				f.t.query(highImpactRefs.preflight, { ...foreign.credential, input })
 			).rejects.toThrow("RESOURCE_NOT_FOUND");
@@ -1304,11 +1307,12 @@ describe("complete dependency ranges and additional safety edges", () => {
 		async (operation) => {
 			const f = await fixture();
 			await f.t.run(async (ctx) => {
-				for (let index = 0; index < 1000; index++) {
+				for (let index = 0; index < 1000; index += 1) {
 					if (
 						operation === "delete_cycle" ||
 						operation === "delete_category_type"
 					) {
+						// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 						await ctx.db.insert("categories", {
 							categoryTypeId:
 								operation === "delete_category_type"
@@ -1462,6 +1466,7 @@ describe("complete dependency ranges and additional safety edges", () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
 			for (const amount of [-0.3, 0.3]) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("account_transactions", {
 					accountId: f.otherAccountId,
 					amount,
@@ -1615,7 +1620,8 @@ describe("budgets, atomicity and recovery", () => {
 	});
 	it("caps active preparations at 20 before new operation persistence", async () => {
 		const f = await fixture();
-		for (let index = 0; index < 20; index++) {
+		for (let index = 0; index < 20; index += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			await f.prepare(f.reconcile(), index);
 		}
 		await expect(
@@ -1635,7 +1641,8 @@ describe("budgets, atomicity and recovery", () => {
 	it("fails full user tag-history scans closed at 1001 and never silently edits a prefix", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
-			for (let index = 0; index < 1000; index++) {
+			for (let index = 0; index < 1000; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("expenses", {
 					amount: 1,
 					createdAt: Date.now(),
@@ -1656,7 +1663,8 @@ describe("budgets, atomicity and recovery", () => {
 	it("rejects oversized exact cycle impact before mint/effects and validates worst-case terminal budget", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
-			for (let index = 0; index < 100; index++) {
+			for (let index = 0; index < 100; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("categories", {
 					createdAt: Date.now(),
 					cycleId: f.emptyCycleId,

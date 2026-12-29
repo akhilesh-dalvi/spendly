@@ -152,8 +152,9 @@ type Fixture = Awaited<ReturnType<typeof fixture>>;
 const bulk = async (f: Fixture, count: number, late = false) =>
 	await f.t.run(async (ctx) => {
 		const ids: Id<"expenses">[] = [];
-		for (let index = 0; index < count; index++) {
+		for (let index = 0; index < count; index += 1) {
 			ids.push(
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("expenses", {
 					amount: (count - index) / 100,
 					createdAt: index,
@@ -277,6 +278,7 @@ describe("expense access boundaries", () => {
 				"tags",
 			] as const) {
 				const choices = expenseChoicesPageSchema.parse(
+					// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 					await f.t.query(expenseReadRefs.choices, {
 						...f.credential,
 						kind,
@@ -294,6 +296,7 @@ describe("expense access boundaries", () => {
 				"mcp_audit",
 			] as const) {
 				expect(
+					// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 					await f.t.run(async (ctx) => await ctx.db.query(table).collect())
 				).toEqual([]);
 			}
@@ -411,6 +414,7 @@ describe("expense access boundaries", () => {
 		const missing = await f.add();
 		await f.t.run(async (ctx) => await ctx.db.delete(missing));
 		for (const expenseId of [foreign, missing, f.userId, "invalid"]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				f.t.query(expenseReadRefs.get, { ...f.credential, expenseId })
 			).rejects.toThrow("RESOURCE_NOT_FOUND");
@@ -434,6 +438,7 @@ describe("expense access boundaries", () => {
 				async (ctx) => await ctx.db.patch(foreign, { userId: f.foreignUserId })
 			);
 			for (const value of [foreign, "missing", f.userId]) {
+				// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 				await expect(
 					f.t.query(expenseReadRefs.list, {
 						...f.credential,
@@ -513,6 +518,7 @@ describe("expense filters and stable index ordering", () => {
 			const seen: string[] = [];
 			let cursor: string | null = null;
 			do {
+				// biome-ignore lint/performance/noAwaitInLoops: Read each page in sequence using the preceding cursor or fixture state.
 				const page: ExpensePage = await f.t.query(expenseReadRefs.list, {
 					...f.credential,
 					currency: "USD",
@@ -535,6 +541,7 @@ describe("expense filters and stable index ordering", () => {
 		const earlier = await f.add({ amount: 100, createdAt: 1 });
 		const nextDate = await f.add({ createdAt: 0, date: "2026-03-02" });
 		for (const sort of ["date_asc", "date_desc"] as const) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			const page = await f.t.query(expenseReadRefs.list, {
 				...f.credential,
 				sort,
@@ -554,6 +561,7 @@ describe("expense filters and stable index ordering", () => {
 			let cursor: string | null = null;
 			let scanned = 0;
 			do {
+				// biome-ignore lint/performance/noAwaitInLoops: Read each page in sequence using the preceding cursor or fixture state.
 				const page: ExpensePage = await f.t.query(expenseReadRefs.list, {
 					...f.credential,
 					cursor,
@@ -649,6 +657,7 @@ describe("expense cursor integrity", () => {
 			{ currency: "USD" },
 			{ sort: "date_desc" as const },
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				f.t.query(expenseReadRefs.list, { ...args, ...change, cursor })
 			).rejects.toThrow("INVALID_INPUT");
@@ -690,6 +699,7 @@ describe("expense cursor integrity", () => {
 			JSON.stringify({ ...envelope, signature: "0".repeat(64) }),
 			"x".repeat(8193),
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				f.t.query(expenseReadRefs.list, { ...args, cursor })
 			).rejects.toThrow("INVALID_INPUT");
@@ -852,7 +862,8 @@ describe("stored expense monetary and join integrity", () => {
 			(await f.t.query(expenseReadRefs.get, { ...f.credential, expenseId }))
 				.expense.note
 		).toHaveLength(2000);
-		for (let index = 0; index < 6; index++) {
+		for (let index = 0; index < 6; index += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 			await f.add({ spentOn: "界".repeat(2000) });
 		}
 		await expect(f.t.query(expenseReadRefs.list, f.credential)).rejects.toThrow(
@@ -1002,6 +1013,7 @@ describe("bounded supporting setup choices", () => {
 	it("requires an owned cycle, validates account type joins and category type/cycle ownership", async () => {
 		const f = await fixture();
 		for (const cycleId of ["missing", f.userId]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				f.t.query(expenseReadRefs.choices, {
 					...f.credential,
@@ -1063,6 +1075,7 @@ describe("bounded supporting setup choices", () => {
 			{ mode: "partial" as const },
 			{ kind: "accounts" as const },
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				f.t.query(expenseReadRefs.choices, {
 					...args,
@@ -1148,7 +1161,8 @@ describe("bounded supporting setup choices", () => {
 	it("enforces the UTF-8 result bound for minimal choice pages without truncation", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
-			for (let index = 0; index < 50; index++) {
+			for (let index = 0; index < 50; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("tags", {
 					createdAt: index,
 					name: "界".repeat(200),

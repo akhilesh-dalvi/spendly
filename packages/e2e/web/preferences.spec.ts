@@ -58,27 +58,25 @@ test("currency and theme persist after reload on a narrow keyboard path @compati
 	).toBeVisible();
 	await expect(page.locator("html")).toHaveClass(DARK_CLASS);
 	await page.goto("/expenses");
-	await expect(
-		page.getByText("Loaded total", { exact: true }).locator("..")
-	).toHaveText("Loaded total€10.00");
+	await expect(page.getByText("1 expense", { exact: true })).toBeVisible();
 	await expect(
 		page
-			.getByRole("row")
+			.getByRole("listitem")
 			.filter({ hasText: "Preference currency expense" })
-			.getByRole("cell", { exact: true, name: "€10.00" })
+			.getByText("€10.00", { exact: true })
 	).toBeVisible();
 	// Both onboarding and regular accounts follow the user's display preference.
 	await page.goto(`/accounts/${seed.accountId}`);
 	await expect(
 		page
-			.getByText("Current", { exact: true })
+			.getByText("Current balance", { exact: true })
 			.locator("..")
 			.getByText("€1,000.00", { exact: true })
 	).toBeVisible();
 	await page.goto(`/accounts/${seed.destinationId}`);
 	await expect(
 		page
-			.getByText("Current", { exact: true })
+			.getByText("Current balance", { exact: true })
 			.locator("..")
 			.getByText("€200.00", { exact: true })
 	).toBeVisible();

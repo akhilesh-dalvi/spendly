@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ExpenseDateFilter } from "./expense-date-filter";
+import { DateRangePicker } from "@/components/date-filter";
 
 beforeEach(() => {
 	vi.useFakeTimers({ toFake: ["Date"] });
@@ -29,7 +29,7 @@ describe("expense date filter", () => {
 		vi.setSystemTime(new Date(2026, 10, 16, 12));
 		const onApply = vi.fn();
 		render(
-			<ExpenseDateFilter onApply={onApply} value={{ from: "", through: "" }} />
+			<DateRangePicker onApply={onApply} value={{ from: "", through: "" }} />
 		);
 		const interaction = userEvent.setup();
 		await interaction.click(screen.getByRole("button", { name: "Date range" }));
@@ -67,10 +67,7 @@ describe("expense date filter", () => {
 		async (label, from, through) => {
 			const onApply = vi.fn();
 			render(
-				<ExpenseDateFilter
-					onApply={onApply}
-					value={{ from: "", through: "" }}
-				/>
+				<DateRangePicker onApply={onApply} value={{ from: "", through: "" }} />
 			);
 			const interaction = userEvent.setup();
 			await interaction.click(
@@ -107,7 +104,7 @@ describe("expense date filter", () => {
 	it("supports preset keyboard selection and clears the preset indicator after manual edits", async () => {
 		const onApply = vi.fn();
 		render(
-			<ExpenseDateFilter onApply={onApply} value={{ from: "", through: "" }} />
+			<DateRangePicker onApply={onApply} value={{ from: "", through: "" }} />
 		);
 		const interaction = userEvent.setup();
 		await interaction.click(screen.getByRole("button", { name: "Date range" }));
@@ -143,7 +140,7 @@ describe("expense date filter", () => {
 		const onApply = vi.fn();
 		render(
 			<>
-				<ExpenseDateFilter
+				<DateRangePicker
 					onApply={onApply}
 					value={{ from: "2026-07-10", through: "" }}
 				/>
@@ -174,7 +171,7 @@ describe("expense date filter", () => {
 	it("refreshes Today after midnight and leaves a repeated preset selection intact", async () => {
 		const onApply = vi.fn();
 		render(
-			<ExpenseDateFilter onApply={onApply} value={{ from: "", through: "" }} />
+			<DateRangePicker onApply={onApply} value={{ from: "", through: "" }} />
 		);
 		const interaction = userEvent.setup();
 		await interaction.click(screen.getByRole("button", { name: "Date range" }));
@@ -203,7 +200,7 @@ describe("expense date filter", () => {
 			});
 			try {
 				render(
-					<ExpenseDateFilter
+					<DateRangePicker
 						onApply={vi.fn()}
 						value={{ from: "2026-11-01", through: "2026-11-30" }}
 					/>
@@ -249,12 +246,12 @@ describe("expense date filter", () => {
 	it("keeps typed edits private until Apply and supports keyboard submission", async () => {
 		const onApply = vi.fn();
 		render(
-			<ExpenseDateFilter onApply={onApply} value={{ from: "", through: "" }} />
+			<DateRangePicker onApply={onApply} value={{ from: "", through: "" }} />
 		);
 		const interaction = userEvent.setup();
 		expect(
 			screen.getByRole("button", { name: "Date range" })
-		).toHaveTextContent("All dates");
+		).toHaveTextContent("Date");
 		await interaction.click(screen.getByRole("button", { name: "Date range" }));
 		expect(screen.getAllByRole("grid")).toHaveLength(2);
 		await interaction.type(screen.getByLabelText("From"), "2026-07-10");
@@ -275,7 +272,7 @@ describe("expense date filter", () => {
 		const onApply = vi.fn();
 		render(
 			<>
-				<ExpenseDateFilter
+				<DateRangePicker
 					onApply={onApply}
 					value={{ from: "2026-07-10", through: "" }}
 				/>
@@ -300,7 +297,7 @@ describe("expense date filter", () => {
 	it("blocks malformed dates and reversed ranges with an accessible error", async () => {
 		const onApply = vi.fn();
 		render(
-			<ExpenseDateFilter onApply={onApply} value={{ from: "", through: "" }} />
+			<DateRangePicker onApply={onApply} value={{ from: "", through: "" }} />
 		);
 		const interaction = userEvent.setup();
 		await interaction.click(screen.getByRole("button", { name: "Date range" }));
@@ -331,7 +328,7 @@ describe("expense date filter", () => {
 		{ from: "", through: "2026-07-10" },
 	])("applies an open-ended range: %j", async (value) => {
 		const onApply = vi.fn();
-		render(<ExpenseDateFilter onApply={onApply} value={value} />);
+		render(<DateRangePicker onApply={onApply} value={value} />);
 		const interaction = userEvent.setup();
 		await interaction.click(screen.getByRole("button", { name: "Date range" }));
 		await interaction.click(screen.getByRole("button", { name: "Apply" }));
@@ -341,7 +338,7 @@ describe("expense date filter", () => {
 	it("selects an inclusive calendar range without applying it immediately", async () => {
 		const onApply = vi.fn();
 		render(
-			<ExpenseDateFilter onApply={onApply} value={{ from: "", through: "" }} />
+			<DateRangePicker onApply={onApply} value={{ from: "", through: "" }} />
 		);
 		const interaction = userEvent.setup();
 		await interaction.click(screen.getByRole("button", { name: "Date range" }));
@@ -366,7 +363,7 @@ describe("expense date filter", () => {
 		try {
 			const onApply = vi.fn();
 			render(
-				<ExpenseDateFilter
+				<DateRangePicker
 					onApply={onApply}
 					value={{ from: "2026-07-10", through: "2026-07-10" }}
 				/>

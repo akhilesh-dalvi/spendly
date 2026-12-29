@@ -74,6 +74,7 @@ const fixture = async () => {
 				"spendly:write",
 				"spendly:high-impact",
 			] as const;
+			// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 			const connectionId = await ctx.db.insert("mcp_connections", {
 				clientId,
 				createdAt: Date.now(),
@@ -103,6 +104,7 @@ const fixture = async () => {
 		const accounts: Id<"accounts">[] = [];
 		for (const name of ["Original", "Replacement"]) {
 			accounts.push(
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("accounts", {
 					accountTypeId,
 					createdAt: Date.now(),
@@ -787,6 +789,7 @@ describe("P10.04 bounded discovery and histories", () => {
 				throw new Error("Expected continuation cursor");
 			}
 			for (const tokenHash of ["1".repeat(64), "2".repeat(64)]) {
+				// biome-ignore lint/performance/noAwaitInLoops: Read each page in sequence using the preceding cursor or fixture state.
 				await expect(next(f, tokenHash, page.nextCursor)).rejects.toThrow(
 					"INVALID_INPUT"
 				);
@@ -796,7 +799,8 @@ describe("P10.04 bounded discovery and histories", () => {
 	it("report source overflow refuses even a tiny filtered result instead of presenting a complete subtotal", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
-			for (let index = 0; index < 1001; index++) {
+			for (let index = 0; index < 1001; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("categories", {
 					createdAt: Date.now(),
 					cycleId: f.cycleId,

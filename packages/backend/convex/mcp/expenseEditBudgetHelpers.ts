@@ -35,7 +35,9 @@ export const assertExpenseEditProposalBudget = (
 		result: {
 			changed: proposal.changed,
 			expenseId: MAX_ESCAPED_ID,
-			ledgerTransactionIds: [MAX_ESCAPED_ID, MAX_ESCAPED_ID],
+			ledgerTransactionIds: proposal.balances.flatMap(({ ledgerEntries }) =>
+				Array.from({ length: ledgerEntries?.length ?? 1 }, () => MAX_ESCAPED_ID)
+			),
 			revision: proposal.after.revision,
 			source: "mcp",
 		},

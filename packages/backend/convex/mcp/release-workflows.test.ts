@@ -303,9 +303,7 @@ for (const label of HOST_LABELS) {
 					arguments: { expectedRevision: 1, timezone: "UTC" },
 					name: "spendly_prepare_timezone",
 				});
-				operationId = receiptSchema.parse(
-					prepared.structuredContent
-				).operationId;
+				({ operationId } = receiptSchema.parse(prepared.structuredContent));
 				// Deliberately discard the successful reply, simulating response loss.
 				await client.callTool({
 					arguments: { operationIds: [operationId] },

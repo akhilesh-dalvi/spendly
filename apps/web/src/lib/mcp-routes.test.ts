@@ -74,14 +74,15 @@ vi.mock("react", async (importOriginal) => {
 		useEffect: (effect: () => (() => void) | undefined) => {
 			state.effects.push(effect);
 		},
-		useState: (initial: unknown) => {
-			const fallback = actual.useState(initial);
+		useState: (initialValue: unknown) => {
+			const fallback = actual.useState(initialValue);
 			if (!state.captureClient) {
 				return fallback;
 			}
-			const index = state.hookIndex++;
+			const index = state.hookIndex;
+			state.hookIndex += 1;
 			if (!(index in state.slots)) {
-				state.slots[index] = initial;
+				state.slots[index] = initialValue;
 			}
 			return [
 				state.slots[index],
@@ -120,11 +121,11 @@ vi.mock("@clerk/nextjs/server", () => ({
 				request: NextRequest
 			) => Promise<Response>
 		) =>
-		(request: NextRequest) =>
-			handler(async () => ({ userId: null }), request),
-	createRouteMatcher: (patterns: string[]) => (request: NextRequest) =>
+		(incoming: NextRequest) =>
+			handler(async () => ({ userId: null }), incoming),
+	createRouteMatcher: (patterns: string[]) => (incoming: NextRequest) =>
 		patterns.some((pattern) =>
-			new RegExp(`^${pattern}$`).test(request.nextUrl.pathname)
+			new RegExp(`^${pattern}$`).test(incoming.nextUrl.pathname)
 		),
 }));
 
@@ -191,6 +192,7 @@ describe("MCP authorization route", () => {
 			}),
 		]) {
 			const html = renderToStaticMarkup(
+				// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 				await AuthorizePage({
 					searchParams: Promise.resolve({
 						request: value,
@@ -210,6 +212,7 @@ describe("MCP authorization route", () => {
 			{ subject: "caller-subject" },
 		]) {
 			const html = renderToStaticMarkup(
+				// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 				await AuthorizePage({
 					searchParams: Promise.resolve({ request: initial, ...override }),
 				})
@@ -272,7 +275,7 @@ describe("MCP authorization route", () => {
 			expect(html).not.toContain(display.request);
 			expect(state.approve).not.toHaveBeenCalled();
 			expect(state.deny).not.toHaveBeenCalled();
-			const consent = state.consent;
+			const { consent } = state;
 			if (!consent) {
 				throw new Error("missing consent form");
 			}

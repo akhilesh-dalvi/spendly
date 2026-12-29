@@ -42,7 +42,7 @@ export const knownExpenseWriteFailure = (
 	const data: unknown = error.data;
 	let code: unknown = data;
 	if (data && typeof data === "object" && "code" in data) {
-		code = data.code;
+		({ code } = data);
 	}
 	const parsed = expenseWriteErrorCodeSchema.safeParse(code);
 	return parsed.success ? new ExpenseWriteFailure(parsed.data) : null;
@@ -234,8 +234,7 @@ const resolveCategory = async (
 	let evidence: unknown = null;
 	if (input.categoryId === undefined) {
 		const inferred = await inferCategory(ctx, userId, cycle, input, date);
-		category = inferred.category;
-		evidence = inferred.evidence;
+		({ category, evidence } = inferred);
 	} else {
 		category =
 			input.categoryId === null
@@ -335,7 +334,7 @@ export const resolveExpenseCreate = async (
 	if (account && input.currency !== undefined && input.currency !== currency) {
 		return rejectExpenseWrite("MONEY_CURRENCY_MISMATCH");
 	}
-	const amount = verifyMoney({ amount: input.amount, currency }).amount;
+	const { amount } = verifyMoney({ amount: input.amount, currency });
 	const balance = balanceFor(account, amount, currency);
 	const unassignedCurrencySource =
 		input.currency === undefined ? "user_default" : "explicit";

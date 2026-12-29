@@ -132,7 +132,12 @@ test("creates an expense through the UI and persists it and the wallet balance a
 		(await user.query(api.accounts.get, { accountId })).currentBalance
 	).toBe(981.25);
 	await page.goto(`/accounts/${accountId}`);
-	await expect(page.getByText("$981.25", { exact: true })).toBeVisible();
+	await expect(
+		page
+			.getByText("Current balance", { exact: true })
+			.locator("..")
+			.getByText("$981.25", { exact: true })
+	).toBeVisible();
 });
 
 test("saves a cycle-free expense from the Add Expense modal on a short viewport", async ({
@@ -551,7 +556,18 @@ test("changes the date across an exclusive cycle boundary, clears the previous c
 			(entry) => entry._id
 		)
 	).toEqual([expense._id]);
-	expect(await readExpenseFinancialState(user, seed)).toEqual(before);
+	// The charge moves to the new day by adding entries, never by rewriting one.
+	const afterMove = await readExpenseFinancialState(user, seed);
+	expect(afterMove).toMatchObject({
+		savings: before.savings,
+		savingsLedger: before.savingsLedger,
+		wallet: { currentBalance: before.wallet.currentBalance },
+	});
+	expect(afterMove.walletLedger).toEqual([
+		expect.objectContaining({ amount: -25, date: boundary }),
+		expect.objectContaining({ amount: 25, date: seed.date }),
+		...before.walletLedger,
+	]);
 	await page.goto(`/expenses/${expense._id}`);
 	await page.reload();
 	await selectCategory(page, "Uncategorized", "E2E Boundary meals");
@@ -565,7 +581,7 @@ test("changes the date across an exclusive cycle boundary, clears the previous c
 		date: boundary,
 		revision: 3,
 	});
-	expect(await readExpenseFinancialState(user, seed)).toEqual(before);
+	expect(await readExpenseFinancialState(user, seed)).toEqual(afterMove);
 });
 
 test("expense modal links support keyboard validation, Escape, back/forward and reload without writes", async ({
@@ -625,10 +641,12 @@ test("expense modal links support keyboard validation, Escape, back/forward and 
 	await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("");
 	await page.goto("/expenses");
 	await page.getByRole("row").filter({ hasText: "E2E navigation" }).click();
-	await expect(
-		page.getByRole("dialog", { exact: true, name: "Edit Expense" })
-	).toBeVisible();
-	await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("12");
+	const editor = page.getByRole("dialog", {
+		exact: true,
+		name: "Edit Expense",
+	});
+	await expect(editor).toBeVisible();
+	await expect(editor.getByLabel("Amount", { exact: true })).toHaveValue("12");
 	await page.reload();
 	await expect(page.getByRole("dialog")).toHaveCount(0);
 	await expect(

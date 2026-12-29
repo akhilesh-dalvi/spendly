@@ -32,11 +32,13 @@ export const cleanupExpired = internalMutation({
 		let deleted = 0;
 		let fullBatch = false;
 		for (const table of EXPIRING_TABLES) {
+			// biome-ignore lint/performance/noAwaitInLoops: Limit work to one bounded expiry batch per table at a time.
 			const records = await ctx.db
 				.query(table)
 				.withIndex("by_expiresAt", (q) => q.lte("expiresAt", now))
 				.take(CLEANUP_BATCH_SIZE);
 			for (const record of records) {
+				// biome-ignore lint/performance/noAwaitInLoops: Complete each indexed deletion before counting the batch.
 				await ctx.db.delete(record._id);
 			}
 			deleted += records.length;
@@ -55,6 +57,7 @@ export const cleanupExpired = internalMutation({
 			)
 			.take(CLEANUP_BATCH_SIZE);
 		for (const record of [...oldAudit, ...oldLimits]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Prune metadata in order so a failure aborts the transaction.
 			await ctx.db.delete(record._id);
 		}
 		deleted += oldAudit.length + oldLimits.length;

@@ -136,6 +136,7 @@ test("verification outages fail closed without leaking provider errors or tokens
 test("openid/profile and write-only grants do not imply Spendly read access", async () => {
 	for (const scopes of [["openid", "profile"], ["spendly:write"], []]) {
 		const harness = fixture(identity({ scopes }));
+		// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 		const result = await harness.facade(request());
 		assert.equal(result.status, 403);
 		assert.deepEqual(harness.backendCalls, []);
@@ -150,6 +151,7 @@ test("neither read-only nor broad write grants enable prototype writes or arbitr
 			"users:update",
 		]) {
 			const harness = fixture(identity({ scopes }));
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			const result = await harness.facade(request({ operation }));
 			assert.equal(result.status, 403);
 			assert.deepEqual(harness.backendCalls, []);
@@ -188,6 +190,7 @@ test("caller-supplied identity, permissions and backend names are not accepted",
 		{ backendFunction: "users:update" },
 	]) {
 		const harness = fixture();
+		// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 		const result = await harness.facade(
 			request({ operation: "context.read", ...extra })
 		);

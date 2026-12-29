@@ -12,7 +12,9 @@ import {
 } from "../helpers";
 import { forEachSequential } from "../lib/async";
 import type { ActionSource } from "./actionSource";
+import { scheduleAnalyticsOutcome } from "./analyticsQueue";
 import { resolveLocalDate } from "./dates";
+import { applyExpenseLedgerChange } from "./expenseLedger";
 import { assertRevision, INITIAL_REVISION, nextRevision } from "./revisions";
 
 const MAXIMUM_CYCLE_CATEGORIES = 1000;
@@ -344,6 +346,26 @@ export const commitExpenseCreate = async (
 	if (!expense) {
 		throw new ConvexError("EXPENSE_NOT_FOUND");
 	}
+	const user = await ctx.db.get(options.userId);
+	const firstCreation =
+		user?.expenseRecordingVersion === 1 &&
+		user.firstExpenseCreatedAt === undefined;
+	// Minimal operational milestone survives deletion and denial; never replay it on grant.
+	if (user && firstCreation) {
+		await ctx.db.patch(user._id, { firstExpenseCreatedAt: now });
+	}
+	await scheduleAnalyticsOutcome(ctx, {
+		deduplicationKey: `expense:created:${expenseId}`,
+		event: "expense_created",
+		flags: {
+			has_account: Boolean(expense.accountId),
+			has_category: Boolean(expense.categoryId),
+			has_tags: Boolean(expense.tagIds?.length),
+			is_activation: firstCreation,
+		},
+		source: options.source,
+		userId: options.userId,
+	});
 	return expense;
 };
 
@@ -429,60 +451,6 @@ export const prepareExpenseUpdate = async (
 	};
 };
 
-const applyExpenseAccountBalanceUpdate = async (
-	ctx: MutationCtx,
-	options: PreparedExpenseUpdate,
-	source: ActionSource
-): Promise<void> => {
-	const { before, after } = options;
-	if (before.accountId === after.accountId) {
-		if (!after.accountId) {
-			return;
-		}
-		const balanceDelta = before.amount - after.amount;
-		if (balanceDelta === 0) {
-			return;
-		}
-		await applyAccountBalanceChange(ctx, {
-			accountId: after.accountId,
-			allowArchived: true,
-			amount: balanceDelta,
-			date: after.date,
-			expenseId: after._id,
-			note: after.spentOn,
-			source,
-			type: "expense",
-			userId: after.userId,
-		});
-		return;
-	}
-	if (before.accountId) {
-		await applyAccountBalanceChange(ctx, {
-			accountId: before.accountId,
-			allowArchived: true,
-			amount: before.amount,
-			date: after.date,
-			expenseId: after._id,
-			note: "Expense moved from account",
-			source,
-			type: "expense",
-			userId: after.userId,
-		});
-	}
-	if (after.accountId) {
-		await applyAccountBalanceChange(ctx, {
-			accountId: after.accountId,
-			amount: -after.amount,
-			date: after.date,
-			expenseId: after._id,
-			note: after.spentOn,
-			source,
-			type: "expense",
-			userId: after.userId,
-		});
-	}
-};
-
 export const commitExpenseUpdate = async (
 	ctx: MutationCtx,
 	prepared: PreparedExpenseUpdate,
@@ -494,11 +462,17 @@ export const commitExpenseUpdate = async (
 		...updates
 	} = prepared.after;
 	await ctx.db.patch(_id, { ...updates, lastModifiedSource: source });
-	await applyExpenseAccountBalanceUpdate(ctx, prepared, source);
+	await applyExpenseLedgerChange(ctx, { ...prepared, source });
 	const expense = await ctx.db.get(_id);
 	if (!expense) {
 		throw new ConvexError("EXPENSE_NOT_FOUND");
 	}
+	await scheduleAnalyticsOutcome(ctx, {
+		deduplicationKey: `expense:updated:${_id}:${expense.revision}`,
+		event: "expense_updated",
+		source,
+		userId: expense.userId,
+	});
 	return expense;
 };
 
@@ -522,20 +496,18 @@ export const commitExpenseDelete = async (
 			"EXPENSE_REVISION_CONFLICT"
 		);
 	}
-	if (expense.accountId) {
-		await applyAccountBalanceChange(ctx, {
-			accountId: expense.accountId,
-			allowArchived: true,
-			amount: expense.amount,
-			date: expense.date,
-			expenseId: expense._id,
-			note: "Expense deleted",
-			source: options.source,
-			type: "expense",
-			userId: options.userId,
-		});
-	}
+	await applyExpenseLedgerChange(ctx, {
+		after: null,
+		before: expense,
+		source: options.source,
+	});
 	await ctx.db.delete(expense._id);
+	await scheduleAnalyticsOutcome(ctx, {
+		deduplicationKey: `expense:deleted:${expense._id}`,
+		event: "expense_deleted",
+		source: options.source,
+		userId: options.userId,
+	});
 	return {
 		expenseId: expense._id,
 		revision: expense.revision ?? INITIAL_REVISION,

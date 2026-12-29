@@ -3,11 +3,7 @@ import { z } from "zod";
 const idSchema = z.string().min(1);
 const timestampSchema = z.iso.datetime({ offset: true });
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u);
-const actionOriginSchema = z.enum(["web", "cli", "cli_agent"]);
-const accountActionOriginSchema = z.enum([
-	...actionOriginSchema.options,
-	"mcp",
-]);
+const actionOriginSchema = z.enum(["web", "cli", "cli_agent", "mcp"]);
 const resourceActionSourceSchema = z.object({
 	basis: z.enum(["last_modified", "creation_fallback"]),
 	origin: actionOriginSchema,
@@ -36,10 +32,7 @@ export const accountSchema = z.object({
 });
 
 export const accountReadSchema = accountSchema.extend({
-	actionSource: resourceActionSourceSchema
-		.extend({ origin: accountActionOriginSchema })
-		.nullable()
-		.optional(),
+	actionSource: resourceActionSourceSchema.nullable().optional(),
 });
 
 export const expenseSchema = z.object({
@@ -110,9 +103,11 @@ export const transactionSchema = z.object({
 
 const transactionReadSchema = transactionSchema.extend({
 	actionSource: z
-		.object({ basis: z.literal("recorded"), origin: accountActionOriginSchema })
+		.object({ basis: z.literal("recorded"), origin: actionOriginSchema })
 		.nullable()
 		.optional(),
+	/** The account on the other side of a transfer. */
+	otherAccount: z.object({ id: idSchema, name: z.string() }).optional(),
 });
 
 export const transactionPageSchema = z.object({

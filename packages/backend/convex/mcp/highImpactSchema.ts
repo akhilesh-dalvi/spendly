@@ -116,6 +116,9 @@ export const highImpactProposalValidator = v.object({
 			),
 			delta: v.number(),
 			expectedRevision: v.number(),
+			ledgerEntries: v.optional(
+				v.array(v.object({ amount: v.number(), date: v.string() }))
+			),
 			resultingRevision: v.number(),
 		})
 	),

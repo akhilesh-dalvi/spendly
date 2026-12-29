@@ -257,6 +257,7 @@ writes, or erase audit/receipt data to make monitoring look healthy.
    Feature disable can make status tools temporarily unavailable; do not enable
    mutations solely to recover them without approval. Receipt **retention is
    unaffected by flag rollback/revocation**: normal 30-day expiry still applies.
+   Expired IDs stop returning receipts or permitting replay even if physical cleanup is delayed.
    Cleanup removes MCP records, not saved financial effects or ledger history;
    it is not financial rollback. Do not delete receipts or undo money blindly.
 6. Re-enable only after root cause, security/privacy checks, owner approvals,

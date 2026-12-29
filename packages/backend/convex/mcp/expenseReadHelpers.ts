@@ -203,6 +203,7 @@ export const presentExpense = async (
 	const tags: ExpenseMetadata["tags"] = [];
 	for (const tagId of row.tagIds ?? []) {
 		tags.push(
+			// biome-ignore lint/performance/noAwaitInLoops: Walk the expense tag links in order and fail on the first invalid one.
 			namedRef(await ownedExpenseEntity(ctx, userId, "tags", tagId, true))
 		);
 	}
@@ -311,7 +312,7 @@ export const decodeExpenseCursor = async (
 	credential: McpCredential,
 	userId: Id<"users">
 ) => {
-	if (cursor == null) {
+	if (cursor === null || cursor === undefined) {
 		return null;
 	}
 	let envelope: z.output<typeof envelopeSchema>;

@@ -2,6 +2,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { deleteCycleMoneyConfirmation } from "../helpers";
 import { forEachSequential } from "../lib/async";
+import { applyDatedExpenseEffects } from "./expenseEditEffectHelpers";
 import type {
 	HighImpactCommand,
 	HighImpactResult,
@@ -14,9 +15,6 @@ const ledgerType = (
 	operation: HighImpactCommand["operation"],
 	delta: number
 ) => {
-	if (operation === "delete_expense") {
-		return "expense" as const;
-	}
 	if (operation === "reconcile_account") {
 		return "manual_adjustment" as const;
 	}
@@ -44,6 +42,18 @@ const applyMoney = async (
 	result: HighImpactResult,
 	now: number
 ) => {
+	if (input.operation === "delete_expense") {
+		if (!resolved.expense) {
+			throw new Error("Missing resolved expense for deletion");
+		}
+		result.ledgerTransactionIds = await applyDatedExpenseEffects(
+			ctx,
+			resolved.expense,
+			resolved.proposal.balances,
+			now
+		);
+		return;
+	}
 	const effects = ledgerEffects(resolved);
 	let transferId: Id<"account_transfers"> | undefined;
 	if (input.operation === "transfer") {

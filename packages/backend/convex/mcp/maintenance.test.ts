@@ -682,6 +682,7 @@ describe("MCP capability retention", () => {
 				ids.liveExpenseOperationId,
 				ids.liveCategoryOperationId,
 			]) {
+				// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 				expect(await ctx.db.get(id)).not.toBeNull();
 			}
 			expect(await ctx.db.query("mcp_cycle_operations").collect()).toHaveLength(
@@ -703,6 +704,7 @@ describe("MCP capability retention", () => {
 			const t = convexTest(schema, modules);
 			await t.run(async (ctx) => {
 				for (let index = 0; index < 501; index += 1) {
+					// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 					await ctx.db.insert("mcp_oauth_admissions", {
 						binding: `expired-${index}`,
 						expiresAt: Date.now() - 1000,

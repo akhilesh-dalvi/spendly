@@ -87,6 +87,8 @@ production CLI or a production database.
    `SPENDLY_E2E_ENABLED=true`. The internal `e2eFixtures:removeUser` mutation needs
    this flag and matching deployment URL before it can remove an exact synthetic
    fixture user's records. There is no public reset endpoint or user-auth bypass.
+   Fixture reset refuses analytics consent/measurement records or erasure markers;
+   analytics fixtures must complete the privacy erasure workflow instead.
    **Leave this flag unset in every production deployment.**
 4. If using the direct launcher, copy `packages/e2e/.env.example` to
    `packages/e2e/.env.local` and populate the E2E-specific values. If using root
@@ -228,10 +230,12 @@ Live CI fetches `E2E_*` settings from Infisical project `spendly`, environment
 environment; no duplicated credentials or client secret are needed in GitHub.
 See `packages/e2e/.env.example` for required settings.
 
-Keep required reviewers enabled. Both OIDC trust and environment branch rules
-currently allow only `master`; PR opt-in does not override them. Never broaden
-access to untrusted code or log credentials. Infisical's free-plan read-only role
-is project-wide: use a separate project for production secrets.
+The `e2e` environment has no required reviewers, so every push to `master` starts
+the live job without approval. Keep its branch rule: both OIDC trust and
+environment branch rules allow only `master`, and PR opt-in does not override
+them. Never broaden access to untrusted code or log credentials. Infisical's
+free-plan read-only role is project-wide: use a separate project for production
+secrets.
 
 All live jobs share one repository-wide concurrency group, independent of branch,
 with cancellation disabled during execution. The lock covers deployment, both

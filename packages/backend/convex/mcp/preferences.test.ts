@@ -95,6 +95,7 @@ const fixture = async () => {
 		});
 		const accountIds: Id<"accounts">[] = [];
 		for (const currency of ["USD", "EUR", "JPY", "legacy-unknown", undefined]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 			const accountId = await ctx.db.insert("accounts", {
 				accountTypeId,
 				createdAt: Date.now(),
@@ -158,7 +159,7 @@ const fixture = async () => {
 	});
 	let serial = 0;
 	const connect = async (writable = true, userId = ids.userId) => {
-		serial++;
+		serial += 1;
 		const tokenHash = serial.toString().padStart(64, "a");
 		const connectionId = await t.run(async (ctx) => {
 			const scopes: McpScope[] = writable
@@ -307,6 +308,7 @@ describe("strict preference intent", () => {
 			{ expectedRevision: 1 },
 			{ currency: "USD" as const, expectedRevision: 0 },
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			await expect(f.preflight(input)).rejects.toThrow("INVALID_INPUT");
 			await expect(f.prepare(input)).rejects.toThrow("INVALID_INPUT");
 		}
@@ -657,7 +659,8 @@ describe("ordinary permissions and durable recovery", () => {
 	it("expired prepared rows no longer consume the per-user pending allowance", async () => {
 		const f = await fixture();
 		const p = await f.prepare();
-		for (let index = 1; index < MAX_PENDING_PREFERENCE_OPERATIONS; index++) {
+		for (let index = 1; index < MAX_PENDING_PREFERENCE_OPERATIONS; index += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			await f.prepare(f.input, index);
 		}
 		vi.useFakeTimers();
@@ -843,7 +846,8 @@ describe("ordinary permissions and durable recovery", () => {
 	});
 	it("enforces 20 pending/user before entropy or persistence and releases committed capacity", async () => {
 		const f = await fixture();
-		for (let index = 0; index < MAX_PENDING_PREFERENCE_OPERATIONS; index++) {
+		for (let index = 0; index < MAX_PENDING_PREFERENCE_OPERATIONS; index += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			await f.prepare(f.input, index);
 		}
 		const before = await f.records();
@@ -903,6 +907,7 @@ describe("atomic effects, minimal audit, receipt and byte budgets", () => {
 		expect(await f.records()).toEqual({ audits: [], operations: [] });
 		await f.prepare();
 		await f.commit();
+		// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 		for (const row of (await f.records()).audits) {
 			expect(Object.keys(row).sort()).toEqual([
 				"_creationTime",

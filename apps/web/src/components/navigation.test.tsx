@@ -233,7 +233,9 @@ describe("desktop and mobile navigation", () => {
 				.slice(-2)
 				.map((item) => item.textContent)
 		).toEqual(["Connect AI", "CLI Docs"]);
-		expect(screen.getAllByRole("menuitem", { name: "Settings" })).toHaveLength(1);
+		expect(screen.getAllByRole("menuitem", { name: "Settings" })).toHaveLength(
+			1
+		);
 	});
 
 	it.each([1024, 400])(

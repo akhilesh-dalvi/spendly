@@ -95,7 +95,11 @@ const findOperation = async (
 		.query("mcp_cycle_copy_operations")
 		.withIndex("by_operationId", (q) => q.eq("operationId", operationId))
 		.unique();
-	if (!operation || operation.userId !== userId) {
+	if (
+		!operation ||
+		operation.userId !== userId ||
+		operation.expiresAt <= Date.now()
+	) {
 		return fail("RESOURCE_NOT_FOUND");
 	}
 	return operation;
@@ -254,6 +258,7 @@ const writeEntities = async (
 		if (categoryTypeId === null) {
 			throw new Error("Validated category type ID is invalid");
 		}
+		// biome-ignore lint/performance/noAwaitInLoops: Insert copied categories in reviewed order inside the cycle transaction.
 		const categoryId = await ctx.db.insert("categories", {
 			categoryTypeId,
 			createdAt: now,

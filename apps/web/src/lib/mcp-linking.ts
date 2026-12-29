@@ -199,8 +199,9 @@ export function isIanaTimezone(value: string): boolean {
 		return false;
 	}
 	try {
-		new Intl.DateTimeFormat("en", { timeZone: value });
-		return true;
+		return !!new Intl.DateTimeFormat("en", {
+			timeZone: value,
+		}).resolvedOptions().timeZone;
 	} catch {
 		return false;
 	}
@@ -352,7 +353,7 @@ export function serializeMcpConfig(endpoint: string): string | null {
 		return null;
 	}
 	const url = httpsUrl(endpoint.trim());
-	if (!url || url.pathname !== "/mcp" || url.search) {
+	if (url?.pathname !== "/mcp" || url.search) {
 		return null;
 	}
 	return JSON.stringify(

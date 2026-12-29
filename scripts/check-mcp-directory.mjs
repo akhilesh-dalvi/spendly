@@ -138,7 +138,7 @@ function listingAudit(ctx, listing) {
 	if (!icon) {
 		return;
 	}
-	const size = statSync(icon).size;
+	const { size } = statSync(icon);
 	if (size > 5 * 1024 * 1024) {
 		ctx.fail("Icon exceeds the current 5-MiB preparation limit");
 		return;

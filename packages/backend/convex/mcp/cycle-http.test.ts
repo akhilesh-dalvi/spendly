@@ -140,7 +140,7 @@ describe("Phase 1 cycle SDK reads", () => {
 		it(`serves bounded cycle reads through the SDK without writes (${write ? "read/write" : "read-only"})`, async () => {
 			const { client, t, cycleId, userId } = await connect(true, write);
 			try {
-				const tools = (await client.listTools()).tools;
+				const { tools } = await client.listTools();
 				for (const name of [
 					"spendly_list_cycles",
 					"spendly_get_cycle",

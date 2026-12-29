@@ -137,7 +137,7 @@ const fixture = async () => {
 		scopes: McpScope[] = [READ_SCOPE, WRITE_SCOPE, HIGH_IMPACT_SCOPE],
 		userId = ids.userId
 	) => {
-		serial++;
+		serial += 1;
 		const token = `synthetic-${serial}`.padEnd(43, "x");
 		const tokenHash = await sha256(token);
 		const records = await t.run(async (ctx) => {
@@ -274,6 +274,7 @@ describe("P10.03 local cross-namespace authorization", () => {
 				boundary.prepare,
 				boundary.commit,
 			]) {
+				// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 				await expect(action(f, auth(reader))).rejects.toThrow(
 					"WRITE_PERMISSION_REQUIRED"
 				);
@@ -497,14 +498,14 @@ describe("P10.03 registered SDK untrusted data and approval boundary", () => {
 				).structuredContent
 			);
 			expect(expense.proposal.note).toBe(DATA);
-			const committed = expenseWriteBatchResultSchema.parse(
+			const [committed] = expenseWriteBatchResultSchema.parse(
 				(
 					await client.callTool({
 						arguments: { operations: [{ operationId: expense.operationId }] },
 						name: "spendly_commit_expense_operations",
 					})
 				).structuredContent
-			).results[0];
+			).results;
 			if (!(committed && "result" in committed && committed.result)) {
 				throw new Error("Expected committed expense");
 			}

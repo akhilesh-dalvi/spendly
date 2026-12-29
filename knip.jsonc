@@ -2,7 +2,7 @@
   "$schema": "https://unpkg.com/knip@6.39.0/schema-jsonc.json",
   "workspaces": {
     ".": {
-      // Standalone MCP checks are executed by the release runner, not imports.
+      // Standalone MCP checks and evaluation scripts are invoked directly.
       "entry": [
         "skills/spendly/evals/*.mjs",
         "scripts/check-mcp-coverage.mjs",
@@ -10,9 +10,12 @@
         "scripts/check-mcp-runtime-bundle.mjs"
       ],
       // Runtime bundle checks resolve these from the backend workspace.
-      "ignoreDependencies": ["convex", "esbuild"],
-      // CI resolves workspace-qualified Next.js and Playwright commands here.
-      "ignoreBinaries": ["next", "playwright"]
+      "ignoreDependencies": ["convex", "esbuild"]
+    },
+    "apps/web": {
+      // Vite loads the browser-QA stand-ins through dynamically configured aliases.
+      // The analytics Playwright config selects the staging suite only in staging mode.
+      "entry": ["e2e/fixtures/*.{ts,tsx}", "e2e/staging.spec.ts"]
     },
     "apps/cli": {
       // The development build has a separate source entry behind generated output.

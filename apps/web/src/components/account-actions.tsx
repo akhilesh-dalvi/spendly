@@ -7,7 +7,6 @@ import { format } from "date-fns";
 import {
 	ArrowLeftRight,
 	LoaderCircle,
-	MoreHorizontal,
 	SlidersHorizontal,
 	TriangleAlert,
 } from "lucide-react";
@@ -25,13 +24,6 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuGroup,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
 	Field,
 	FieldDescription,
@@ -53,6 +45,7 @@ import {
 	getAccountActionErrorMessage,
 	type ResolvedAccount,
 } from "@/lib/accounts";
+import { getCurrencySymbol } from "@/lib/currencies";
 import { reportError } from "@/lib/report-error";
 
 type Account = ResolvedAccount;
@@ -62,7 +55,6 @@ interface AccountActionDialogsProps {
 	account: Account;
 	accounts: Account[];
 	defaultCurrency: string;
-	presentation: "buttons" | "menu";
 }
 
 interface DialogControlProps {
@@ -213,16 +205,29 @@ function BalanceAdjustmentDialog({
 							<FieldLabel htmlFor="adjusted-balance">
 								Actual balance ({currency})
 							</FieldLabel>
-							<Input
-								aria-invalid={Boolean(balanceError)}
-								autoFocus
-								id="adjusted-balance"
-								inputMode="decimal"
-								onChange={changeBalance}
-								step="0.01"
-								type="number"
-								value={newBalance}
-							/>
+							<div className="relative">
+								<span
+									aria-hidden="true"
+									className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-foreground text-sm"
+								>
+									{getCurrencySymbol(currency)}
+								</span>
+								<Input
+									aria-invalid={Boolean(balanceError)}
+									autoFocus
+									className={
+										getCurrencySymbol(currency).length > 1
+											? "pl-11 tabular-nums"
+											: "pl-7 tabular-nums"
+									}
+									id="adjusted-balance"
+									inputMode="decimal"
+									onChange={changeBalance}
+									step="0.01"
+									type="number"
+									value={newBalance}
+								/>
+							</div>
 							<FieldDescription>
 								Current Spendly balance:{" "}
 								{formatAccountMoney(account.currentBalance, currency)}
@@ -481,16 +486,29 @@ function TransferDialog({
 							<FieldLabel htmlFor="transfer-amount">
 								Amount ({currency})
 							</FieldLabel>
-							<Input
-								aria-invalid={Boolean(amountError)}
-								id="transfer-amount"
-								inputMode="decimal"
-								min="0.01"
-								onChange={changeAmount}
-								step="0.01"
-								type="number"
-								value={amount}
-							/>
+							<div className="relative">
+								<span
+									aria-hidden="true"
+									className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-foreground text-sm"
+								>
+									{getCurrencySymbol(currency)}
+								</span>
+								<Input
+									aria-invalid={Boolean(amountError)}
+									className={
+										getCurrencySymbol(currency).length > 1
+											? "pl-11 tabular-nums"
+											: "pl-7 tabular-nums"
+									}
+									id="transfer-amount"
+									inputMode="decimal"
+									min="0.01"
+									onChange={changeAmount}
+									step="0.01"
+									type="number"
+									value={amount}
+								/>
+							</div>
 							<FieldDescription>
 								Available balance:{" "}
 								{formatAccountMoney(account.currentBalance, currency)}
@@ -562,7 +580,6 @@ export function AccountActionDialogs({
 	account,
 	accounts,
 	defaultCurrency,
-	presentation,
 }: AccountActionDialogsProps) {
 	const [activeDialog, setActiveDialog] = useState<ActiveDialog>();
 	const currency = defaultCurrency;
@@ -580,42 +597,14 @@ export function AccountActionDialogs({
 
 	return (
 		<>
-			{presentation === "menu" ? (
-				<DropdownMenu>
-					<DropdownMenuTrigger asChild>
-						<Button
-							aria-label={`Actions for ${account.name}`}
-							size="icon-sm"
-							variant="ghost"
-						>
-							<MoreHorizontal />
-						</Button>
-					</DropdownMenuTrigger>
-					<DropdownMenuContent align="end">
-						<DropdownMenuGroup>
-							<DropdownMenuItem onSelect={openAdjust}>
-								<SlidersHorizontal />
-								Adjust balance
-							</DropdownMenuItem>
-							<DropdownMenuItem onSelect={openTransfer}>
-								<ArrowLeftRight />
-								Transfer
-							</DropdownMenuItem>
-						</DropdownMenuGroup>
-					</DropdownMenuContent>
-				</DropdownMenu>
-			) : (
-				<>
-					<Button onClick={openAdjust} variant="outline">
-						<SlidersHorizontal data-icon="inline-start" />
-						Adjust balance
-					</Button>
-					<Button onClick={openTransfer} variant="outline">
-						<ArrowLeftRight data-icon="inline-start" />
-						Transfer
-					</Button>
-				</>
-			)}
+			<Button onClick={openTransfer} variant="outline">
+				<ArrowLeftRight data-icon="inline-start" />
+				Transfer
+			</Button>
+			<Button onClick={openAdjust} variant="outline">
+				<SlidersHorizontal data-icon="inline-start" />
+				Adjust balance
+			</Button>
 
 			{activeDialog === "adjust" ? (
 				<BalanceAdjustmentDialog

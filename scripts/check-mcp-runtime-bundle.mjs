@@ -68,7 +68,7 @@ export function validateFunctionReferences(source, exportsByModule, path) {
 				`Unresolved Convex reference ${match[1]}:${match[2]} in ${path}`
 			);
 		}
-		references++;
+		references += 1;
 	}
 	return references;
 }
@@ -94,6 +94,7 @@ export async function checkRuntimeBundle() {
 			continue;
 		}
 		// In-memory only: no Convex CLI, codegen, .env loading or deployment.
+		// biome-ignore lint/performance/noAwaitInLoops: Inspect each platform build before considering the next platform.
 		const result = await build({
 			absWorkingDir: dir,
 			bundle: true,

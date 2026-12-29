@@ -49,8 +49,8 @@ test("maps all 108 stable capabilities, all 57 registered tools and every baseli
 	assert.equal(result.coreAccepted, false);
 	assert.equal(result.counts.capabilities, 108);
 	assert.equal(result.counts.registeredTools, 57);
-	assert.equal(result.counts.webActions, 274);
-	assert.equal(result.counts.labelledReadWrite, 96);
+	assert.equal(result.counts.webActions, 287);
+	assert.equal(result.counts.labelledReadWrite, 97);
 	assert.equal(result.counts.actualHostAcceptances, 0);
 	assert.equal(
 		new Set(checklistCapabilities(checklist).map(({ id }) => id)).size,
@@ -74,7 +74,7 @@ const mutations = [
 	[
 		"stale source line",
 		(m) => {
-			m.webActions[0].source.line++;
+			m.webActions[0].source.line += 1;
 		},
 		"corrupt/stale source provenance",
 	],
@@ -237,7 +237,10 @@ test("new unlabelled or labelled inventory actions cannot silently disappear", (
 			"## 13. Features not available on the web",
 			`### Newly introduced financial action\n\n${text}\n\n## 13. Features not available on the web`
 		);
-		assert.equal(inventoryActions(changed).length, 275);
+		assert.equal(
+			inventoryActions(changed).length,
+			inventoryActions(inventory).length + 1
+		);
 		const result = validate(fixture(), { inventoryText: changed });
 		assert.equal(result.coverageComplete, false);
 		assert.ok(

@@ -116,6 +116,7 @@ const accountPage = async (
 	const accounts: AccountMetadata[] = [];
 	for (const row of page.page) {
 		// Validate ownership and joins before applying caller filters.
+		// biome-ignore lint/performance/noAwaitInLoops: Walk the bounded page in order and stop on the first invalid ownership join.
 		const account = await presentAccount(ctx, user, row);
 		if (
 			accountNameMatches(account.name, input) &&
@@ -257,6 +258,7 @@ export const ledger = internalQuery({
 		})();
 		const entries: AccountLedgerEntry[] = [];
 		for (const row of page.page) {
+			// biome-ignore lint/performance/noAwaitInLoops: Validate each ledger row in order before admitting the page.
 			const entry = await presentAccountLedgerEntry(
 				ctx,
 				user._id,
@@ -324,6 +326,7 @@ export const types = internalQuery({
 		const budget = accountUsageBudget();
 		const result: AccountTypeMetadata[] = [];
 		for (const row of page.page) {
+			// biome-ignore lint/performance/noAwaitInLoops: Charge the shared usage budget before reading the next account type.
 			const metadata = await presentAccountType(ctx, user._id, row, budget);
 			if (
 				accountNameMatches(metadata.name, input) &&

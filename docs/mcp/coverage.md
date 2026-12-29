@@ -54,21 +54,20 @@ checker maintenance. A backend deployment and fresh live evidence remain require
 
 ## Audit result and interpretation
 
-**Historical baseline only:** after updating the research branch to `9f57f5b`,
-the manifest still has stale/missing Web action mappings and its checker fails.
-The [current parity recheck](../features/mcp-parity-recheck.md) records concrete
-remaining capability and money-model differences. The zero-gap/count table below
-must not be interpreted as verified parity with current Web/CLI.
+The P1 integration reconciled the manifest with the updated checked-in Web
+action inventory. The table is the local provenance/coverage audit, not full
+Web/CLI parity. The [gap matrix](../features/spendly-web-cli-mcp-gap-matrix.md)
+tracks remaining behavior, money-evidence and release limitations.
 
 | Measure | Local result |
 | --- | --- |
 | Stable capability IDs | 108, unique and retained in original order |
 | Actual literal registered tools | 57, all referenced by capabilities |
-| Inventory action/field/note records | 274 |
-| Explicitly labelled R/W or R/W records | 96 |
-| Mapped records | 178 |
-| Existing-exclusion-only records | 83 |
-| Context-only records | 13 |
+| Inventory action/field/note records | 287 |
+| Explicitly labelled R/W or R/W records | 97 |
+| Mapped records | 184 |
+| Existing-exclusion-only records | 89 |
+| Context-only records | 14 |
 | Identified unresolved included gaps | 0 in this bounded source audit |
 | Existing exclusion authorities | 8 |
 | Actual-host acceptances | 0 |

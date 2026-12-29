@@ -52,6 +52,7 @@ const fixture = async (reads = true, writes = true) => {
 				role === "read"
 					? ["spendly:read" as const]
 					: ["spendly:read" as const, "spendly:write" as const];
+			// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 			const connectionId = await ctx.db.insert("mcp_connections", {
 				clientId,
 				createdAt: Date.now(),
@@ -536,11 +537,11 @@ describe("Phase 5 account SDK integration", () => {
 					name: " Cash account ",
 					startingBalance: 0.3,
 				});
-				const type = await ctx.db.get(f.typeId);
-				expect(type?.name).toBe(" Cash ");
-				expect(type?.color).toBeUndefined();
-				expect(type?.icon).toBeUndefined();
-				expect(type?.order).toBe(3);
+				const storedType = await ctx.db.get(f.typeId);
+				expect(storedType?.name).toBe(" Cash ");
+				expect(storedType?.color).toBeUndefined();
+				expect(storedType?.icon).toBeUndefined();
+				expect(storedType?.order).toBe(3);
 				expect((await ctx.db.get(f.userId))?.defaultAccountId).toBe(
 					f.unknownAccountId
 				);

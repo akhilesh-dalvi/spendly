@@ -75,8 +75,11 @@ export const expenseEditSnapshotSchema = z.strictObject({
 	tags: z.array(expenseEditReferenceSchema).max(20),
 });
 export type ExpenseEditSnapshot = z.output<typeof expenseEditSnapshotSchema>;
-export const EXPENSE_EDIT_NOTICE =
+export const LEGACY_EXPENSE_EDIT_NOTICE =
 	"Only listed changed fields are updated. Currency is not editable. No default inference, FX, liability sign conversion, cycle creation or category copying. Financial corrections append compensating ledger effects at the approved expense date using current balances; prior ledger dates and balance-after values are not rewritten or reconstructed. Warning acknowledgment relies on host conversation, not independently verified human intent.";
+export const EXPENSE_EDIT_NOTICE =
+	"Only listed changed fields are updated. No default inference, FX, liability sign conversion, cycle creation or category copying. Corrections append the listed dated ledger entries; prior entries remain unchanged. Current balance changes are separate from the dates used for activity history. Warning acknowledgment relies on host conversation, not independently verified human intent.";
+export const MAX_DATED_EXPENSE_ENTRIES = 12;
 export const expenseEditBalanceSchema = z.strictObject({
 	accountId: id,
 	after: z.number().finite(),
@@ -84,6 +87,16 @@ export const expenseEditBalanceSchema = z.strictObject({
 	currency: z.enum(["USD", "EUR", "GBP", "INR", "CAD", "AUD", "JPY", "AED"]),
 	delta: z.number().finite(),
 	expectedRevision: revision,
+	ledgerEntries: z
+		.array(
+			z.strictObject({
+				amount: z.number().finite(),
+				date: cycleDateSchema,
+			})
+		)
+		.min(1)
+		.max(MAX_DATED_EXPENSE_ENTRIES)
+		.optional(),
 	resultingRevision: revision,
 });
 export const expenseEditProposalSchema = z.strictObject({
@@ -93,7 +106,7 @@ export const expenseEditProposalSchema = z.strictObject({
 	changed: z.boolean(),
 	changedFields: z.array(expenseEditFieldSchema).max(7),
 	financial: z.boolean(),
-	notice: z.literal(EXPENSE_EDIT_NOTICE),
+	notice: z.enum([EXPENSE_EDIT_NOTICE, LEGACY_EXPENSE_EDIT_NOTICE]),
 	warnings: z
 		.array(
 			z.strictObject({
@@ -107,7 +120,7 @@ export type ExpenseEditProposal = z.output<typeof expenseEditProposalSchema>;
 export const expenseEditResultSchema = z.strictObject({
 	changed: z.boolean(),
 	expenseId: id,
-	ledgerTransactionIds: z.array(id).max(2),
+	ledgerTransactionIds: z.array(id).max(2 * MAX_DATED_EXPENSE_ENTRIES),
 	revision,
 	source: z.literal("mcp"),
 });

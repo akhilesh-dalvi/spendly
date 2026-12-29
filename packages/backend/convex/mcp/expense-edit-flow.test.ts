@@ -333,6 +333,8 @@ describe("F028 combined correction and interrupted-response recovery", () => {
 					"cycleId",
 					"tagIds",
 				]);
+				const refund = { amount: 350, date: "2026-03-15" };
+				const charge = { amount: -300, date: "2026-04-05" };
 				expect(prepared.proposal.balances).toMatchObject(
 					moveAccount
 						? [
@@ -341,15 +343,25 @@ describe("F028 combined correction and interrupted-response recovery", () => {
 									after: 1000,
 									before: 650,
 									delta: 350,
+									ledgerEntries: [refund],
 								},
 								{
 									accountId: f.otherAccountId,
 									after: 4700,
 									before: 5000,
 									delta: -300,
+									ledgerEntries: [charge],
 								},
 							]
-						: [{ accountId: f.accountId, after: 700, before: 650, delta: 50 }]
+						: [
+								{
+									accountId: f.accountId,
+									after: 700,
+									before: 650,
+									delta: 50,
+									ledgerEntries: [refund, charge],
+								},
+							]
 				);
 				expect(await f.snapshot()).toEqual(before);
 				dropResponse = true;
@@ -370,9 +382,7 @@ describe("F028 combined correction and interrupted-response recovery", () => {
 					result: { changed: true, expenseId: f.expenseId, revision: 2 },
 					state: "committed",
 				});
-				expect(recovered.result?.ledgerTransactionIds).toHaveLength(
-					moveAccount ? 2 : 1
-				);
+				expect(recovered.result?.ledgerTransactionIds).toHaveLength(2);
 				expect(
 					(await commitWithSdk(client, prepared.operationId)).results
 				).toEqual([
@@ -415,12 +425,16 @@ describe("F028 combined correction and interrupted-response recovery", () => {
 				expect(
 					after.ledger.filter((row) => row._id !== f.ledgerId)
 				).toMatchObject(
-					prepared.proposal.balances.map((effect) => ({
-						accountId: effect.accountId,
-						amount: effect.delta,
-						balanceAfter: effect.after,
+					[
+						{ ...refund, accountId: f.accountId, balanceAfter: 1000 },
+						{
+							...charge,
+							accountId: moveAccount ? f.otherAccountId : f.accountId,
+							balanceAfter: moveAccount ? 4700 : 700,
+						},
+					].map((entry) => ({
+						...entry,
 						currencySnapshot: "INR",
-						date: "2026-04-05",
 						expenseId: f.expenseId,
 						source: "mcp",
 						type: "expense",

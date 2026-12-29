@@ -186,7 +186,11 @@ export const commit = internalMutation({
 			.query("mcp_operations")
 			.withIndex("by_operationId", (q) => q.eq("operationId", args.operationId))
 			.unique();
-		if (!operation || operation.userId !== user._id) {
+		if (
+			!operation ||
+			operation.userId !== user._id ||
+			operation.expiresAt <= Date.now()
+		) {
 			return fail("RESOURCE_NOT_FOUND");
 		}
 		if (operation.state !== "prepared") {
@@ -254,7 +258,11 @@ export const receipt = internalQuery({
 			.query("mcp_operations")
 			.withIndex("by_operationId", (q) => q.eq("operationId", args.operationId))
 			.unique();
-		if (!operation || operation.userId !== user._id) {
+		if (
+			!operation ||
+			operation.userId !== user._id ||
+			operation.expiresAt <= Date.now()
+		) {
 			return fail("RESOURCE_NOT_FOUND");
 		}
 		return presentReceipt(operation);

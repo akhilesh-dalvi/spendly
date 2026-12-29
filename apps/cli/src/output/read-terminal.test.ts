@@ -26,6 +26,7 @@ import {
 	renderTransactions,
 } from "./read-terminal.js";
 
+const EMPTY_OTHER_ACCOUNT = /^- +Lunch/;
 const readFixture = (name: string): Record<string, unknown> =>
 	JSON.parse(
 		readFileSync(
@@ -149,6 +150,38 @@ describe("human read output widths", () => {
 		expect(output).toContain("-");
 		expect(output).not.toContain("null");
 	});
+
+	it("names the other account of transfers, without a column when there are none", () => {
+		const { items } = transactionPageSchema.parse(
+			readFixture("accounts").transactions
+		);
+		const [transaction] = items;
+		const options = { columns: 200 };
+		expect(renderTransactions(items, "INR", options)).not.toContain(
+			"OTHER ACCOUNT"
+		);
+		const output = renderTransactions(
+			[
+				...items,
+				{
+					...transaction,
+					id: "transaction-transfer",
+					note: null,
+					otherAccount: { id: "account-savings", name: "Savings\u001b[2J" },
+					type: "transfer_out",
+				},
+			],
+			"INR",
+			options
+		);
+		const [header, , expense, transfer] = output.split("\n");
+		expect(header).toContain("OTHER ACCOUNT");
+		expect(transfer).toContain("Savings\\u{1b}[2J");
+		expect(expense?.slice(header?.indexOf("OTHER ACCOUNT"))).toMatch(
+			EMPTY_OTHER_ACCOUNT
+		);
+	});
+
 	it("escapes control characters in account type names shown during ID lookup", () => {
 		const [type] = accountTypeSchema
 			.array()

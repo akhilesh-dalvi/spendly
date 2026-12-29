@@ -8,12 +8,12 @@ import {
 	subMonths,
 } from "date-fns";
 
-export interface ExpenseDateRange {
+export interface FilterDateRange {
 	from: string;
 	through: string;
 }
 
-export const expenseDatePresets = [
+export const datePresets = [
 	{ label: "Today", value: "today" },
 	{ label: "Week to date", value: "this-week" },
 	{ label: "Last week", value: "last-week" },
@@ -22,12 +22,12 @@ export const expenseDatePresets = [
 	{ label: "Last 30 days", value: "last-30-days" },
 ] as const;
 
-type ExpenseDatePreset = (typeof expenseDatePresets)[number]["value"];
+type DatePreset = (typeof datePresets)[number]["value"];
 
-export function expenseDatePresetRange(
-	preset: ExpenseDatePreset,
+export function datePresetRange(
+	preset: DatePreset,
 	today = new Date()
-): ExpenseDateRange {
+): FilterDateRange {
 	let from = today;
 	let through = today;
 	switch (preset) {
@@ -65,7 +65,7 @@ export function expenseDatePresetRange(
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/u;
 
-export function isExpenseFilterDate(value: string): boolean {
+export function isFilterDate(value: string): boolean {
 	if (!DATE_PATTERN.test(value) || value.startsWith("0000")) {
 		return false;
 	}
@@ -75,11 +75,11 @@ export function isExpenseFilterDate(value: string): boolean {
 	);
 }
 
-export function expenseDateRangeError({ from, through }: ExpenseDateRange) {
-	if (from && !isExpenseFilterDate(from)) {
+export function dateRangeError({ from, through }: FilterDateRange) {
+	if (from && !isFilterDate(from)) {
 		return "Enter a valid From date as YYYY-MM-DD.";
 	}
-	if (through && !isExpenseFilterDate(through)) {
+	if (through && !isFilterDate(through)) {
 		return "Enter a valid Through date as YYYY-MM-DD.";
 	}
 	if (from && through && from > through) {
@@ -93,14 +93,14 @@ export function expenseDateRangeError({ from, through }: ExpenseDateRange) {
 
 // Advance a calendar date, never a duration in milliseconds or a local instant.
 // The backend's existing endDate contract remains exclusive.
-export function exclusiveExpenseEndDate(through: string): string {
+export function exclusiveEndDate(through: string): string {
 	const date = new Date(`${through}T00:00:00.000Z`);
 	date.setUTCDate(date.getUTCDate() + 1);
 	return date.toISOString().slice(0, 10);
 }
 
-export function expenseDateRangeLabel(range: ExpenseDateRange): string {
-	if (expenseDateRangeError(range)) {
+export function dateRangeLabel(range: FilterDateRange): string {
+	if (dateRangeError(range)) {
 		return "Invalid date range";
 	}
 	const from = range.from ? format(parseISO(range.from), "MMM d, yyyy") : "";

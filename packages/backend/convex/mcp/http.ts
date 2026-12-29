@@ -103,6 +103,7 @@ const readBounded = async (
 			if (signal.aborted) {
 				throw new Error("TIMEOUT");
 			}
+			// biome-ignore lint/performance/noAwaitInLoops: Read stream chunks in order to enforce the size and deadline bounds.
 			const { done, value } = await reader.read();
 			if (done) {
 				break;
@@ -142,7 +143,7 @@ const writeRequested = (body: unknown, tools = WRITE_TOOLS): boolean => {
 	) {
 		return false;
 	}
-	const params = body.params;
+	const { params } = body;
 	return (
 		!!params &&
 		typeof params === "object" &&

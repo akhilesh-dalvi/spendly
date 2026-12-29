@@ -68,6 +68,10 @@ test("creates an account with a selected type and an opening ledger snapshot thr
 	await expect(
 		page.getByRole("heading", { exact: true, name: "E2E Travel fund" })
 	).toBeVisible();
+	await page.getByRole("button", { exact: true, name: "More actions" }).click();
+	await page
+		.getByRole("menuitem", { exact: true, name: "Edit account" })
+		.click();
 	await expect(page.getByLabel("Account name", { exact: true })).toHaveValue(
 		"E2E Travel fund"
 	);
@@ -119,7 +123,12 @@ test("transfers between accounts and reconciles the wallet through UI ledger act
 					.currentBalance
 		)
 		.toBe(450);
-	await expect(page.getByText("$750.00", { exact: true })).toBeVisible();
+	await expect(
+		page
+			.getByText("Current balance", { exact: true })
+			.locator("..")
+			.getByText("$750.00", { exact: true })
+	).toBeVisible();
 
 	const walletLedger = await user.query(api.accounts.listTransactions, {
 		accountId,
@@ -174,7 +183,12 @@ test("transfers between accounts and reconciles the wallet through UI ledger act
 				(await user.query(api.accounts.get, { accountId })).currentBalance
 		)
 		.toBe(800);
-	await expect(page.getByText("$800.00", { exact: true })).toBeVisible();
+	await expect(
+		page
+			.getByText("Current balance", { exact: true })
+			.locator("..")
+			.getByText("$800.00", { exact: true })
+	).toBeVisible();
 	const adjustments = (
 		await user.query(api.accounts.listTransactions, { accountId })
 	).filter((entry) => entry.type === "manual_adjustment");
@@ -191,7 +205,12 @@ test("transfers between accounts and reconciles the wallet through UI ledger act
 			.currentBalance
 	).toBe(450);
 	await page.reload();
-	await expect(page.getByText("$800.00", { exact: true })).toBeVisible();
+	await expect(
+		page
+			.getByText("Current balance", { exact: true })
+			.locator("..")
+			.getByText("$800.00", { exact: true })
+	).toBeVisible();
 	await expect(
 		page.getByText("E2E bank reconciliation", { exact: true })
 	).toBeVisible();
@@ -199,5 +218,10 @@ test("transfers between accounts and reconciles the wallet through UI ledger act
 	await expect(
 		page.getByRole("heading", { exact: true, name: "E2E Savings" })
 	).toBeVisible();
-	await expect(page.getByText("$450.00", { exact: true })).toBeVisible();
+	await expect(
+		page
+			.getByText("Current balance", { exact: true })
+			.locator("..")
+			.getByText("$450.00", { exact: true })
+	).toBeVisible();
 });

@@ -49,6 +49,7 @@ const fixture = async (reads = true, writes = true) => {
 				role === "read"
 					? ["spendly:read" as const]
 					: ["spendly:read" as const, "spendly:write" as const];
+			// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 			const connectionId = await ctx.db.insert("mcp_connections", {
 				clientId,
 				createdAt: Date.now(),
@@ -109,6 +110,7 @@ const fixture = async (reads = true, writes = true) => {
 			userId,
 		});
 		for (const amount of [0.1, 0.2]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 			await ctx.db.insert("expenses", {
 				amount,
 				categoryId: sourceCategoryId,
@@ -198,12 +200,12 @@ describe("Phase 4 SDK category integration", () => {
 				state: "committed",
 			});
 			await f.t.run(async (ctx) => {
-				const category = await ctx.db.get(f.categoryId);
-				const type = await ctx.db.get(f.categoryTypeId);
-				expect(category?.name).toBe(" Food ");
-				expect(category?.icon).toBeUndefined();
-				expect(type?.name).toBe(" Essentials ");
-				expect(type?.color).toBeUndefined();
+				const storedCategory = await ctx.db.get(f.categoryId);
+				const storedType = await ctx.db.get(f.categoryTypeId);
+				expect(storedCategory?.name).toBe(" Food ");
+				expect(storedCategory?.icon).toBeUndefined();
+				expect(storedType?.name).toBe(" Essentials ");
+				expect(storedType?.color).toBeUndefined();
 			});
 		} finally {
 			await client.close();
@@ -228,14 +230,14 @@ describe("Phase 4 SDK category integration", () => {
 		const f = await fixture();
 		const client = await f.connect("write");
 		try {
-			const category = categoryDetailSchema.parse(
+			const { category } = categoryDetailSchema.parse(
 				(
 					await client.callTool({
 						arguments: { categoryId: f.categoryId },
 						name: "spendly_get_category",
 					})
 				).structuredContent
-			).category;
+			);
 			const type = categoryTypeDetailSchema.parse(
 				(
 					await client.callTool({

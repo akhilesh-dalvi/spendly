@@ -13,8 +13,6 @@ const mocks = vi.hoisted(() => ({
 	push: vi.fn(),
 	query: vi.fn(),
 	remove: vi.fn(),
-	removeExpense: vi.fn(),
-	report: vi.fn(),
 	success: vi.fn(),
 	update: vi.fn(),
 }));
@@ -23,7 +21,6 @@ vi.mock("convex/react", () => ({
 		({
 			"categories:remove": mocks.remove,
 			"categories:update": mocks.update,
-			"expenses:remove": mocks.removeExpense,
 		})[getFunctionName(reference)],
 	useQuery: (...args: unknown[]) => mocks.query(...args),
 }));
@@ -34,7 +31,6 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock("sonner", () => ({
 	toast: { error: mocks.error, success: mocks.success },
 }));
-vi.mock("@/lib/report-error", () => ({ reportError: mocks.report }));
 // Forms have dedicated tests; inspect the public defaults and close callbacks here.
 vi.mock("@/components/category-form", () => ({
 	CategoryForm: ({ onSuccess, ...props }: { onSuccess: () => void }) => (
@@ -107,7 +103,6 @@ beforeEach(() => {
 			args === "skip" ? undefined : fixtures.get(getFunctionName(reference))
 	);
 	mocks.remove.mockResolvedValue({ affectedExpenses: 0 });
-	mocks.removeExpense.mockResolvedValue(undefined);
 	mocks.update.mockResolvedValue(undefined);
 });
 
@@ -161,26 +156,30 @@ describe("category detail and transaction columns", () => {
 		expect(screen.getByRole("heading", { name: "$75.00" })).toBeVisible();
 		expect(screen.getByText("(75%)")).toBeVisible();
 		expect(screen.getByRole("heading", { name: "$25.00" })).toBeVisible();
-		expect(screen.getByText("No description")).toBeVisible();
 		const rows = () =>
 			within(screen.getByRole("table")).getAllByRole("row").slice(1);
-		await user.click(screen.getByRole("button", { name: "Date" }));
-		expect(rows()[0]).toHaveTextContent("No description");
-		await user.click(screen.getByRole("button", { name: "Date" }));
+		// Calendar days must not shift with the viewer's timezone.
+		expect(rows()[1]).toHaveTextContent("Mar 1, 2026");
+		expect(rows()[2]).toHaveTextContent("2 expenses$75.00");
+		const sortBy = async (column: string, order: string) => {
+			await user.click(screen.getByRole("button", { name: column }));
+			await user.click(screen.getByRole("menuitemradio", { name: order }));
+		};
+		await sortBy("Date", "Oldest first");
+		expect(rows()[0]).toHaveTextContent("$50.00");
+		await sortBy("Date", "Newest first");
 		expect(rows()[0]).toHaveTextContent("Coffee");
-		await user.click(screen.getByRole("button", { name: "Amount" }));
-		expect(rows()[0]).toHaveTextContent("Coffee");
-		await user.click(screen.getByRole("button", { name: "Amount" }));
-		expect(rows()[0]).toHaveTextContent("No description");
+		await sortBy("Amount", "Highest amount");
+		expect(rows()[0]).toHaveTextContent("$50.00");
 		await user.type(
-			screen.getByPlaceholderText("Filter all columns..."),
+			screen.getByPlaceholderText("Search transactions..."),
 			" Coffee "
 		);
-		expect(rows()).toHaveLength(1);
+		expect(rows()).toHaveLength(2);
 		expect(rows()[0]).toHaveTextContent("Coffee");
-		await user.clear(screen.getByPlaceholderText("Filter all columns..."));
+		await user.clear(screen.getByPlaceholderText("Search transactions..."));
 		await user.type(
-			screen.getByPlaceholderText("Filter all columns..."),
+			screen.getByPlaceholderText("Search transactions..."),
 			"nonexistent"
 		);
 		expect(screen.getByText("No results.")).toBeVisible();
@@ -232,6 +231,26 @@ describe("category detail and transaction columns", () => {
 		}
 	);
 
+	it.each([
+		{ count: 499, isLimited: false },
+		{ count: 500, isLimited: true },
+	])(
+		"warns that amounts may be incomplete with $count loaded expenses: $isLimited",
+		async ({ count, isLimited }) => {
+			fixtures.set(
+				getFunctionName(api.expenses.list),
+				Array.from({ length: count }, (_, index) => ({
+					...expenses[0],
+					_id: `expense-${index}`,
+				}))
+			);
+			await renderPage();
+			const notice = screen.queryByText("Showing up to 500", { exact: false });
+			expect(Boolean(notice)).toBe(isLimited);
+			expect(screen.getByText(`${count} expenses`)).toBeVisible();
+		}
+	);
+
 	it("handles absent plans, type, cycle and historical record, and opens an expense from the empty state", async () => {
 		const user = userEvent.setup();
 		fixtures.set(getFunctionName(api.categories.get), {
@@ -252,7 +271,6 @@ describe("category detail and transaction columns", () => {
 		expect(screen.getByRole("heading", { name: "-" })).toBeVisible();
 		expect(screen.queryByText("Needs")).not.toBeInTheDocument();
 		expect(screen.getByText("No transactions yet")).toBeVisible();
-		expect(screen.getByText("0 total")).toBeVisible();
 		await user.click(screen.getAllByRole("button", { name: "Add Expense" })[1]);
 		expect(
 			screen.getByRole("dialog", { name: "Add Expense to Rent" })
@@ -400,32 +418,16 @@ describe("category detail and transaction columns", () => {
 		});
 	});
 
-	it("links transaction edit actions and deletes expenses with success and failure feedback", async () => {
+	it("opens a transaction in the expense editor", async () => {
 		const user = userEvent.setup();
 		await renderPage();
-		await user.click(screen.getAllByRole("button", { name: "Open menu" })[0]);
-		expect(screen.getByRole("menuitem", { name: "Edit" })).toHaveAttribute(
-			"href",
+		await user.click(screen.getByText("Coffee"));
+		expect(mocks.push).toHaveBeenCalledExactlyOnceWith(
 			"/expenses/expense-coffee"
 		);
-		await user.click(screen.getByRole("menuitem", { name: "Delete" }));
-		await waitFor(() =>
-			expect(mocks.success).toHaveBeenCalledWith("Expense deleted")
+		await user.click(
+			screen.getByRole("button", { name: "Edit $50.00 on Mar 1, 2026" })
 		);
-		expect(mocks.removeExpense).toHaveBeenCalledWith({ id: "expense-coffee" });
-		const error = new Error("offline");
-		mocks.removeExpense.mockRejectedValueOnce(error);
-		await user.click(screen.getAllByRole("button", { name: "Open menu" })[1]);
-		await user.click(screen.getByRole("menuitem", { name: "Delete" }));
-		await waitFor(() =>
-			expect(mocks.error).toHaveBeenCalledWith("Failed to delete expense")
-		);
-		expect(mocks.report).toHaveBeenCalledWith(error, {
-			feature: "expenses",
-			operation: "delete",
-		});
-		expect(mocks.removeExpense).toHaveBeenLastCalledWith({
-			id: "expense-rent",
-		});
+		expect(mocks.push).toHaveBeenLastCalledWith("/expenses/expense-rent");
 	});
 });

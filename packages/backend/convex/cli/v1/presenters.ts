@@ -123,7 +123,9 @@ export const presentExpenseProposal = (
 	categoryId: prepared.categoryId ?? null,
 	categorySource: prepared.categorySource,
 	currency: prepared.currency,
-	currencySnapshot: prepared.currency,
+	...(prepared.currencySnapshot === undefined
+		? {}
+		: { currencySnapshot: prepared.currencySnapshot }),
 	cycleId: prepared.cycleId ?? null,
 	date: prepared.date,
 	revision,

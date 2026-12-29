@@ -342,6 +342,7 @@ describe("grouped high-impact OAuth consent", () => {
 			"/.well-known/oauth-authorization-server",
 			"/.well-known/oauth-protected-resource/mcp",
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			expect(await (await t.fetch(path)).json()).toMatchObject({
 				scopes_supported: [READ_SCOPE, WRITE_SCOPE, HIGH_IMPACT_SCOPE],
 			});
@@ -381,6 +382,7 @@ describe("grouped high-impact OAuth consent", () => {
 			[`${READ_SCOPE} ${WRITE_SCOPE}`, true],
 			[HIGH_SCOPES, false],
 		] as const) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			const values = await pending(
 				t,
 				scope,
@@ -633,6 +635,7 @@ describe("Spendly opaque OAuth authority", () => {
 				subject: "alice",
 			},
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				t.withIdentity(identity).action(inspect, { request: values.request })
 			).rejects.toThrow("UNAUTHENTICATED");
@@ -680,6 +683,7 @@ describe("Spendly opaque OAuth authority", () => {
 			{ access_token: "public-session-token" },
 			{ redirectUrl: "https://evil.example" },
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				owner.client.action(inspect, {
 					request: JSON.stringify({ ...values.params, ...override }),
@@ -693,6 +697,7 @@ describe("Spendly opaque OAuth authority", () => {
 			"null",
 			"[]",
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(owner.client.action(inspect, { request })).rejects.toThrow(
 				"invalid_request"
 			);
@@ -747,6 +752,7 @@ describe("Spendly opaque OAuth authority", () => {
 		expect(rows.codes).toEqual([]);
 		expect(rows.admissions).toEqual([]);
 		for (const action of [inspect, deny]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(
 				bob.client.action(action, { request: display.request })
 			).rejects.toThrow("INVALID_AUTHORIZATION_REQUEST");
@@ -952,6 +958,7 @@ describe("Spendly opaque OAuth authority", () => {
 		for (const override of [
 			{ challenge: "b".repeat(43) },
 			{ redirectUri: "https://client.example/other" },
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			{ clientHash: (await credential("wrong-client")).hash },
 		]) {
 			expect(
@@ -1102,7 +1109,8 @@ describe("Spendly opaque OAuth authority", () => {
 		if (!connection) {
 			throw new Error("missing connection");
 		}
-		for (let count = 0; count < REQUESTS_PER_MINUTE; count++) {
+		for (let count = 0; count < REQUESTS_PER_MINUTE; count += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			expect(await verify(t, tokens.access.hash)).not.toBeNull();
 		}
 		expect(await verify(t, tokens.access.hash)).toEqual({
@@ -1279,7 +1287,8 @@ describe("Spendly opaque OAuth authority", () => {
 	it("caps active connections with an indexed lookup and still permits denial at the cap", async () => {
 		const t = createTest();
 		const owner = await user(t);
-		for (let index = 0; index < MAX_ACTIVE_CONNECTIONS; index++) {
+		for (let index = 0; index < MAX_ACTIVE_CONNECTIONS; index += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			const values = await pending(t, undefined, `consent-${index}`);
 			const approved = await owner.client.action(approve, {
 				allowWrite: false,
@@ -1329,6 +1338,7 @@ describe("Spendly opaque OAuth authority", () => {
 		await setLimit(t, "authenticated-authorization", 119);
 		vi.mocked(randomBytes).mockClear();
 		for (const request of [values.request, other.request]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(alice.client.action(inspect, { request })).rejects.toThrow(
 				"temporarily_unavailable"
 			);
@@ -1367,7 +1377,8 @@ describe("Spendly opaque OAuth authority", () => {
 			operation: "token" as const,
 			resource: RESOURCE,
 		};
-		for (let index = 0; index < 5; index++) {
+		for (let index = 0; index < 5; index += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			expect(await t.mutation(oauthRefs.preflight, { request: args })).toEqual({
 				error: "temporarily_unavailable",
 			});
@@ -1471,7 +1482,7 @@ describe("Spendly opaque OAuth authority", () => {
 		await setLimit(t, "token", 299);
 		const unknown = await credential("unknown");
 		for (const clientHash of [attacker.hash, unknown.hash]) {
-			for (let index = 0; index < 10; index++) {
+			for (let index = 0; index < 10; index += 1) {
 				const args = {
 					clientHash,
 					credentialHash: unknown.hash,
@@ -1479,6 +1490,7 @@ describe("Spendly opaque OAuth authority", () => {
 					resource: RESOURCE,
 				};
 				expect(
+					// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 					await t.mutation(oauthRefs.preflight, {
 						request: { operation: "token", ...args },
 					})
@@ -1515,7 +1527,7 @@ describe("Spendly opaque OAuth authority", () => {
 			operation: "registration" as const,
 			redirectUris: [REDIRECT],
 		};
-		const hash = (await credential("admitted-client")).hash;
+		const { hash } = await credential("admitted-client");
 		const admitted = await t.mutation(oauthRefs.preflight, { request: args });
 		if (!("admission" in admitted)) {
 			throw new Error("missing admission");
@@ -1637,6 +1649,7 @@ describe("Spendly opaque OAuth authority", () => {
 	it("revokes access or refresh families idempotently without disclosing unknown tokens", async () => {
 		for (const kind of ["access", "refresh"] as const) {
 			const t = createTest();
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			const authorized = await grant(t);
 			const tokens = await exchange(t, authorized.client.hash, authorized.code);
 			const args = {
@@ -1684,6 +1697,7 @@ describe("OAuth HTTP handlers (local JS runtime, not deployment JWT ingress)", (
 			"&userId=forged",
 			"&resource=https://evil.example/mcp",
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			const rejected = await t.fetch(`/oauth/authorize?${params}${suffix}`);
 			expect(rejected.status).toBe(400);
 			expect(rejected.headers.has("Location")).toBe(false);
@@ -1692,7 +1706,8 @@ describe("OAuth HTTP handlers (local JS runtime, not deployment JWT ingress)", (
 	it("isolates six anonymous DCR clients from legitimate authorization capacity and storage", async () => {
 		const t = createTest();
 		const clients: string[] = [];
-		for (let index = 0; index < 7; index++) {
+		for (let index = 0; index < 7; index += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			const response = await t.fetch("/oauth/register", {
 				body: JSON.stringify({
 					client_name: `Public ${index}`,
@@ -1728,7 +1743,8 @@ describe("OAuth HTTP handlers (local JS runtime, not deployment JWT ingress)", (
 				})}`
 			);
 		for (const client of clients.slice(0, 6)) {
-			for (let index = 0; index < 20; index++) {
+			for (let index = 0; index < 20; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 				expect((await authorizeClient(client)).status).toBe(302);
 			}
 		}
@@ -1803,6 +1819,7 @@ describe("OAuth HTTP handlers (local JS runtime, not deployment JWT ingress)", (
 			{ scope: "spendly:delete" },
 			{ unrecognized_metadata: true },
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			const rejected = await register(override);
 			expect(rejected.status).toBe(400);
 			expect(await rejected.json()).toMatchObject({
@@ -1843,6 +1860,7 @@ describe("OAuth HTTP handlers (local JS runtime, not deployment JWT ingress)", (
 			{ scope: "spendly:delete" },
 			{ client_name: "a".repeat(101) },
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			const response = await t.fetch("/oauth/register", {
 				body: JSON.stringify({ ...metadata, ...override }),
 				headers: { "Content-Type": "application/json" },
@@ -1890,9 +1908,9 @@ describe("OAuth HTTP handlers (local JS runtime, not deployment JWT ingress)", (
 			method: "POST",
 		});
 		expect(registration.status).toBe(201);
-		const { client_id: clientId } = await registration.json();
+		const { client_id: registeredClientId } = await registration.json();
 		const params = new URLSearchParams({
-			client_id: clientId,
+			client_id: registeredClientId,
 			code_challenge: await pkceChallenge(VERIFIER),
 			code_challenge_method: "S256",
 			redirect_uri: REDIRECT,
@@ -1909,7 +1927,7 @@ describe("OAuth HTTP handlers (local JS runtime, not deployment JWT ingress)", (
 			throw new Error("missing request");
 		}
 		expect(JSON.parse(request)).toMatchObject({
-			client_id: clientId,
+			client_id: registeredClientId,
 			state: "validated",
 		});
 		const display = await owner.client.action(inspect, { request });
@@ -1924,7 +1942,7 @@ describe("OAuth HTTP handlers (local JS runtime, not deployment JWT ingress)", (
 			throw new Error("missing code");
 		}
 		const wrongPkce = await postForm(t, "/oauth/token", {
-			client_id: clientId,
+			client_id: registeredClientId,
 			code,
 			code_verifier: "b".repeat(43),
 			grant_type: "authorization_code",
@@ -1934,7 +1952,7 @@ describe("OAuth HTTP handlers (local JS runtime, not deployment JWT ingress)", (
 		expect(wrongPkce.status).toBe(400);
 		expect(await wrongPkce.json()).toEqual({ error: "invalid_grant" });
 		const response = await postForm(t, "/oauth/token", {
-			client_id: clientId,
+			client_id: registeredClientId,
 			code,
 			code_verifier: VERIFIER,
 			grant_type: "authorization_code",
@@ -1952,7 +1970,7 @@ describe("OAuth HTTP handlers (local JS runtime, not deployment JWT ingress)", (
 			userId: owner.userId,
 		});
 		const rotated = await postForm(t, "/oauth/token", {
-			client_id: clientId,
+			client_id: registeredClientId,
 			grant_type: "refresh_token",
 			refresh_token: issued.refresh_token,
 			resource: RESOURCE,
@@ -1963,7 +1981,7 @@ describe("OAuth HTTP handlers (local JS runtime, not deployment JWT ingress)", (
 		expect(
 			(
 				await postForm(t, "/oauth/revoke", {
-					client_id: clientId,
+					client_id: registeredClientId,
 					resource: RESOURCE,
 					token: fresh.access_token,
 				})
@@ -2053,6 +2071,7 @@ describe("OAuth HTTP handlers (local JS runtime, not deployment JWT ingress)", (
 			{ userId: "forged" },
 			{ access_token: "clerk-session-token" },
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			const response = await t.fetch(
 				`/oauth/authorize?${new URLSearchParams(Object.entries({ ...values.params, ...override }))}`
 			);
@@ -2064,6 +2083,7 @@ describe("OAuth HTTP handlers (local JS runtime, not deployment JWT ingress)", (
 			`${params}&state=duplicate`,
 			`${params}&extra=${"x".repeat(8193)}`,
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			expect((await t.fetch(`/oauth/authorize?${query}`)).status).toBe(400);
 		}
 		expect(
@@ -2148,18 +2168,16 @@ describe("OAuth HTTP handlers (local JS runtime, not deployment JWT ingress)", (
 		await setLimit(t, `token:${id}`, 60);
 		vi.mocked(randomBytes).mockClear();
 		for (const ip of ["127.0.0.1", "203.0.113.8"]) {
-			expect(
-				(
-					await t.fetch("/oauth/register", {
-						body: JSON.stringify({ redirect_uris: [REDIRECT] }),
-						headers: {
-							"Content-Type": "application/json",
-							"X-Forwarded-For": ip,
-						},
-						method: "POST",
-					})
-				).status
-			).toBe(503);
+			// biome-ignore lint/performance/noAwaitInLoops: Each request sees the same exhausted registration quota.
+			const response = await t.fetch("/oauth/register", {
+				body: JSON.stringify({ redirect_uris: [REDIRECT] }),
+				headers: {
+					"Content-Type": "application/json",
+					"X-Forwarded-For": ip,
+				},
+				method: "POST",
+			});
+			expect(response.status).toBe(503);
 		}
 		const params = new URLSearchParams({
 			client_id: authorized.client.secret,
@@ -2338,8 +2356,9 @@ describe("OAuth HTTP handlers (local JS runtime, not deployment JWT ingress)", (
 	});
 	it("enforces registration limits without unbounded scans", async () => {
 		const t = createTest();
-		for (let index = 0; index < 30; index++) {
+		for (let index = 0; index < 30; index += 1) {
 			expect(
+				// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 				await t.mutation(oauthRefs.registerClient, {
 					clientHash: (await credential(`client-${index}`)).hash,
 					name: "Example",

@@ -160,13 +160,13 @@ const fixture = async () => {
 	});
 	let serial = 0;
 	const connect = async (writable = true, userId = ids.userId) => {
-		serial++;
+		serial += 1;
 		const tokenHash = serial.toString().padStart(64, "a");
 		const connectionId = await t.run(async (ctx) => {
 			const scopes: McpScope[] = writable
 				? [READ_SCOPE, WRITE_SCOPE]
 				: [READ_SCOPE];
-			const connectionId = await ctx.db.insert("mcp_connections", {
+			const insertedConnectionId = await ctx.db.insert("mcp_connections", {
 				clientId: ids.clientId,
 				createdAt: Date.now(),
 				expiresAt: Date.now() + OPERATION_RETENTION_MS * 2,
@@ -177,13 +177,13 @@ const fixture = async () => {
 				userId,
 			});
 			await ctx.db.insert("mcp_oauth_tokens", {
-				connectionId,
+				connectionId: insertedConnectionId,
 				expiresAt: Date.now() + OPERATION_RETENTION_MS * 2,
 				kind: "access",
 				scopes,
 				tokenHash,
 			});
-			return connectionId;
+			return insertedConnectionId;
 		});
 		return { connectionId, credential: { resource: RESOURCE, tokenHash } };
 	};
@@ -256,8 +256,9 @@ const fixture = async () => {
 	const addTags = async (count: number, name = "Tag") =>
 		await t.run(async (ctx) => {
 			const tagIds: Id<"tags">[] = [];
-			for (let index = 0; index < count; index++) {
+			for (let index = 0; index < count; index += 1) {
 				tagIds.push(
+					// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 					await ctx.db.insert("tags", {
 						createdAt: Date.now(),
 						name: `${name}${index}`,
@@ -701,6 +702,7 @@ describe("metadata-only expense tag sets", () => {
 			{ ...f.update("clear"), expenseId: f.foreignExpenseId },
 			{ ...f.rename(), tagId: f.foreignTagId },
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			await expect(f.prepare(input)).rejects.toThrow("RESOURCE_NOT_FOUND");
 		}
 		expect(await f.records()).toEqual({ audits: [], operations: [] });
@@ -730,6 +732,7 @@ describe("guards, immutable outcomes and atomicity", () => {
 			for (const flag of ["TAG_WRITES", "TAG_READS", "ACCOUNT_READS"]) {
 				for (const value of ["false", "TRUE", ""]) {
 					vi.stubEnv(`SPENDLY_MCP_${flag}_ENABLED`, value);
+					// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 					await expect(f[method]()).rejects.toThrow("FEATURE_NOT_ENABLED");
 				}
 				vi.stubEnv(`SPENDLY_MCP_${flag}_ENABLED`, "true");
@@ -768,6 +771,7 @@ describe("guards, immutable outcomes and atomicity", () => {
 		const foreign = await f.connect(true, f.foreignUserId);
 		for (const ref of [tagWriteRefs.commit, tagWriteRefs.receipt]) {
 			if (ref === tagWriteRefs.commit) {
+				// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 				await expect(
 					f.t.mutation(tagWriteRefs.commit, {
 						...foreign.credential,
@@ -792,6 +796,7 @@ describe("guards, immutable outcomes and atomicity", () => {
 			"commit",
 			"receipt",
 		] as const) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await expect(f[method]()).rejects.toThrow("AUTHENTICATION_REQUIRED");
 		}
 	});
@@ -842,7 +847,7 @@ describe("guards, immutable outcomes and atomicity", () => {
 	it("stamps preparation and raw tag dependencies to reject tampering and ordinary rename races", async () => {
 		const f = await fixture();
 		const p = await f.prepare(f.rename());
-		const row = (await f.records()).operations[0];
+		const [row] = (await f.records()).operations;
 		expect(row?.fingerprint).toMatch(SHA256);
 		expect(row?.profileFingerprint).toMatch(SHA256);
 		expect(row?.preparedFingerprint).toMatch(SHA256);
@@ -865,7 +870,8 @@ describe("guards, immutable outcomes and atomicity", () => {
 	});
 	it("limits pending to 20 per user across connections and releases terminal slots", async () => {
 		const f = await fixture();
-		for (let index = 0; index < MAX_PENDING_TAG_OPERATIONS; index++) {
+		for (let index = 0; index < MAX_PENDING_TAG_OPERATIONS; index += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			await f.prepare(f.create, index);
 		}
 		await expect(f.preflight()).rejects.toThrow("RESOURCE_LIMIT_EXCEEDED");
@@ -906,31 +912,27 @@ describe("guards, immutable outcomes and atomicity", () => {
 		});
 		expect(await f.commit(1)).toEqual(expenseReceipt);
 	});
-	it("retains 30-day receipts; pending expiry is durable before effects and terminal expiry never means no write", async () => {
+	it("retains immutable results for 30 days; after expiry, neither pending nor committed receipts are exposed", async () => {
 		vi.useFakeTimers();
 		const f = await fixture();
 		const p = await f.prepare();
 		expect(p.expiresAt - p.createdAt).toBe(OPERATION_RETENTION_MS);
 		const c = await f.commit();
+		expect(await f.receipt()).toEqual(c);
 		await f.prepare(f.rename(), 1);
 		const before = await f.entities();
 		vi.setSystemTime(p.expiresAt + 100);
-		expect(await f.receipt()).toEqual(c);
-		expect(await f.commit()).toEqual(c);
-		expect(await f.receipt(1)).toMatchObject({
-			errorCode: "OPERATION_EXPIRED",
-			state: "expired",
-		});
-		expect(await f.commit(1)).toMatchObject({
-			errorCode: "OPERATION_EXPIRED",
-			state: "failed",
-		});
+		await expect(f.receipt()).rejects.toThrow("RESOURCE_NOT_FOUND");
+		await expect(f.commit()).rejects.toThrow("RESOURCE_NOT_FOUND");
+		await expect(f.receipt(1)).rejects.toThrow("RESOURCE_NOT_FOUND");
+		await expect(f.commit(1)).rejects.toThrow("RESOURCE_NOT_FOUND");
 		expect(await f.entities()).toEqual(before);
 		await f.t.run(async (ctx) => {
 			for (const row of await ctx.db
 				.query("mcp_tag_operations")
 				.withIndex("by_expiresAt", (q) => q.lte("expiresAt", Date.now()))
 				.take(10)) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.delete(row._id);
 			}
 		});
@@ -973,6 +975,7 @@ describe("guards, immutable outcomes and atomicity", () => {
 		expect(await f.entities()).toEqual(before);
 		expect(await f.records()).toEqual(records);
 		await f.commit();
+		// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 		for (const row of (await f.records()).audits) {
 			expect(Object.keys(row).sort()).toEqual([
 				"_creationTime",
@@ -1010,6 +1013,7 @@ describe("byte admission and independent partial flows", () => {
 		const ids = await f.addTags(20);
 		await f.t.run(async (ctx) => {
 			for (const id of ids) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.patch(id, { name: "\u0000".repeat(200) });
 			}
 			await ctx.db.patch(f.expenseId, { tagIds: ids });
@@ -1029,6 +1033,7 @@ describe("byte admission and independent partial flows", () => {
 		const ids = await f.addTags(20);
 		await f.t.run(async (ctx) => {
 			for (const id of ids) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.patch(id, { name: "界".repeat(200) });
 			}
 			await ctx.db.patch(f.expenseId, { tagIds: ids });

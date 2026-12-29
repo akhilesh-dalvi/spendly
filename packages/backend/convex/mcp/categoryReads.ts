@@ -93,7 +93,7 @@ export const list = internalQuery({
 			"expense_cycles",
 			input.cycleId
 		);
-		if (input.categoryTypeId != null) {
+		if (input.categoryTypeId !== null && input.categoryTypeId !== undefined) {
 			await ownedExpenseEntity(
 				ctx,
 				user._id,
@@ -121,6 +121,7 @@ export const list = internalQuery({
 		budget(page.page.length);
 		const categories: CategoryMetadata[] = [];
 		for (const row of page.page) {
+			// biome-ignore lint/performance/noAwaitInLoops: Charge the shared page budget before reading the next category.
 			const category = await presentCategory(ctx, user._id, row, budget);
 			if (row.cycleId !== cycle._id) {
 				return fail("DATA_INTEGRITY_ERROR");
@@ -236,6 +237,7 @@ export const previous = internalQuery({
 			priorActual: CategoryMetadata["usage"];
 		}[] = [];
 		for (const row of page.page) {
+			// biome-ignore lint/performance/noAwaitInLoops: Charge the shared page budget before reading the next prior category.
 			const category = await presentCategory(ctx, user._id, row, budget);
 			if (row.cycleId !== prior?._id) {
 				return fail("DATA_INTEGRITY_ERROR");
@@ -309,6 +311,7 @@ export const types = internalQuery({
 		budget(page.page.length);
 		const result: CategoryTypeMetadata[] = [];
 		for (const row of page.page) {
+			// biome-ignore lint/performance/noAwaitInLoops: Charge the shared page budget before reading the next type.
 			const categoryType = await presentCategoryType(
 				ctx,
 				user._id,

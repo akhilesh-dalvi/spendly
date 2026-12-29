@@ -29,6 +29,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
+import { formatAccountMoney } from "@/lib/accounts";
 import { getCurrencySymbol } from "@/lib/currencies";
 import { reportError } from "@/lib/report-error";
 
@@ -61,6 +62,7 @@ type DraftField = "categoryTypeId" | "icon" | "name" | "plannedAmount";
 function CategoryDraftRow({
 	category,
 	categoryTypes,
+	currency,
 	currencySymbol,
 	updateCategory,
 	removeCategory,
@@ -68,6 +70,7 @@ function CategoryDraftRow({
 }: {
 	category: CategoryDraft;
 	categoryTypes: { _id: Id<"category_types">; name: string }[];
+	currency: string;
 	currencySymbol: string;
 	updateCategory: (id: string, field: DraftField, value: string) => void;
 	removeCategory: (id: string) => void;
@@ -163,11 +166,25 @@ function CategoryDraftRow({
 						Planned amount
 					</Label>
 					<div className="relative">
-						<span className="absolute inset-y-0 left-3 flex items-center text-muted-foreground text-sm">
+						<span
+							aria-hidden="true"
+							className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-foreground text-sm"
+						>
 							{currencySymbol}
 						</span>
+						<span
+							className="sr-only"
+							id={`category-amount-${category.id}-currency`}
+						>
+							Planned amount in {currency}
+						</span>
 						<Input
-							className="h-10 pl-8 tabular-nums"
+							aria-describedby={`category-amount-${category.id}-currency`}
+							className={
+								currencySymbol.length > 1
+									? "h-10 pl-11 tabular-nums"
+									: "h-10 pl-8 tabular-nums"
+							}
 							id={`category-amount-${category.id}`}
 							inputMode="decimal"
 							min="0"
@@ -476,6 +493,7 @@ export default function OnboardingCategoriesPage() {
 							<CategoryDraftRow
 								category={category}
 								categoryTypes={categoryTypes}
+								currency={onboardingState.currency}
 								currencySymbol={currencySymbol}
 								key={category.id}
 								removeCategory={removeCategory}
@@ -511,14 +529,14 @@ export default function OnboardingCategoriesPage() {
 								<p className="text-muted-foreground text-xs uppercase tracking-wide">
 									Live plan total
 								</p>
-								<h2 className="mt-1 font-semibold text-lg" id="plan-total">
-									{new Intl.NumberFormat(undefined, {
-										currency: onboardingState.currency,
-										style: "currency",
-									}).format(totals.total)}
+								<h2
+									className="mt-1 font-semibold text-lg tabular-nums"
+									id="plan-total"
+								>
+									{formatAccountMoney(totals.total, onboardingState.currency)}
 								</h2>
 							</div>
-							<p className="text-right text-muted-foreground text-sm">
+							<p className="text-right text-muted-foreground text-sm tabular-nums">
 								{categories.filter((category) => category.name.trim()).length}{" "}
 								categories
 							</p>

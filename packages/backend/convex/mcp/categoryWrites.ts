@@ -23,13 +23,15 @@ import {
 	categoryWriteReceiptSchema,
 } from "./categoryWriteContracts";
 import {
-	type CategoryWriteContext,
 	categoryFingerprint,
+	resolveCategoryWrite,
+} from "./categoryWriteHelpers";
+import {
+	type CategoryWriteContext,
 	knownCategoryWriteFailure,
 	parseCategoryCommand,
 	rejectCategoryWrite,
-	resolveCategoryWrite,
-} from "./categoryWriteHelpers";
+} from "./categoryWriteReferences";
 import {
 	categoryWriteCommandValidator,
 	categoryWriteProposalValidator,
@@ -84,7 +86,11 @@ const findOperation = async (
 		.query("mcp_category_operations")
 		.withIndex("by_operationId", (q) => q.eq("operationId", operationId))
 		.unique();
-	if (!operation || operation.userId !== userId) {
+	if (
+		!operation ||
+		operation.userId !== userId ||
+		operation.expiresAt <= Date.now()
+	) {
 		return fail("RESOURCE_NOT_FOUND");
 	}
 	return operation;

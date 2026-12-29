@@ -204,13 +204,13 @@ const fixture = async () => {
 	});
 	let serial = 0;
 	const connect = async (writable = true, userId = ids.userId) => {
-		serial++;
+		serial += 1;
 		const tokenHash = serial.toString().padStart(64, "b");
 		const connectionId = await t.run(async (ctx) => {
 			const scopes: McpScope[] = writable
 				? [READ_SCOPE, WRITE_SCOPE]
 				: [READ_SCOPE];
-			const connectionId = await ctx.db.insert("mcp_connections", {
+			const insertedConnectionId = await ctx.db.insert("mcp_connections", {
 				clientId: ids.clientId,
 				createdAt: Date.now(),
 				expiresAt: Date.now() + 2 * OPERATION_RETENTION_MS,
@@ -221,13 +221,13 @@ const fixture = async () => {
 				userId,
 			});
 			await ctx.db.insert("mcp_oauth_tokens", {
-				connectionId,
+				connectionId: insertedConnectionId,
 				expiresAt: Date.now() + 2 * OPERATION_RETENTION_MS,
 				kind: "access",
 				scopes,
 				tokenHash,
 			});
-			return connectionId;
+			return insertedConnectionId;
 		});
 		return { connectionId, credential: { resource: RESOURCE, tokenHash } };
 	};
@@ -461,8 +461,9 @@ describe("expense edit intent and field projection", () => {
 		const f = await fixture();
 		const tags = await f.t.run(async (ctx) => {
 			const ids: Id<"tags">[] = [];
-			for (let index = 0; index < 20; index++) {
+			for (let index = 0; index < 20; index += 1) {
 				ids.push(
+					// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 					await ctx.db.insert("tags", {
 						createdAt: Date.now(),
 						name: `Tag ${index}`,
@@ -496,7 +497,6 @@ describe("exact account corrections and original debit evidence", () => {
 		const before = await f.entities();
 		const p = await f.prepare({
 			amount: 0.2,
-			date: "2026-01-05",
 			note: undefined,
 		});
 		expect(p.proposal.balances).toMatchObject([
@@ -518,7 +518,7 @@ describe("exact account corrections and original debit evidence", () => {
 			amount: 0.1,
 			balanceAfter: 0.8,
 			currencySnapshot: "USD",
-			date: "2026-01-05",
+			date: "2026-01-10",
 			source: "mcp",
 		});
 		expect(after.accounts.find((row) => row._id === f.accountId)).toMatchObject(
@@ -602,7 +602,10 @@ describe("exact account corrections and original debit evidence", () => {
 					: "MONEY_CURRENCY_"
 			);
 			expect(await f.entities()).toEqual(before);
-			await f.prepare({ date: "2026-01-11", tagIds: [] });
+			await expect(f.preflight({ date: "2026-01-11" })).rejects.toThrow(
+				"MONEY_CURRENCY_"
+			);
+			await f.prepare({ tagIds: [] });
 			await f.commit();
 			const after = await f.entities();
 			expect(after.ledger).toEqual(before.ledger);
@@ -732,14 +735,33 @@ describe("exact account corrections and original debit evidence", () => {
 });
 
 describe("date and category intent", () => {
-	it("date-only correction appends no ledger and does not rewrite prior dates/balances", async () => {
+	it("moves a debit between dates without rewriting prior entries or changing the current balance", async () => {
 		const f = await fixture();
 		const before = await f.entities();
-		await f.prepare({ date: "2026-01-02", note: undefined });
-		await f.commit();
+		const prepared = await f.prepare({ date: "2026-01-02", note: undefined });
+		const dated = [
+			{ amount: 0.3, date: "2026-01-10" },
+			{ amount: -0.3, date: "2026-01-02" },
+		];
+		expect(prepared.proposal.balances).toMatchObject([
+			{
+				accountId: f.accountId,
+				after: 0.7,
+				before: 0.7,
+				delta: 0,
+				ledgerEntries: dated,
+			},
+		]);
+		const committed = await f.commit();
+		expect(committed.result?.ledgerTransactionIds).toHaveLength(2);
 		const after = await f.entities();
-		expect(after.accounts).toEqual(before.accounts);
-		expect(after.ledger).toEqual(before.ledger);
+		expect(
+			after.accounts.find(({ _id }) => _id === f.accountId)?.currentBalance
+		).toBe(0.7);
+		expect(after.ledger.slice(0, before.ledger.length)).toEqual(before.ledger);
+		expect(after.ledger.slice(before.ledger.length)).toMatchObject(dated);
+		expect(await f.commit()).toEqual(committed);
+		expect(await f.entities()).toEqual(after);
 		expect(after.expenses.find((row) => row._id === f.expenseId)).toMatchObject(
 			{ categoryId: f.categoryId, cycleId: f.cycleId, date: "2026-01-02" }
 		);
@@ -934,6 +956,7 @@ describe("freshness, permissions and durable recovery", () => {
 			["UNKNOWN"],
 			["NEGATIVE_BALANCE", "NEGATIVE_BALANCE"],
 		]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			expect(await f.commit(0, acknowledgments)).toMatchObject({
 				errorCode: "WARNING_REVIEW_REQUIRED",
 				state: "prepared",
@@ -966,6 +989,7 @@ describe("freshness, permissions and durable recovery", () => {
 			await f.prepare();
 			for (const value of ["", "false", "TRUE", "1"]) {
 				vi.stubEnv(`SPENDLY_MCP_${flag}_ENABLED`, value);
+				// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 				await expect(f.preflight()).rejects.toThrow("FEATURE_NOT_ENABLED");
 				await expect(f.prepare({}, 1)).rejects.toThrow("FEATURE_NOT_ENABLED");
 				await expect(f.commit()).rejects.toThrow("FEATURE_NOT_ENABLED");
@@ -1042,7 +1066,8 @@ describe("freshness, permissions and durable recovery", () => {
 		vi.useFakeTimers();
 		const f = await fixture();
 		const before = await f.entities();
-		for (let index = 0; index < 20; index++) {
+		for (let index = 0; index < 20; index += 1) {
+			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
 			await f.prepare({}, index);
 		}
 		await expect(f.preflight()).rejects.toThrow("RESOURCE_LIMIT_EXCEEDED");
@@ -1052,14 +1077,8 @@ describe("freshness, permissions and durable recovery", () => {
 		vi.setSystemTime(
 			Math.max(...prepared.operations.map((operation) => operation.expiresAt))
 		);
-		expect(await f.receipt()).toMatchObject({
-			errorCode: "OPERATION_EXPIRED",
-			state: "expired",
-		});
-		expect(await f.commit()).toMatchObject({
-			errorCode: "OPERATION_EXPIRED",
-			state: "failed",
-		});
+		await expect(f.receipt()).rejects.toThrow("RESOURCE_NOT_FOUND");
+		await expect(f.commit()).rejects.toThrow("RESOURCE_NOT_FOUND");
 		expect(await f.entities()).toEqual(before);
 		expect((await f.prepare({}, 20)).state).toBe("prepared");
 	});
@@ -1081,7 +1100,6 @@ describe("freshness, permissions and durable recovery", () => {
 				);
 				await applyExpenseEdit(
 					ctx,
-					user._id,
 					resolved.expense,
 					resolved.proposal,
 					Date.now()
@@ -1127,7 +1145,10 @@ describe("bounded scans and legacy reference integrity", () => {
 			});
 		});
 		const before = await f.entities();
-		await f.prepare({ date: "2026-01-09", tagIds: [] });
+		await expect(f.preflight({ date: "2026-01-09" })).rejects.toThrow(
+			"MONEY_CURRENCY_UNKNOWN"
+		);
+		await f.prepare({ tagIds: [] });
 		await f.commit();
 		const after = await f.entities();
 		expect(after.accounts).toEqual(before.accounts);
@@ -1140,6 +1161,7 @@ describe("bounded scans and legacy reference integrity", () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
 			for (const amount of [-0.1, 0.1]) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("account_transactions", {
 					accountId: f.otherAccountId,
 					amount,
@@ -1165,7 +1187,8 @@ describe("bounded scans and legacy reference integrity", () => {
 		const f = await fixture();
 		await f.prepare({ accountId: null });
 		await f.t.run(async (ctx) => {
-			for (let index = 0; index < 1000; index++) {
+			for (let index = 0; index < 1000; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("account_transactions", {
 					accountId: f.accountId,
 					amount: 0,
@@ -1193,7 +1216,8 @@ describe("bounded scans and legacy reference integrity", () => {
 		const f = await fixture();
 		await f.prepare({ date: "2026-01-11" });
 		await f.t.run(async (ctx) => {
-			for (let index = 0; index < 10_000; index++) {
+			for (let index = 0; index < 10_000; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 				await ctx.db.insert("expense_cycles", {
 					createdAt: index,
 					endDate: "2020-02-01",
@@ -1262,9 +1286,9 @@ describe("receipt and batch byte bounds", () => {
 		).not.toThrow();
 		const c = await f.commit();
 		await f.t.run(async (ctx) => {
-			const operation = (
-				await ctx.db.query("mcp_expense_edit_operations").collect()
-			)[0];
+			const [operation] = await ctx.db
+				.query("mcp_expense_edit_operations")
+				.collect();
 			if (!operation) {
 				throw new Error("Missing operation");
 			}
@@ -1290,9 +1314,9 @@ describe("receipt and batch byte bounds", () => {
 		const p = await f.prepare({ amount: 0.2 });
 		const before = await f.entities();
 		await f.t.run(async (ctx) => {
-			const operation = (
-				await ctx.db.query("mcp_expense_edit_operations").collect()
-			)[0];
+			const [operation] = await ctx.db
+				.query("mcp_expense_edit_operations")
+				.collect();
 			if (!operation) {
 				throw new Error("Missing operation");
 			}
@@ -1362,8 +1386,9 @@ describe("receipt and batch byte bounds", () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
 			const ids: Id<"tags">[] = [];
-			for (let index = 0; index < 20; index++) {
+			for (let index = 0; index < 20; index += 1) {
 				ids.push(
+					// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
 					await ctx.db.insert("tags", {
 						createdAt: Date.now(),
 						name: "\u0000".repeat(200),

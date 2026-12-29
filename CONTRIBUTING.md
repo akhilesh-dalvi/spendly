@@ -53,6 +53,38 @@ credentials are separate from Clerk Web/CLI sessions. Read the
 [operator safeguards](docs/mcp/operations.md) before authorized rollout.
 `pnpm mcp:check` is local verification, not deployment or actual-host acceptance.
 
+## Product analytics (in progress)
+
+Analytics is disabled by default, including production. Browser configuration is
+`NEXT_PUBLIC_POSTHOG_ENABLED` and `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN` in the web
+workspace. Backend configuration is `POSTHOG_ENABLED` and `POSTHOG_PROJECT_TOKEN`
+**on the Convex deployment**, configured through its dashboard or `convex env
+set`; adding them to a local environment file alone does not enable Convex
+functions. Both tokens must reference the same EU PostHog project. They are
+public ingestion identifiers, not personal API keys.
+
+The two enable flags control separate surfaces. Disable both to disable backend
+delivery and newly loaded browser bundles. Browser configuration is compiled into
+the bundle: already-open pages still need reload or observed consent withdrawal;
+these flags are not an instantaneous remote browser kill switch. Enabling flags
+does not opt users in: browser measurement needs
+explicit local consent, signed-in browser usage additionally needs the separate
+user preference, and backend web/CLI/agent outcomes require that preference.
+Do not enable production before the deletion, vendor retention, and deployed
+privacy checks in `docs/features/posthog-analytics.md` are complete.
+
+Consent inspection/withdrawal is available through `spendly analytics status` and
+`spendly analytics withdraw`; grants remain an explicit signed-in web choice.
+Privacy management and erasure remain available while capture is disabled.
+Configure the Clerk deletion webhook and private Convex erasure credentials using
+[`docs/analytics-operations.md`](docs/analytics-operations.md). That runbook also
+covers offline dashboard manifests, explicitly gated external setup, staging
+verification, retention limitations and blocked-erasure support. Browser QA lives
+in [`apps/web/e2e/README.md`](apps/web/e2e/README.md). Do not interpret mocked tests,
+a queued vendor deletion, or dashboard creation as production-readiness approval.
+
+## Running the project
+
 ```bash
 pnpm dev          # All development tasks; web at http://localhost:3001
 pnpm dev:web      # Web only
@@ -102,6 +134,9 @@ production installs, source archives without Git, and `LEFTHOOK=0`.
   consumers; shared configuration changes check all workspaces. Knip scans the
   full repository when relevant files change.
 - CI additionally checks production builds, dependency audits, and packages.
+- Pull requests run on Linux only. macOS runs on `master` and gates CLI releases.
+  For keychain, browser-login, or other platform-specific changes, also run
+  `gh workflow run cli-macos.yml --ref <branch>` before merging.
 
 See `lefthook.yml` for triggers. A deliberate `LEFTHOOK=0` bypass does not
 remove the obligation to verify before merging.

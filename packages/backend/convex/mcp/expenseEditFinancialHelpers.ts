@@ -1,11 +1,17 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import {
 	assertCompatibleCurrency,
+	type SupportedCurrency,
 	sumDerivedAmounts,
 	verifyCurrency,
 	verifyMoney,
 } from "../domain/money";
-import type { ExpenseEditProposal } from "./expenseEditContracts";
+import { forEachSequential } from "../lib/async";
+import { cycleDateSchema } from "./cycleContracts";
+import {
+	type ExpenseEditProposal,
+	MAX_DATED_EXPENSE_ENTRIES,
+} from "./expenseEditContracts";
 import {
 	type ExpenseEditContext,
 	editReference,
@@ -16,11 +22,17 @@ import {
 } from "./expenseEditValidationHelpers";
 
 export const MAX_EXPENSE_EDIT_LEDGER_ROWS = 1000;
-/** Validate the whole source range, never presume that an assigned legacy expense was debited. */
-const verifyOriginalDebit = async (
+type AmountsByDay = Map<string, number[]>;
+interface DatedCharge {
+	amount: number;
+	date: string;
+}
+
+/** Validate the entire source range, never assume an assigned legacy expense was debited. */
+const verifiedLedgerByAccount = async (
 	ctx: ExpenseEditContext,
 	expense: Doc<"expenses">,
-	currency: string,
+	currency: SupportedCurrency,
 	deps: unknown[]
 ) => {
 	const rows = await ctx.db
@@ -31,18 +43,19 @@ const verifyOriginalDebit = async (
 		return rejectExpenseEdit("RESOURCE_LIMIT_EXCEEDED");
 	}
 	deps.push(rows);
-	const nets = new Map<Id<"accounts">, number[]>();
-	const verifiedAccounts = new Set<Id<"accounts">>();
-	for (const row of rows) {
+	const records = new Map<Id<"accounts">, AmountsByDay>();
+	await forEachSequential(rows, async (row) => {
 		if (
 			row.userId !== expense.userId ||
 			row.type !== "expense" ||
-			row.transferId !== undefined
+			row.transferId !== undefined ||
+			!cycleDateSchema.safeParse(row.date).success
 		) {
 			return rejectExpenseEdit("DATA_INTEGRITY_ERROR");
 		}
 		assertCompatibleCurrency(currency, row.currencySnapshot);
-		if (!verifiedAccounts.has(row.accountId)) {
+		let days = records.get(row.accountId);
+		if (!days) {
 			const account = await ownedEditReference(
 				ctx,
 				"accounts",
@@ -60,69 +73,101 @@ const verifyOriginalDebit = async (
 			);
 			editReference(accountType);
 			assertCompatibleCurrency(currency, account.currency);
-			verifiedAccounts.add(row.accountId);
+			days = new Map();
+			records.set(row.accountId, days);
 		}
-		verifyMoney({ amount: row.amount, currency: row.currencySnapshot });
-		const amounts = nets.get(row.accountId) ?? [];
+		verifyMoney({ amount: row.amount, currency });
+		const amounts = days.get(row.date) ?? [];
 		amounts.push(row.amount);
-		nets.set(row.accountId, amounts);
-	}
-	const unit = verifyCurrency(currency);
-	for (const [accountId, amounts] of nets) {
+		days.set(row.date, amounts);
+	});
+	for (const [accountId, days] of records) {
 		const expected = accountId === expense.accountId ? -expense.amount : 0;
-		if (sumDerivedAmounts(amounts, unit) !== expected) {
+		if (
+			sumDerivedAmounts(Array.from(days.values()).flat(), currency) !== expected
+		) {
 			return rejectExpenseEdit("DATA_INTEGRITY_ERROR");
 		}
 	}
-	if (expense.accountId && !nets.has(expense.accountId)) {
+	if (expense.accountId && !records.has(expense.accountId)) {
 		return rejectExpenseEdit("DATA_INTEGRITY_ERROR");
 	}
+	return records;
+};
+
+/** As in native expense corrections, neutralize old days before charging the target day. */
+const datedAdjustments = (
+	recorded: AmountsByDay | undefined,
+	charge: DatedCharge | null,
+	currency: SupportedCurrency
+) => {
+	const dates = Array.from(recorded?.keys() ?? [])
+		.filter((date) => date !== charge?.date)
+		.sort();
+	if (charge) {
+		dates.push(charge.date);
+	}
+	const ledgerEntries: DatedCharge[] = [];
+	for (const date of dates) {
+		const prior = sumDerivedAmounts(recorded?.get(date) ?? [], currency);
+		const target = charge?.date === date ? -charge.amount : 0;
+		const amount = sumDerivedAmounts([target, -prior], currency);
+		if (amount !== 0) {
+			ledgerEntries.push({ amount, date });
+		}
+	}
+	if (ledgerEntries.length > MAX_DATED_EXPENSE_ENTRIES) {
+		return rejectExpenseEdit("RESOURCE_LIMIT_EXCEEDED");
+	}
+	return ledgerEntries;
 };
 
 export const resolveExpenseEditBalances = async (
 	ctx: ExpenseEditContext,
 	expense: Doc<"expenses">,
-	amount: number,
+	charge: DatedCharge | null,
 	beforeAccount: Doc<"accounts"> | null,
 	afterAccount: Doc<"accounts"> | null,
 	deps: unknown[]
 ): Promise<ExpenseEditProposal["balances"]> => {
 	const currency = verifyCurrency(expense.currencySnapshot);
-	if (!(expense.amount > 0 && amount > 0)) {
+	if (expense.amount <= 0 || (charge && charge.amount <= 0)) {
 		return rejectExpenseEdit("MONEY_AMOUNT_INVALID");
 	}
 	verifyMoney({ amount: expense.amount, currency });
-	verifyMoney({ amount, currency });
+	if (charge) {
+		verifyMoney({ amount: charge.amount, currency });
+	}
+	const accounts = new Map<Id<"accounts">, Doc<"accounts">>();
 	for (const account of [beforeAccount, afterAccount]) {
 		if (account) {
 			assertCompatibleCurrency(currency, account.currency);
+			accounts.set(account._id, account);
 		}
 	}
-	await verifyOriginalDebit(ctx, expense, currency, deps);
+	const recorded = await verifiedLedgerByAccount(ctx, expense, currency, deps);
 	const balances: ExpenseEditProposal["balances"] = [];
-	const accounts = new Map<Id<"accounts">, Doc<"accounts">>();
-	if (beforeAccount) {
-		accounts.set(beforeAccount._id, beforeAccount);
-	}
-	if (afterAccount) {
-		accounts.set(afterAccount._id, afterAccount);
-	}
 	for (const account of accounts.values()) {
-		const delta = sumDerivedAmounts(
-			[
-				account._id === beforeAccount?._id ? expense.amount : 0,
-				account._id === afterAccount?._id ? -amount : 0,
-			],
+		const ledgerEntries = datedAdjustments(
+			recorded.get(account._id),
+			account._id === afterAccount?._id ? charge : null,
 			currency
 		);
-		if (delta === 0) {
+		if (ledgerEntries.length === 0) {
 			continue;
 		}
+		const delta = sumDerivedAmounts(
+			ledgerEntries.map(({ amount }) => amount),
+			currency
+		);
 		const before = verifyMoney({
 			amount: account.currentBalance,
-			currency: account.currency,
+			currency,
 		}).amount;
-		const after = sumDerivedAmounts([before, delta], currency);
+		const after = ledgerEntries.reduce(
+			(balance, { amount }) => sumDerivedAmounts([balance, amount], currency),
+			before
+		);
 		const revision = editRevision(account.revision);
 		balances.push({
 			accountId: account._id,
@@ -131,6 +176,7 @@ export const resolveExpenseEditBalances = async (
 			currency,
 			delta,
 			expectedRevision: revision,
+			ledgerEntries,
 			resultingRevision: nextEditRevision(revision),
 		});
 	}

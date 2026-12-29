@@ -757,7 +757,18 @@ describe("live CLI subprocess contract", () => {
 				)
 			).data
 		).toEqual([parse(expense, reset.data)]);
-		expect(await readExpenseFinancialState(user, seed)).toEqual(before);
+		// The charge moves to the new day by adding entries, never by rewriting one.
+		const afterMove = await readExpenseFinancialState(user, seed);
+		expect(afterMove).toMatchObject({
+			savings: before.savings,
+			savingsLedger: before.savingsLedger,
+			wallet: { currentBalance: before.wallet.currentBalance },
+		});
+		expect(afterMove.walletLedger).toEqual([
+			expect.objectContaining({ amount: -25, date: boundary }),
+			expect.objectContaining({ amount: 25, date: seed.date }),
+			...before.walletLedger,
+		]);
 		const reselectArgs = [
 			"expenses",
 			"edit",
@@ -786,7 +797,7 @@ describe("live CLI subprocess contract", () => {
 		expect(await readExpense(user, created.id)).toEqual(
 			parse(expense, reselected.data)
 		);
-		expect(await readExpenseFinancialState(user, seed)).toEqual(before);
+		expect(await readExpenseFinancialState(user, seed)).toEqual(afterMove);
 	});
 
 	it("previews expense creation and editing without changing persisted financial state", async () => {
@@ -1365,14 +1376,26 @@ describe("live CLI subprocess contract", () => {
 					accountId: seed.accountId,
 				})
 			).items
-		).toEqual([result.data.fromTransaction, ...beforeFrom.items]);
+		).toEqual([
+			{
+				...result.data.fromTransaction,
+				otherAccount: { id: to.id, name: to.name },
+			},
+			...beforeFrom.items,
+		]);
 		expect(
 			(
 				await user.query(api.cli.v1.accounts.listTransactions, {
 					accountId: seed.destinationId,
 				})
 			).items
-		).toEqual([result.data.toTransaction, ...beforeTo.items]);
+		).toEqual([
+			{
+				...result.data.toTransaction,
+				otherAccount: { id: from.id, name: from.name },
+			},
+			...beforeTo.items,
+		]);
 	});
 
 	it("adjusts to an absolute negative balance with a warning and one persisted adjustment", async () => {

@@ -79,6 +79,7 @@ afterEach(() => vi.unstubAllEnvs());
 describe("MCP foundation database boundary", () => {
 	it("does not grant high-impact access to read or ordinary write credentials", async () => {
 		for (const write of [false, true]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			const { t, credential } = await fixture(write);
 			await expect(
 				t.run(
@@ -309,6 +310,7 @@ describe("MCP foundation database boundary", () => {
 	it("distinct equal-value proposals remain distinct and stale second commits fail", async () => {
 		const { t, credential } = await fixture();
 		for (const id of ["p", "q"]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
 			await t.mutation(foundationRefs.prepareTimezone, {
 				...credential,
 				expectedRevision: 1,
@@ -400,9 +402,12 @@ describe("MCP foundation database boundary", () => {
 				expiresAt: Date.now() - OPERATION_RETENTION_MS,
 			});
 		});
-		expect(
-			await t.mutation(foundationRefs.commit, { ...credential, operationId })
-		).toMatchObject({ errorCode: "OPERATION_EXPIRED", state: "failed" });
+		await expect(
+			t.mutation(foundationRefs.commit, { ...credential, operationId })
+		).rejects.toThrow("RESOURCE_NOT_FOUND");
+		await expect(
+			t.query(foundationRefs.receipt, { ...credential, operationId })
+		).rejects.toThrow("RESOURCE_NOT_FOUND");
 		expect(
 			(await t.run(async (ctx) => await ctx.db.get(userId)))?.timezone
 		).toBeUndefined();

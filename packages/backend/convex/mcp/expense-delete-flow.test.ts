@@ -235,6 +235,33 @@ afterEach(() => {
 });
 
 describe("F039 exact lunch deletion under the saved owner policy", () => {
+	it("refunds the verified ledger date when an older expense date edit did not move the debit", async () => {
+		const f = await lunchFixture();
+		await f.t.run(async (ctx) => {
+			await ctx.db.patch(f.expenseId, { date: "2026-01-12", revision: 2 });
+		});
+		const before = await f.entities();
+		const prepared = await f.prepare(f.input(2));
+		expect(prepared.proposal.expense?.date).toBe("2026-01-12");
+		expect(prepared.proposal.balances).toMatchObject([
+			{ delta: 350, ledgerEntries: [{ amount: 350, date: "2026-01-10" }] },
+		]);
+		await f.approve();
+		const receipt = await f.commit(prepared.operationId);
+		expect(receipt).toMatchObject({ state: "committed" });
+		const after = await f.entities();
+		expect(after.ledger.slice(0, before.ledger.length)).toEqual(before.ledger);
+		expect(after.ledger.slice(before.ledger.length)).toMatchObject([
+			{
+				amount: 350,
+				balanceAfter: 1000,
+				date: "2026-01-10",
+				expenseId: f.expenseId,
+			},
+		]);
+		expect(await f.commit(prepared.operationId)).toEqual(receipt);
+		expect(await f.entities()).toEqual(after);
+	});
 	it.each([
 		["allow", false],
 		["review", true],
