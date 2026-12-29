@@ -2,466 +2,417 @@
 
 import { api } from "@spendly/backend/convex/_generated/api";
 import type { Doc } from "@spendly/backend/convex/_generated/dataModel";
-import { useQuery } from "convex/react";
-import { format, parseISO } from "date-fns";
+import { useQueries, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { format, isSameYear, parseISO } from "date-fns";
 import {
+	Banknote,
 	Calendar,
+	CalendarRange,
 	ChevronLeft,
-	Clock3,
-	History,
-	Layers3,
-	ListFilter,
+	CircleCheck,
+	PiggyBank,
 	Plus,
-	RotateCcw,
-	SearchX,
+	Target,
 } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { CycleCard } from "@/components/cycle-card";
-import {
-	type CycleFilter,
-	type CycleSort,
-	CyclesControls,
-} from "@/components/cycles-controls";
-import { DashboardSection } from "@/components/dashboard-section";
-import { Loader } from "@/components/loader";
+import { useRouter } from "next/navigation";
+import { parseAsStringLiteral, useQueryStates } from "nuqs";
+import { type ReactNode, Suspense, useCallback, useMemo } from "react";
+import { ActionSourceIndicator } from "@/components/action-source-indicator";
+import { CountFilter } from "@/components/count-filter";
+import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
+import { DataTable } from "@/components/ui/data-table";
+import type { DataTableColumn } from "@/components/ui/data-table-columns";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useCurrency } from "@/hooks/use-currency";
-import { getCyclePeriod, getLastDay } from "@/lib/cycle-dates";
+import { useSavedSearch } from "@/hooks/use-saved-search";
+import {
+	type CyclePeriod,
+	getCyclePeriod,
+	getLastDay,
+} from "@/lib/cycle-dates";
+import { cn } from "@/lib/utils";
 
-type CycleStatus = "current" | "upcoming" | "past";
+type Cycle = Doc<"expense_cycles">;
+type CycleSummary = FunctionReturnType<typeof api.aggregations.getCycleSummary>;
 
-interface CycleWithStatus {
-	cycle: Doc<"expense_cycles">;
-	status: CycleStatus;
+interface CycleRow extends Cycle {
+	/** What is left of the plan; undefined without one, or while it loads. */
+	left?: number;
+	period: CyclePeriod;
+	/** Undefined when nothing is planned, or while it loads. */
+	planned?: number;
+	/** Undefined while it loads. */
+	spent?: number;
 }
 
-interface GroupedCycles {
-	current: Doc<"expense_cycles"> | null;
-	historyCount: number;
-	past: CycleWithStatus[];
-	totalCount: number;
-	upcoming: CycleWithStatus[];
-	upcomingCount: number;
+const FILTERS = [
+	{ label: "All", value: "all" },
+	{ label: "Current", value: "current" },
+	{ label: "Upcoming", value: "upcoming" },
+	{ label: "Past", value: "past" },
+] as const;
+type PeriodFilter = (typeof FILTERS)[number]["value"];
+
+const filterParsers = {
+	status: parseAsStringLiteral([
+		"all",
+		"current",
+		"upcoming",
+		"past",
+	]).withDefault("all"),
+};
+const ROW_NOUN = { one: "cycle", other: "cycles" };
+/** The backend lists cycles by start date, latest first. */
+const DEFAULT_SORT = { desc: true, id: "dates" };
+const PERIOD_RANKS = { current: 0, past: 2, upcoming: 1 } as const;
+const EMPTY_MESSAGES = {
+	all: "No cycles",
+	current: "No cycle covers today",
+	past: "No past cycles",
+	upcoming: "No upcoming cycles",
+} as const;
+const getLabel = (cycle: CycleRow) => cycle.name;
+const getRowId = (cycle: CycleRow) => cycle._id;
+
+function formatDates(cycle: Cycle) {
+	const start = parseISO(cycle.startDate);
+	const end = getLastDay(cycle.endDate);
+	const startFormat = isSameYear(start, end) ? "MMM d" : "MMM d, yyyy";
+	return `${format(start, startFormat)} – ${format(end, "MMM d, yyyy")}`;
 }
 
-interface CyclesSummaryBarProps {
-	currentCycle: Doc<"expense_cycles"> | null;
-	daysLabel: string;
-	daysValue: number | string;
-	formatCurrency: (value: number) => string;
-	historyCount: number;
-	totalCount: number;
-	totalPlanned: number;
-	totalSpent: number;
-	upcomingCount: number;
+const matchesPeriod = (filter: PeriodFilter, cycle: CycleRow) =>
+	filter === "all" || cycle.period === filter;
+
+const matchesSearch = (cycle: CycleRow, search: string) =>
+	`${cycle.name} ${formatDates(cycle)}`
+		.toLowerCase()
+		.includes(search.trim().toLowerCase());
+
+function toRow(cycle: Cycle, summary: CycleSummary | undefined): CycleRow {
+	const planned = summary?.totalPlanned || undefined;
+	return {
+		...cycle,
+		left:
+			summary && planned !== undefined
+				? planned - summary.totalSpent
+				: undefined,
+		period: getCyclePeriod(cycle),
+		planned,
+		spent: summary?.totalSpent,
+	};
 }
 
-function CyclesSummaryBar({
-	currentCycle,
-	totalCount,
-	upcomingCount,
-	historyCount,
-	totalSpent,
-	totalPlanned,
-	daysLabel,
-	daysValue,
-	formatCurrency,
-}: CyclesSummaryBarProps) {
-	const budgetProgress =
-		totalPlanned > 0 ? Math.min(100, (totalSpent / totalPlanned) * 100) : 0;
+/** Every cycle with its totals, which arrive one by one. */
+function useCycleRows() {
+	const cycles = useQuery(api.cycles.list);
+	const queries = useMemo(
+		() =>
+			Object.fromEntries(
+				(cycles ?? []).map(({ _id }) => [
+					_id,
+					{ args: { cycleId: _id }, query: api.aggregations.getCycleSummary },
+				])
+			),
+		[cycles]
+	);
+	const summaries: Record<string, CycleSummary | Error | undefined> =
+		useQueries(queries);
+	return useMemo(
+		() =>
+			cycles?.map((cycle) => {
+				const summary = summaries[cycle._id];
+				// A cycle deleted elsewhere fails here just before it leaves the list.
+				return toRow(cycle, summary instanceof Error ? undefined : summary);
+			}),
+		[cycles, summaries]
+	);
+}
 
+function CycleName({ cycle }: { cycle: CycleRow }) {
 	return (
-		<div className="grid divide-y divide-border/40 md:grid-cols-2 md:divide-x md:divide-y-0 lg:grid-cols-4">
-			<div className="flex flex-col justify-between bg-card/5 p-6 transition-colors hover:bg-card/10">
-				<div>
-					<p className="font-bold text-[10px] text-muted-foreground/80 uppercase tracking-widest">
-						Active Cycle
-					</p>
-					{currentCycle ? (
-						<>
-							<h3 className="mt-2 font-medium text-3xl tracking-tight">
-								{currentCycle.name}
-							</h3>
-							<p className="mt-1 text-muted-foreground text-sm">
-								{format(parseISO(currentCycle.startDate), "MMMM d")} –{" "}
-								{format(getLastDay(currentCycle.endDate), "MMMM d, yyyy")}
-							</p>
-						</>
-					) : (
-						<p className="mt-2 text-muted-foreground text-sm">
-							No active cycle in progress
-						</p>
-					)}
-				</div>
-				<div className="mt-4 flex items-center gap-1.5">
-					<div className="h-1.5 w-1.5 rounded-full bg-primary" />
-					<p className="text-muted-foreground/70 text-xs">
-						{currentCycle ? "In progress" : "Inactive"}
-					</p>
-				</div>
-			</div>
+		<>
+			<ActionSourceIndicator
+				action={(cycle.revision ?? 1) > 1 ? "changed" : "added"}
+				source={cycle.lastModifiedSource ?? cycle.createdSource}
+			/>
+			<span className="truncate font-medium" title={cycle.name}>
+				{cycle.name}
+			</span>
+		</>
+	);
+}
 
-			<div className="flex flex-col justify-between bg-card/5 p-6 transition-colors hover:bg-card/10">
-				<div>
-					<p className="font-bold text-[10px] text-muted-foreground/80 uppercase tracking-widest">
-						Total Cycles
-					</p>
-					<div className="mt-2 flex items-baseline gap-2">
-						<h3 className="font-medium text-3xl tabular-nums tracking-tight">
-							{totalCount}
-						</h3>
-						<span className="font-medium text-muted-foreground/60 text-sm">
-							cycles
+function getColumns(
+	formatMoney: (amount: number) => string
+): DataTableColumn<CycleRow>[] {
+	const renderAmount = (amount: number | undefined, className?: string) =>
+		amount === undefined ? (
+			<span className="text-muted-foreground">-</span>
+		) : (
+			<span className={cn("tabular-nums", className)}>
+				{formatMoney(amount)}
+			</span>
+		);
+	return [
+		{
+			accessorKey: "name",
+			cell: ({ row }) => (
+				<div className="flex items-center gap-2">
+					<CycleName cycle={row.original} />
+				</div>
+			),
+			grow: true,
+			header: "Cycle",
+			icon: Calendar,
+			id: "name",
+			sortingFn: "text",
+			sortLabels: { asc: "Name A–Z", desc: "Name Z–A" },
+			width: 180,
+		},
+		{
+			accessorKey: "startDate",
+			cell: ({ row }) => (
+				<span title={formatDates(row.original)}>
+					{formatDates(row.original)}
+				</span>
+			),
+			header: "Dates",
+			icon: CalendarRange,
+			id: "dates",
+			sortingFn: "basic",
+			sortLabels: { asc: "Oldest first", desc: "Newest first" },
+			width: 204,
+		},
+		{
+			accessorFn: (cycle) => PERIOD_RANKS[cycle.period],
+			cell: ({ row }) => <StatusBadge status={row.original.period} />,
+			header: "Status",
+			icon: CircleCheck,
+			id: "status",
+			sortingFn: "basic",
+			sortLabels: { asc: "Current first", desc: "Past first" },
+			width: 124,
+		},
+		{
+			accessorKey: "planned",
+			align: "right",
+			cell: ({ row }) =>
+				renderAmount(row.original.planned, "text-muted-foreground"),
+			header: "Planned",
+			icon: Target,
+			id: "planned",
+			sortingFn: "basic",
+			sortLabels: { asc: "Lowest planned", desc: "Highest planned" },
+			sortUndefined: "last",
+			width: 140,
+		},
+		{
+			accessorKey: "spent",
+			align: "right",
+			cell: ({ row }) => renderAmount(row.original.spent, "font-medium"),
+			footer: ({ table }) =>
+				renderAmount(
+					table
+						.getFilteredRowModel()
+						.rows.reduce((sum, row) => sum + (row.original.spent ?? 0), 0)
+				),
+			header: "Spent",
+			icon: Banknote,
+			id: "spent",
+			sortingFn: "basic",
+			sortLabels: { asc: "Lowest spent", desc: "Highest spent" },
+			sortUndefined: "last",
+			width: 140,
+		},
+		{
+			accessorKey: "left",
+			align: "right",
+			cell: ({ row }) => renderAmount(row.original.left),
+			header: "Left",
+			icon: PiggyBank,
+			id: "left",
+			sortingFn: "basic",
+			sortLabels: { asc: "Least left", desc: "Most left" },
+			sortUndefined: "last",
+			width: 132,
+		},
+	];
+}
+
+function CyclesTable({ cycles }: { cycles: CycleRow[] }) {
+	const router = useRouter();
+	const { format: formatMoney } = useCurrency();
+	const [search, setSearch] = useSavedSearch("cycles");
+	const [{ status }, setFilters] = useQueryStates(filterParsers, {
+		history: "push",
+		scroll: false,
+		shallow: true,
+	});
+	const columns = useMemo(() => getColumns(formatMoney), [formatMoney]);
+	const visibleCycles = useMemo(
+		() =>
+			cycles.filter(
+				(cycle) => matchesPeriod(status, cycle) && matchesSearch(cycle, search)
+			),
+		[cycles, search, status]
+	);
+	const open = useCallback(
+		(cycle: CycleRow) => router.push(`/cycles/${cycle._id}`),
+		[router]
+	);
+	const changeStatus = useCallback(
+		(next: PeriodFilter) => {
+			setFilters({ status: next });
+		},
+		[setFilters]
+	);
+	const clearSearch = useCallback(() => setSearch(""), [setSearch]);
+	const renderItem = useCallback(
+		(cycle: CycleRow) => {
+			const { left } = cycle;
+			return (
+				<ItemContent className="min-w-0 gap-0.5">
+					<div className="flex items-center justify-between gap-3">
+						<ItemTitle className="min-w-0 gap-1.5">
+							<CycleName cycle={cycle} />
+							{cycle.period === "past" ? null : (
+								<StatusBadge status={cycle.period} />
+							)}
+						</ItemTitle>
+						<span className="shrink-0 font-medium tabular-nums">
+							{cycle.spent === undefined ? "-" : formatMoney(cycle.spent)}
 						</span>
 					</div>
-				</div>
-				<div className="mt-4 flex items-center gap-1.5">
-					<Layers3 className="h-3.5 w-3.5 text-muted-foreground/70" />
-					<p className="text-muted-foreground/70 text-xs">Portfolio size</p>
-				</div>
-			</div>
-
-			<div className="flex flex-col justify-between bg-card/5 p-6 transition-colors hover:bg-card/10">
-				<div>
-					<p className="font-bold text-[10px] text-muted-foreground/80 uppercase tracking-widest">
-						Upcoming
-					</p>
-					<h3 className="mt-2 font-medium text-3xl tabular-nums tracking-tight">
-						{upcomingCount}
-					</h3>
-				</div>
-				<div className="mt-4 flex items-center gap-1.5">
-					<Clock3 className="h-3.5 w-3.5 text-muted-foreground/70" />
-					<p className="text-muted-foreground/70 text-xs">{daysLabel}</p>
-					<span className="font-medium text-muted-foreground/70 text-xs tabular-nums">
-						{daysValue}
-					</span>
-				</div>
-			</div>
-
-			<div className="flex flex-col justify-between bg-card/5 p-6 transition-colors hover:bg-card/10">
-				<div>
-					<p className="font-bold text-[10px] text-muted-foreground/80 uppercase tracking-widest">
-						History
-					</p>
-					<h3 className="mt-2 font-medium text-3xl tabular-nums tracking-tight">
-						{historyCount}
-					</h3>
-				</div>
-				<div className="mt-4 flex flex-col gap-2">
-					<div className="flex items-center gap-1.5">
-						<History className="h-3.5 w-3.5 text-muted-foreground/70" />
-						<p className="text-muted-foreground/70 text-xs">
-							Active budget usage
-						</p>
+					<div className="flex items-center justify-between gap-3 text-muted-foreground text-xs">
+						<ItemDescription className="line-clamp-1 text-xs">
+							{formatDates(cycle)}
+						</ItemDescription>
+						{left === undefined ? null : (
+							<span className="shrink-0 tabular-nums">
+								{formatMoney(Math.abs(left))} {left < 0 ? "over" : "left"}
+							</span>
+						)}
 					</div>
-					<p className="font-medium text-muted-foreground/80 text-xs tabular-nums">
-						{formatCurrency(totalSpent)} / {formatCurrency(totalPlanned)}
-					</p>
-					<div className="h-1 w-full overflow-hidden rounded-full bg-primary/10">
-						<div
-							className="h-full bg-primary transition-all"
-							style={{ width: `${budgetProgress}%` }}
-						/>
-					</div>
-				</div>
-			</div>
-		</div>
+				</ItemContent>
+			);
+		},
+		[formatMoney]
 	);
-}
-
-interface CyclesSectionsProps {
-	budgetOnly: boolean;
-	groupedCycles: GroupedCycles;
-	resetFilters: () => void;
-	selectedFilter: CycleFilter;
-}
-
-function CyclesSections({
-	groupedCycles,
-	selectedFilter,
-	budgetOnly,
-	resetFilters,
-}: CyclesSectionsProps) {
-	const hasVisibleResults = Boolean(
-		((selectedFilter === "all" || selectedFilter === "current") &&
-			groupedCycles.current) ||
-			groupedCycles.upcoming.length > 0 ||
-			groupedCycles.past.length > 0
-	);
-
-	if (!hasVisibleResults) {
-		return (
-			<div className="fade-in-50 slide-in-from-bottom-1 animate-in rounded-xl border border-dashed bg-card/30 p-10 text-center duration-200">
-				<div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full border bg-background">
-					<SearchX className="h-5 w-5 text-muted-foreground" />
-				</div>
-				<h3 className="font-semibold text-lg">No cycles match these filters</h3>
-				<p className="mx-auto mt-2 max-w-md text-muted-foreground text-sm">
-					Try resetting your filters to see all expense cycles again.
-				</p>
-				<Button className="mt-4" onClick={resetFilters} variant="outline">
-					<RotateCcw className="mr-2 h-4 w-4" />
-					Reset filters
-				</Button>
-			</div>
-		);
-	}
+	const isSearching = search.trim() !== "";
 
 	return (
-		<div className="space-y-6">
-			{groupedCycles.current &&
-				(selectedFilter === "all" || selectedFilter === "current") && (
-					<DashboardSection
-						action={
-							<div className="flex items-center gap-1 text-muted-foreground text-xs">
-								<ListFilter className="h-3.5 w-3.5" />
-								<span>Active now</span>
-							</div>
-						}
-						headerClassName="pb-3"
-						title="Current cycle"
-					>
-						<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-							<CycleCard
-								compact
-								cycle={groupedCycles.current}
-								requireBudget={budgetOnly}
-								status="current"
-								variant="current"
-							/>
-						</div>
-					</DashboardSection>
-				)}
-
-			{groupedCycles.upcoming.length > 0 && (
-				<DashboardSection headerClassName="pb-3" title="Upcoming">
-					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-						{groupedCycles.upcoming.map(({ cycle, status }) => (
-							<CycleCard
-								compact
-								cycle={cycle}
-								key={cycle._id}
-								requireBudget={budgetOnly}
-								status={status}
-							/>
-						))}
-					</div>
-				</DashboardSection>
-			)}
-
-			{groupedCycles.past.length > 0 && (
-				<DashboardSection headerClassName="pb-3" title="History">
-					<div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-						{groupedCycles.past.map(({ cycle, status }) => (
-							<CycleCard
-								compact
-								cycle={cycle}
-								key={cycle._id}
-								requireBudget={budgetOnly}
-								status={status}
-							/>
-						))}
-					</div>
-				</DashboardSection>
-			)}
-
-			{selectedFilter === "upcoming" && groupedCycles.upcoming.length === 0 && (
-				<DashboardSection headerClassName="pb-3" title="Upcoming">
-					<div className="rounded-xl border border-dashed bg-card/20 p-8 text-center text-muted-foreground text-sm">
-						No upcoming cycles.
-					</div>
-				</DashboardSection>
-			)}
-
-			{selectedFilter === "past" && groupedCycles.past.length === 0 && (
-				<DashboardSection headerClassName="pb-3" title="History">
-					<div className="rounded-xl border border-dashed bg-card/20 p-8 text-center text-muted-foreground text-sm">
-						No historical cycles.
-					</div>
-				</DashboardSection>
-			)}
-		</div>
-	);
-}
-
-function getSortedCycles(
-	cycles: CycleWithStatus[],
-	sort: CycleSort
-): CycleWithStatus[] {
-	const byDate = [...cycles];
-	if (sort === "oldest") {
-		return byDate.sort((a, b) =>
-			a.cycle.startDate.localeCompare(b.cycle.startDate)
-		);
-	}
-	if (sort === "newest") {
-		return byDate.sort((a, b) =>
-			b.cycle.startDate.localeCompare(a.cycle.startDate)
-		);
-	}
-
-	// These sorts are approximated by date ordering until list-level aggregate data is available.
-	return byDate.sort((a, b) =>
-		b.cycle.startDate.localeCompare(a.cycle.startDate)
-	);
-}
-
-export default function CyclesPage() {
-	const allCycles = useQuery(api.cycles.list);
-	const { format: formatCurrency } = useCurrency();
-	const [selectedFilter, setSelectedFilter] = useState<CycleFilter>("all");
-	const [selectedSort, setSelectedSort] = useState<CycleSort>("newest");
-	const [budgetOnly, setBudgetOnly] = useState(false);
-
-	const groupedCycles = useMemo(() => {
-		if (!allCycles) {
-			return {
-				current: null,
-				historyCount: 0,
-				past: [] as CycleWithStatus[],
-				totalCount: 0,
-				upcoming: [] as CycleWithStatus[],
-				upcomingCount: 0,
-			};
-		}
-
-		const withStatus: CycleWithStatus[] = allCycles.map((cycle) => ({
-			cycle,
-			status: getCyclePeriod(cycle),
-		}));
-
-		const current =
-			withStatus.find((item) => item.status === "current") ?? null;
-		const filtered = withStatus.filter((item) => {
-			if (selectedFilter === "all") {
-				return true;
+		<DataTable
+			columns={columns}
+			data={visibleCycles}
+			defaultSort={DEFAULT_SORT}
+			emptyAction={
+				isSearching ? (
+					<Button onClick={clearSearch} size="sm" variant="outline">
+						Clear search
+					</Button>
+				) : null
 			}
-			return item.status === selectedFilter;
-		});
-
-		const sorted = getSortedCycles(filtered, selectedSort);
-
-		return {
-			current: current?.cycle ?? null,
-			historyCount: withStatus.filter((item) => item.status === "past").length,
-			past: sorted.filter((item) => item.status === "past"),
-			totalCount: withStatus.length,
-			upcoming: sorted.filter((item) => item.status === "upcoming"),
-			upcomingCount: withStatus.filter((item) => item.status === "upcoming")
-				.length,
-		};
-	}, [allCycles, selectedFilter, selectedSort]);
-
-	const activeCycleSummary = useQuery(
-		api.aggregations.getCycleSummary,
-		groupedCycles.current?._id ? { cycleId: groupedCycles.current._id } : "skip"
-	);
-
-	if (allCycles === undefined) {
-		return <Loader />;
-	}
-
-	if (allCycles.length === 0) {
-		return (
-			<div className="flex flex-1 items-center justify-center">
-				<EmptyState
-					action={
-						<Button asChild>
-							<Link href="/cycles/new">
-								<Plus className="mr-2 h-4 w-4" />
-								Create First Cycle
-							</Link>
-						</Button>
-					}
-					description="Cycles help you organize your spending into time periods like months or pay periods."
-					icon={<Calendar className="h-12 w-12" />}
-					title="No cycles found"
-				/>
-			</div>
-		);
-	}
-
-	const resetFilters = () => {
-		setSelectedFilter("all");
-		setSelectedSort("newest");
-		setBudgetOnly(false);
-	};
-	const activeTotalSpent = activeCycleSummary?.totalSpent ?? 0;
-	const activeTotalPlanned = activeCycleSummary?.totalPlanned ?? 0;
-	let cycleDaysValue: number | string = "-";
-	let cycleDaysLabel = "Cycle Status";
-	if (groupedCycles.current) {
-		cycleDaysLabel = "Days Left";
-		cycleDaysValue = activeCycleSummary?.daysRemaining ?? 0;
-	}
-	let summaryContent = (
-		<CyclesSummaryBar
-			currentCycle={groupedCycles.current}
-			daysLabel={cycleDaysLabel}
-			daysValue={cycleDaysValue}
-			formatCurrency={formatCurrency}
-			historyCount={groupedCycles.historyCount}
-			totalCount={groupedCycles.totalCount}
-			totalPlanned={activeTotalPlanned}
-			totalSpent={activeTotalSpent}
-			upcomingCount={groupedCycles.upcomingCount}
+			emptyMessage={isSearching ? "No matching cycles" : EMPTY_MESSAGES[status]}
+			getLabel={getLabel}
+			getRowId={getRowId}
+			id="cycles"
+			noun={ROW_NOUN}
+			onOpen={open}
+			openLabel="Open"
+			paginationResetKey={status}
+			renderItem={renderItem}
+			toolbar={
+				<>
+					<SearchInput
+						onValueChange={setSearch}
+						placeholder="Search cycles..."
+						value={search}
+					/>
+					<CountFilter
+						label="Filter by status"
+						onValueChange={changeStatus}
+						options={FILTERS.map((filter) => ({
+							...filter,
+							count: cycles.filter((cycle) =>
+								matchesPeriod(filter.value, cycle)
+							).length,
+						}))}
+						value={status}
+					/>
+				</>
+			}
 		/>
 	);
-	if (groupedCycles.current && activeCycleSummary === undefined) {
-		summaryContent = (
-			<div className="p-6 text-muted-foreground text-sm">
-				Loading summary...
+}
+
+function CyclesPageContent() {
+	const cycles = useCycleRows();
+
+	let content: ReactNode;
+	if (cycles === undefined) {
+		content = (
+			<div className="flex flex-col gap-4">
+				<Skeleton className="h-10 w-full max-w-sm" />
+				<Skeleton className="h-64 w-full rounded-lg" />
 			</div>
 		);
+	} else if (cycles.length === 0) {
+		content = (
+			<EmptyState
+				action={
+					<Button asChild>
+						<Link href="/cycles/new">Create your first cycle</Link>
+					</Button>
+				}
+				description="A cycle is the month, pay period or trip you want to track."
+				icon={<Calendar className="size-8" />}
+				title="No cycles yet"
+			/>
+		);
+	} else {
+		content = <CyclesTable cycles={cycles} />;
 	}
 
 	return (
-		<div className="space-y-6 py-3">
-			<div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+		<div className="space-y-8 py-3">
+			<div className="flex items-center justify-between gap-4">
 				<div className="flex items-center gap-4">
 					<Button asChild size="icon" variant="ghost">
-						<Link href="/dashboard">
+						<Link aria-label="Back to dashboard" href="/dashboard">
 							<ChevronLeft className="h-5 w-5" />
 						</Link>
 					</Button>
 					<div>
-						<h1 className="font-bold text-3xl tracking-tight">
-							Expense Cycles
-						</h1>
-						<p className="text-muted-foreground text-sm">
-							Manage your spending periods and track historical performance.
+						<h1 className="font-bold text-3xl tracking-tight">Cycles</h1>
+						<p className="text-muted-foreground text-sm max-sm:hidden">
+							See what you planned and spent in each period.
 						</p>
 					</div>
 				</div>
-				<Button asChild>
+				<Button asChild className="max-sm:size-9 max-sm:has-[>svg]:px-0">
 					<Link href="/cycles/new">
-						<Plus className="mr-2 h-4 w-4" />
-						New Cycle
+						<Plus data-icon="inline-start" />
+						<span className="max-sm:sr-only">New cycle</span>
 					</Link>
 				</Button>
 			</div>
 
-			<div className="overflow-hidden rounded-2xl border bg-card/50 shadow-sm">
-				{summaryContent}
-			</div>
-
-			<CyclesControls
-				budgetOnly={budgetOnly}
-				onBudgetOnlyChange={setBudgetOnly}
-				onFilterChange={setSelectedFilter}
-				onSortChange={setSelectedSort}
-				selectedFilter={selectedFilter}
-				selectedSort={selectedSort}
-			/>
-			<CyclesSections
-				budgetOnly={budgetOnly}
-				groupedCycles={groupedCycles}
-				resetFilters={resetFilters}
-				selectedFilter={selectedFilter}
-			/>
+			{content}
 		</div>
+	);
+}
+
+export default function CyclesPage() {
+	return (
+		<Suspense>
+			<CyclesPageContent />
+		</Suspense>
 	);
 }

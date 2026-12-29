@@ -84,8 +84,8 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | List cycles and read cycle names/dates | ✅ | ✅ | — | — |
 | Resolve the cycle containing today or a chosen date | ✅ | ✅ | — | — |
 | Search a cycle selector by name (not a cycle-list filter) | ✅ | ✅ | — | — |
-| Filter cycle list by Current/Upcoming/History or budget presence | ✅ | ❌ | — | ⏸️ Deferred |
-| Sort cycle list newest/oldest using a dedicated control | ✅ | ❌ | — | ⏸️ Deferred |
+| Search the cycle list by name or dates and filter it by Current/Upcoming/Past | ✅ | ❌ | — | ⏸️ Deferred |
+| Sort cycle list by name, dates, status, planned, spent, or left | ✅ | ❌ | — | ⏸️ Deferred |
 | Create a cycle with name and date range | ✅ | ✅ | — | — |
 | Copy category configuration from another cycle during creation | ✅ | ✅ | — | — |
 | Select which source categories to copy | ✅ | ✅ | — | — |

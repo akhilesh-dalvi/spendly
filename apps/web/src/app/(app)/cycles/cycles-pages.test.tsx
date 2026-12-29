@@ -9,17 +9,15 @@ import {
 	type FunctionReturnType,
 	getFunctionName,
 } from "convex/server";
+import { NuqsTestingAdapter, type UrlUpdateEvent } from "nuqs/adapters/testing";
 import { Suspense } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EditCyclePage from "./[id]/edit/page";
 import CycleDetailPage from "./[id]/page";
 import NewCyclePage from "./new/page";
-import CyclesPage from "./page";
+import CyclesIndex from "./page";
 
-const HISTORY_CYCLE_LINK = /\/cycles\/(june|may)$/;
-const AUGUST_LABEL = /August budget/;
-const JULY_LABEL = /July budget/;
-const JUNE_LABEL = /June budget/;
+const OPEN_BUTTON = /^Open /;
 
 const mocks = vi.hoisted(() => ({
 	back: vi.fn(),
@@ -36,6 +34,7 @@ const mocks = vi.hoisted(() => ({
 	success: vi.fn(),
 	update: vi.fn(),
 	updateCategory: vi.fn(),
+	url: vi.fn(),
 }));
 vi.mock("convex/react", async () => {
 	const { getFunctionName: name } = await import("convex/server");
@@ -49,6 +48,18 @@ vi.mock("convex/react", async () => {
 				[name(api.categories.create), mocks.createCategory],
 				[name(api.categories.update), mocks.updateCategory],
 			]).get(name(ref)),
+		useQueries: (
+			queries: Record<
+				string,
+				{ args: { cycleId: string }; query: FunctionReference<"query"> }
+			>
+		) =>
+			Object.fromEntries(
+				Object.entries(queries).map(([key, { args, query }]) => [
+					key,
+					mocks.queries.get(`${name(query)}:${args.cycleId}`),
+				])
+			),
 		useQuery: (ref: FunctionReference<"query">, args?: unknown) => {
 			mocks.query(name(ref), args);
 			return args === "skip" ? undefined : mocks.queries.get(name(ref));
@@ -134,8 +145,17 @@ function setSummary(spent = 25, planned = 100) {
 		typeStats: [],
 	});
 }
+/** One cycle's totals, as the list loads them. */
+const setTotals = (id: string, totalSpent: number, totalPlanned: number) =>
+	mocks.queries.set(
+		`${getFunctionName(api.aggregations.getCycleSummary)}:${id}`,
+		{ totalPlanned, totalSpent }
+	);
 beforeEach(() => {
 	vi.clearAllMocks();
+	window.localStorage.clear();
+	window.sessionStorage.clear();
+	vi.stubGlobal("innerWidth", 1024);
 	mocks.queries.clear();
 	mocks.search = new URLSearchParams();
 	vi.useFakeTimers({ toFake: ["Date"] });
@@ -157,6 +177,10 @@ beforeEach(() => {
 	fixture(api.cycles.list, [upcoming, current, past, older]);
 	fixture(api.cycles.get, current);
 	setSummary();
+	setTotals("july", 25, 100);
+	setTotals("june", 300, 200);
+	setTotals("may", 50, 0);
+	setTotals("aug", 0, 400);
 	fixture(api.categories.list, categories);
 	fixture(api.categories.listTypes, []);
 	fixture(api.expenses.list, []);
@@ -195,103 +219,159 @@ async function renderEdit(id = cycleId) {
 	});
 }
 
+const onUrlUpdate = (event: UrlUpdateEvent) => mocks.url(event.queryString);
+function CyclesPage({ search = "" }: { search?: string }) {
+	return (
+		<NuqsTestingAdapter
+			hasMemory
+			onUrlUpdate={onUrlUpdate}
+			searchParams={search}
+		>
+			<CyclesIndex />
+		</NuqsTestingAdapter>
+	);
+}
+const cycleNames = () =>
+	screen
+		.queryAllByRole("button", { name: OPEN_BUTTON })
+		.map((button) => button.getAttribute("aria-label")?.slice("Open ".length));
+const getRow = (name: string) =>
+	screen.getByRole("row", { name: new RegExp(name) });
+
 describe("cycles index route", () => {
 	it("loads before offering a first-cycle action for an empty account", () => {
 		fixture(api.cycles.list, undefined);
 		const view = render(<CyclesPage />);
-		expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+		expect(screen.queryByText("No cycles yet")).not.toBeInTheDocument();
 		fixture(api.cycles.list, []);
 		view.rerender(<CyclesPage />);
-		expect(screen.getByText("No cycles found")).toBeInTheDocument();
+		expect(screen.getByText("No cycles yet")).toBeVisible();
 		expect(
-			screen.getByRole("link", { name: "Create First Cycle" })
+			screen.getByRole("link", { name: "Create your first cycle" })
 		).toHaveAttribute("href", "/cycles/new");
 	});
 
-	it("groups cycles and sorts history through the real controls", async () => {
+	it("shows each cycle's dates, status, plan and what is left, newest first", () => {
 		render(<CyclesPage />);
-		expect(screen.getByRole("link", { name: "New Cycle" })).toHaveAttribute(
-			"href",
-			"/cycles/new"
-		);
-		expect(screen.getByText("Days Left")).toBeInTheDocument();
-		expect(screen.getByText("$25.00 / $100.00")).toBeInTheDocument();
-		expect(screen.getByText("Current cycle")).toBeInTheDocument();
-		const interaction = userEvent.setup();
-		await interaction.click(screen.getByRole("button", { name: "History" }));
-		let links = screen
-			.getAllByRole("link")
-			.filter((link) =>
-				HISTORY_CYCLE_LINK.test(link.getAttribute("href") ?? "")
-			);
-		expect(links.map((link) => link.getAttribute("href"))).toEqual([
-			"/cycles/june",
-			"/cycles/may",
+		expect(cycleNames()).toEqual([
+			"August budget",
+			"July budget",
+			"June budget",
+			"May budget",
 		]);
-		expect(
-			screen.queryByRole("link", { name: AUGUST_LABEL })
-		).not.toBeInTheDocument();
-		await interaction.click(
-			screen.getByRole("combobox", { name: "Sort cycles" })
-		);
-		await interaction.click(
-			screen.getByRole("option", { name: "Oldest first" })
-		);
-		links = screen
-			.getAllByRole("link")
-			.filter((link) =>
-				HISTORY_CYCLE_LINK.test(link.getAttribute("href") ?? "")
-			);
-		expect(links.map((link) => link.getAttribute("href"))).toEqual([
-			"/cycles/may",
-			"/cycles/june",
+		const cells = (name: string) =>
+			within(getRow(name))
+				.getAllByRole("cell")
+				.slice(2)
+				.map((cell) => cell.textContent);
+		expect(cells("August budget")).toEqual([
+			"Aug 1 – Aug 31, 2026",
+			"Upcoming",
+			"$400.00",
+			"$0.00",
+			"$400.00",
 		]);
-		await interaction.click(
-			screen.getByRole("button", { name: "Show only with budget" })
-		);
-		expect(
-			screen.getByRole("button", { name: "Show only with budget" })
-		).toHaveAttribute("aria-pressed", "true");
+		expect(cells("July budget")).toEqual([
+			"Jul 1 – Jul 31, 2026",
+			"Current",
+			"$100.00",
+			"$25.00",
+			"$75.00",
+		]);
+		expect(cells("June budget").slice(1)).toEqual([
+			"Past",
+			"$200.00",
+			"$300.00",
+			"-$100.00",
+		]);
+		// Without a plan there is nothing left of it, whatever was spent.
+		expect(cells("May budget").slice(2)).toEqual(["-", "$50.00", "-"]);
+		expect(screen.getByRole("row", { name: "4 cycles $375.00" })).toBeVisible();
 	});
 
-	it("shows loading summary, then can filter current and upcoming cycles", async () => {
-		fixture(api.aggregations.getCycleSummary, undefined);
-		const view = render(<CyclesPage />);
-		expect(screen.getByText("Loading summary...")).toBeInTheDocument();
-		setSummary();
-		view.rerender(<CyclesPage />);
-		const interaction = userEvent.setup();
-		await interaction.click(screen.getByRole("button", { name: "Current" }));
-		expect(screen.getByRole("link", { name: JULY_LABEL })).toBeInTheDocument();
-		expect(
-			screen.queryByRole("link", { name: JUNE_LABEL })
-		).not.toBeInTheDocument();
-		await interaction.click(screen.getByRole("button", { name: "Upcoming" }));
-		expect(
-			screen.getByRole("link", { name: AUGUST_LABEL })
-		).toBeInTheDocument();
-		expect(
-			screen.queryByRole("link", { name: JULY_LABEL })
-		).not.toBeInTheDocument();
+	it("sorts by what was really spent and planned, cycles without a plan last", async () => {
+		const user = userEvent.setup();
+		render(<CyclesPage />);
+		const sortBy = async (column: string, order: string) => {
+			await user.click(screen.getByRole("button", { name: column }));
+			await user.click(screen.getByRole("menuitemradio", { name: order }));
+		};
+		await sortBy("Spent", "Highest spent");
+		expect(cycleNames()).toEqual([
+			"June budget",
+			"May budget",
+			"July budget",
+			"August budget",
+		]);
+		await sortBy("Planned", "Lowest planned");
+		expect(cycleNames()).toEqual([
+			"July budget",
+			"June budget",
+			"August budget",
+			"May budget",
+		]);
 	});
 
-	it("resets an empty filter result and displays inactive-cycle summary", async () => {
+	it("filters by status, keeps it in the link and opens a cycle", async () => {
+		const user = userEvent.setup();
+		render(<CyclesPage />);
+		expect(screen.getByRole("radio", { name: "All 4" })).toBeChecked();
+		await user.click(screen.getByRole("radio", { name: "Past 2" }));
+		expect(cycleNames()).toEqual(["June budget", "May budget"]);
+		expect(mocks.url).toHaveBeenLastCalledWith("?status=past");
+		await user.click(screen.getByText("June budget"));
+		expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/cycles/june");
+	});
+
+	it("starts from the status in the link and says when it holds no cycles", () => {
 		fixture(api.cycles.list, [past]);
+		render(<CyclesPage search="?status=upcoming" />);
+		expect(screen.getByRole("radio", { name: "Upcoming 0" })).toBeChecked();
+		expect(screen.getByText("No upcoming cycles")).toBeVisible();
+		expect(cycleNames()).toEqual([]);
+	});
+
+	it("finds cycles by name or date and can clear the search", async () => {
+		const user = userEvent.setup();
 		render(<CyclesPage />);
-		expect(screen.getByText("No active cycle in progress")).toBeInTheDocument();
-		const interaction = userEvent.setup();
-		await interaction.click(screen.getByRole("button", { name: "Upcoming" }));
-		expect(
-			screen.getByText("No cycles match these filters")
-		).toBeInTheDocument();
-		await interaction.click(
-			screen.getByRole("button", { name: "Reset filters" })
-		);
-		expect(screen.getByRole("link", { name: JUNE_LABEL })).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "All" })).toHaveAttribute(
-			"aria-selected",
-			"true"
-		);
+		const search = screen.getByPlaceholderText("Search cycles...");
+		await user.type(search, " june ");
+		expect(cycleNames()).toEqual(["June budget"]);
+		await user.clear(search);
+		await user.type(search, "jul 31");
+		expect(cycleNames()).toEqual(["July budget"]);
+		await user.clear(search);
+		await user.type(search, "nothing");
+		expect(screen.getByText("No matching cycles")).toBeVisible();
+		await user.click(screen.getByRole("button", { name: "Clear search" }));
+		expect(cycleNames()).toHaveLength(4);
+	});
+
+	it("lists cycles while their totals load or fail", () => {
+		const key = `${getFunctionName(api.aggregations.getCycleSummary)}:`;
+		mocks.queries.set(`${key}july`, undefined);
+		mocks.queries.set(`${key}june`, new Error("UNAUTHORIZED"));
+		render(<CyclesPage />);
+		expect(cycleNames()).toHaveLength(4);
+		for (const name of ["July budget", "June budget"]) {
+			expect(
+				within(getRow(name))
+					.getAllByRole("cell")
+					.slice(4)
+					.map((cell) => cell.textContent)
+			).toEqual(["-", "-", "-"]);
+		}
+	});
+
+	it("says left or over in the phone's list, and nothing without a plan", () => {
+		vi.stubGlobal("innerWidth", 390);
+		render(<CyclesPage />);
+		const items = screen.getAllByRole("listitem");
+		expect(items[1]).toHaveTextContent("Current");
+		expect(items[1]).toHaveTextContent("$75.00 left");
+		expect(items[2]).toHaveTextContent("$100.00 over");
+		expect(items[2]).not.toHaveTextContent("Past");
+		expect(items[3]).not.toHaveTextContent("left");
 	});
 });
 
