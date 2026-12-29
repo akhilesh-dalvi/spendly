@@ -15,7 +15,7 @@ import {
 	useReactTable,
 } from "@tanstack/react-table";
 import { ArrowUpDown } from "lucide-react";
-import { type ReactNode, useCallback, useEffect } from "react";
+import { type ReactNode, useCallback, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import {
 	ColumnHeader,
@@ -54,7 +54,6 @@ import {
 } from "@/components/ui/table";
 import { ToolbarButton } from "@/components/ui/toolbar-button";
 import { useAvailableWidth } from "@/hooks/use-available-width";
-import { useFittedHeight } from "@/hooks/use-fitted-height";
 import {
 	type TableLayoutControls,
 	useTableLayout,
@@ -65,8 +64,12 @@ import { cn } from "@/lib/utils";
 const DEFAULT_SORT = "default";
 const DEFAULT_PAGE_SIZE = 10;
 const PAGE_SIZES = [5, 10, 20, 50];
-/** Longer pages scroll inside the table, keeping header and total in view. */
-const MAX_UNBOUNDED_ROWS = 10;
+/** The table grows no taller than this many rows; longer pages scroll inside. */
+const VISIBLE_ROWS = 10;
+/** Matches `h-11`. */
+const ROW_HEIGHT = 44;
+/** The rows, the header and the total; the last row has no line of its own. */
+const MAX_HEIGHT = (VISIBLE_ROWS + 2) * ROW_HEIGHT - 1;
 const NUMBER_COLUMN_WIDTH = 48;
 /** Left and right borders around the table. */
 const FRAME_WIDTH = 2;
@@ -213,9 +216,16 @@ function DesktopTable<TData>({
 	const columns = table.getVisibleLeafColumns();
 	const { rows } = table.getRowModel();
 	const { pageIndex, pageSize } = table.getState().pagination;
-	const { maxHeight, ref } = useFittedHeight<HTMLDivElement>(
-		rows.length > MAX_UNBOUNDED_ROWS
-	);
+	const scroller = useRef<HTMLDivElement>(null);
+	const page = `${pageIndex}:${pageSize}`;
+	const shownPage = useRef(page);
+	useEffect(() => {
+		// A new page starts at its first row, not where the last one was left.
+		if (scroller.current && shownPage.current !== page) {
+			shownPage.current = page;
+			scroller.current.scrollTop = 0;
+		}
+	}, [page]);
 	// Once anything is resized every width is explicit, so nothing else shifts.
 	const isResized = Object.keys(layout.widths).length > 0;
 	const options = columns.map(getColumnOptions);
@@ -239,8 +249,10 @@ function DesktopTable<TData>({
 		// Separate borders give every row the same 44px, edges included.
 		<Table
 			className="table-fixed border-separate border-spacing-0"
-			containerRef={ref}
-			containerStyle={{ maxHeight }}
+			containerRef={scroller}
+			containerStyle={
+				rows.length > VISIBLE_ROWS ? { maxHeight: MAX_HEIGHT } : undefined
+			}
 			style={{ minWidth }}
 		>
 			<colgroup>

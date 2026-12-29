@@ -81,11 +81,10 @@ test("dashboard and category show exact fixture spending and planned totals @com
 	await expect(
 		page.getByRole("heading", { exact: true, name: "Report food" })
 	).toBeVisible();
-	for (const amount of ["$40.00", "$60.00", "$100.00"]) {
-		await expect(
-			page.getByRole("heading", { exact: true, name: amount })
-		).toBeVisible();
-	}
+	await expect(
+		page.getByText("40% of $100.00 planned", { exact: true })
+	).toBeVisible();
+	await expect(page.getByText("$60.00 left", { exact: true })).toBeVisible();
 	await expect(page.getByText("2 expenses", { exact: true })).toBeVisible();
 	// Narrow screens list the same expenses instead of showing a table.
 	const rows = page.getByRole("row").or(page.getByRole("listitem"));

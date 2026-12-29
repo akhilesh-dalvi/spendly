@@ -68,6 +68,13 @@ const expenses = [
 	{ _id: "expense-rent", amount: 50, date: "2026-03-01", spentOn: null },
 ];
 const fixtures = new Map<string, unknown>();
+const chooseAction = async (
+	user: ReturnType<typeof userEvent.setup>,
+	name: string
+) => {
+	await user.click(screen.getByRole("button", { name: "More actions" }));
+	await user.click(screen.getByRole("menuitem", { name }));
+};
 const page = (params: Promise<{ id: string }>) => (
 	<Suspense fallback={<p>Waiting for route</p>}>
 		<CategoryDetailPage params={params} />
@@ -151,11 +158,16 @@ describe("category detail and transaction columns", () => {
 			api.aggregations.getHistoricalCategoryStats,
 			{ currentCycleId: cycleId }
 		);
-		expect(screen.getByText("• March")).toBeVisible();
+		expect(screen.getByRole("link", { name: "March" })).toHaveAttribute(
+			"href",
+			`/cycles/${cycleId}`
+		);
 		expect(screen.getByText("Needs")).toBeVisible();
-		expect(screen.getByRole("heading", { name: "$75.00" })).toBeVisible();
-		expect(screen.getByText("(75%)")).toBeVisible();
-		expect(screen.getByRole("heading", { name: "$25.00" })).toBeVisible();
+		expect(
+			within(screen.getByRole("banner")).getByText("$75.00")
+		).toBeVisible();
+		expect(screen.getByText("75% of $100.00 planned")).toBeVisible();
+		expect(screen.getByText("$25.00 left")).toBeVisible();
 		const rows = () =>
 			within(screen.getByRole("table")).getAllByRole("row").slice(1);
 		// Calendar days must not shift with the viewer's timezone.
@@ -186,48 +198,36 @@ describe("category detail and transaction columns", () => {
 	});
 
 	it.each([
-		{
-			color: "rgb(18, 52, 86)",
-			label: "Remaining",
-			planned: 100,
-			remainder: "$60.00",
-			spent: 40,
-			width: "40%",
-		},
-		{
-			color: "hsl(var(--amber-500))",
-			label: "Remaining",
-			planned: 100,
-			remainder: "$10.00",
-			spent: 90,
-			width: "90%",
-		},
-		{
-			color: "hsl(var(--destructive))",
-			label: "Over Budget",
-			planned: 100,
-			remainder: "$25.00",
-			spent: 125,
-			width: "100%",
-		},
+		{ color: "rgb(18, 52, 86)", left: "$60.00 left", spent: 40, used: 40 },
+		{ color: "rgb(18, 52, 86)", left: "$0.00 left", spent: 100, used: 100 },
+		{ color: "", left: "$25.00 over", spent: 125, used: 125 },
 	])(
-		"renders $spent spent against a $planned plan",
-		async ({ spent, planned, label, remainder, width, color }) => {
-			fixtures.set(getFunctionName(api.categories.get), {
-				...category,
-				plannedAmount: planned,
-			});
+		"shows $spent spent of a 100 budget as $left",
+		async ({ color, left, spent, used }) => {
 			fixtures.set(getFunctionName(api.expenses.list), [
 				{ ...expenses[0], amount: spent },
 			]);
-			const { container } = await renderPage();
-			expect(screen.getByText(label)).toBeVisible();
-			expect(screen.getByRole("heading", { name: remainder })).toBeVisible();
-			const progress = container.querySelector<HTMLElement>(
-				".h-full.transition-all"
-			);
-			expect(progress?.style.width).toBe(width);
-			expect(progress?.style.backgroundColor).toBe(color);
+			await renderPage();
+			expect(screen.getByText(left)).toBeVisible();
+			expect(screen.getByText(`${used}% of $100.00 planned`)).toBeVisible();
+			const bar = screen.getByRole("progressbar", { name: "Budget used" });
+			expect(bar).toHaveAttribute("aria-valuenow", `${Math.min(used, 100)}`);
+			// Over budget, the warning colour replaces the type's own.
+			expect(bar.style.color).toBe(color);
+		}
+	);
+
+	it.each([undefined, 0])(
+		"does not call money spent without a budget (%s) remaining",
+		async (plannedAmount) => {
+			fixtures.set(getFunctionName(api.categories.get), {
+				...category,
+				plannedAmount,
+			});
+			await renderPage();
+			expect(screen.getByText("No budget planned")).toBeVisible();
+			expect(screen.queryByText("left", { exact: false })).toBeNull();
+			expect(screen.queryByRole("progressbar")).toBeNull();
 		}
 	);
 
@@ -251,7 +251,7 @@ describe("category detail and transaction columns", () => {
 		}
 	);
 
-	it("handles absent plans, type, cycle and historical record, and opens an expense from the empty state", async () => {
+	it("handles absent plans, type, cycle and historical record, and adds an expense to an empty category", async () => {
 		const user = userEvent.setup();
 		fixtures.set(getFunctionName(api.categories.get), {
 			...category,
@@ -268,10 +268,10 @@ describe("category detail and transaction columns", () => {
 		fixtures.set(getFunctionName(api.expenses.list), []);
 		await renderPage();
 		expect(screen.getByText("📦")).toBeVisible();
-		expect(screen.getByRole("heading", { name: "-" })).toBeVisible();
+		expect(screen.getByText("No budget planned")).toBeVisible();
 		expect(screen.queryByText("Needs")).not.toBeInTheDocument();
 		expect(screen.getByText("No transactions yet")).toBeVisible();
-		await user.click(screen.getAllByRole("button", { name: "Add Expense" })[1]);
+		await user.click(screen.getByRole("button", { name: "Add expense" }));
 		expect(
 			screen.getByRole("dialog", { name: "Add Expense to Rent" })
 		).toBeVisible();
@@ -285,7 +285,7 @@ describe("category detail and transaction columns", () => {
 	it("passes category defaults and historical spend to edit, and closes both dialog actions on success", async () => {
 		const user = userEvent.setup();
 		await renderPage();
-		await user.click(screen.getByRole("button", { name: "Edit" }));
+		await chooseAction(user, "Edit category");
 		expect(
 			JSON.parse(screen.getByTestId("category-defaults").textContent ?? "{}")
 		).toEqual({
@@ -303,7 +303,7 @@ describe("category detail and transaction columns", () => {
 			screen.getByRole("button", { name: "Finish category edit" })
 		);
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-		await user.click(screen.getByRole("button", { name: "Add Expense" }));
+		await user.click(screen.getByRole("button", { name: "Add expense" }));
 		expect(
 			screen.getByRole("dialog", { name: "Add Expense to Rent" })
 		).toBeVisible();
@@ -324,7 +324,7 @@ describe("category detail and transaction columns", () => {
 			stats: { Food: 20 },
 		});
 		await renderPage();
-		await user.click(screen.getByRole("button", { name: "Edit" }));
+		await chooseAction(user, "Edit category");
 		expect(
 			JSON.parse(screen.getByTestId("category-defaults").textContent ?? "{}")
 		).toEqual({ categoryId, cycleId, defaultValues: { name: "Rent" } });
@@ -339,10 +339,11 @@ describe("category detail and transaction columns", () => {
 				isHidden,
 			});
 			await renderPage();
-			const button = screen.getByRole("button", {
-				name: isHidden ? "Show on Dashboard" : "Hide from Dashboard",
-			});
-			await user.click(button);
+			expect(screen.queryByText("Hidden from dashboard") !== null).toBe(
+				isHidden
+			);
+			const action = isHidden ? "Show on dashboard" : "Hide from dashboard";
+			await chooseAction(user, action);
 			expect(mocks.update).toHaveBeenCalledWith({
 				id: categoryId,
 				isHidden: !isHidden,
@@ -355,7 +356,7 @@ describe("category detail and transaction columns", () => {
 				)
 			);
 			mocks.update.mockRejectedValueOnce(new Error("offline"));
-			await user.click(button);
+			await chooseAction(user, action);
 			await waitFor(() =>
 				expect(mocks.error).toHaveBeenCalledWith("Failed to update visibility")
 			);
@@ -369,14 +370,14 @@ describe("category detail and transaction columns", () => {
 			const user = userEvent.setup();
 			mocks.remove.mockResolvedValueOnce({ affectedExpenses });
 			await renderPage();
-			await user.click(screen.getByRole("button", { name: "Delete" }));
+			await chooseAction(user, "Delete");
 			expect(screen.getByRole("alertdialog")).toHaveTextContent(
-				'Any expenses in this category will become "Uncategorized".'
+				"Its expenses are kept and become Uncategorized."
 			);
 			await user.click(screen.getByRole("button", { name: "Cancel" }));
 			expect(mocks.remove).not.toHaveBeenCalled();
-			await user.click(screen.getByRole("button", { name: "Delete" }));
-			await user.click(screen.getByRole("button", { name: "Delete Category" }));
+			await chooseAction(user, "Delete");
+			await user.click(screen.getByRole("button", { name: "Delete category" }));
 			await waitFor(() =>
 				expect(mocks.push).toHaveBeenCalledWith("/dashboard")
 			);
@@ -399,19 +400,17 @@ describe("category detail and transaction columns", () => {
 		mocks.remove.mockRejectedValueOnce(new Error("offline"));
 		fixtures.set(getFunctionName(api.expenses.list), []);
 		await renderPage();
-		await user.click(screen.getByRole("button", { name: "Delete" }));
+		await chooseAction(user, "Delete");
 		expect(screen.getByRole("alertdialog")).not.toHaveTextContent(
 			"Uncategorized"
 		);
-		await user.click(screen.getByRole("button", { name: "Delete Category" }));
+		await user.click(screen.getByRole("button", { name: "Delete category" }));
 		await waitFor(() =>
 			expect(mocks.error).toHaveBeenCalledWith("Failed to delete category")
 		);
 		expect(screen.getByRole("heading", { name: "Rent" })).toBeVisible();
 		expect(mocks.push).not.toHaveBeenCalled();
-		await user.click(
-			screen.getByRole("button", { name: "Hide from Dashboard" })
-		);
+		await chooseAction(user, "Hide from dashboard");
 		expect(mocks.update).toHaveBeenCalledWith({
 			id: categoryId,
 			isHidden: true,

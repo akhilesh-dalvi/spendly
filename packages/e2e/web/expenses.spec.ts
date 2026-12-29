@@ -192,10 +192,7 @@ test("keeps Add Expense reachable from a category on a short viewport", async ({
 	const { meals } = await seedExpenseMetadata(user, cycleId);
 	await page.setViewportSize({ height: 400, width: 800 });
 	await page.goto(`/categories/${meals._id}`);
-	await page
-		.getByRole("button", { exact: true, name: "Add Expense" })
-		.first()
-		.click();
+	await page.getByRole("button", { exact: true, name: "Add expense" }).click();
 	const modal = page.getByRole("dialog", {
 		exact: true,
 		name: `Add Expense to ${meals.name}`,

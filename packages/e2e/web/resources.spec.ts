@@ -76,7 +76,10 @@ test("creates and edits a cycle and category with persisted planned totals throu
 		plannedAmount: 125.5,
 	});
 	await page.goto(`/categories/${category._id}`);
-	await page.getByRole("button", { exact: true, name: "Edit" }).click();
+	await page.getByRole("button", { exact: true, name: "More actions" }).click();
+	await page
+		.getByRole("menuitem", { exact: true, name: "Edit category" })
+		.click();
 	const editor = page.getByRole("dialog", {
 		exact: true,
 		name: "Edit Category: Resource groceries",
@@ -99,11 +102,8 @@ test("creates and edits a cycle and category with persisted planned totals throu
 		})
 	).toBeVisible();
 	await expect(
-		page
-			.getByText("Planned", { exact: true })
-			.locator("..")
-			.getByRole("heading")
-	).toHaveText("$150.75");
+		page.getByText("0% of $150.75 planned", { exact: true })
+	).toBeVisible();
 	await page.goto(`/cycles/${cycle._id}`);
 	await page.reload();
 	await expect(

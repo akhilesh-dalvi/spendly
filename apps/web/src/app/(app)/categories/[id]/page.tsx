@@ -5,6 +5,7 @@ import type { Id } from "@spendly/backend/convex/_generated/dataModel";
 import { useMutation, useQuery } from "convex/react";
 import {
 	ChevronLeft,
+	Ellipsis,
 	Eye,
 	EyeOff,
 	Pencil,
@@ -14,13 +15,14 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { use, useCallback, useMemo, useState } from "react";
+import { use, useCallback, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { CategoryForm } from "@/components/category-form";
 import { ExpenseForm } from "@/components/expense-form";
 import { ExpenseLimitNotice } from "@/components/expense-limit-notice";
 import { ExpenseTable } from "@/components/expense-table";
 import { Loader } from "@/components/loader";
+import { StatusBadge } from "@/components/status-badge";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -30,7 +32,6 @@ import {
 	AlertDialogFooter,
 	AlertDialogHeader,
 	AlertDialogTitle,
-	AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,20 +41,20 @@ import {
 	DialogTitle,
 	DialogTrigger,
 } from "@/components/ui/dialog";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuGroup,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Progress } from "@/components/ui/progress";
 import { SearchInput } from "@/components/ui/search-input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useCurrency } from "@/hooks/use-currency";
 import { useSavedSearch } from "@/hooks/use-saved-search";
 import { cn } from "@/lib/utils";
-
-interface CategoryStatsSummary {
-	isOver: boolean;
-	percentageSpent: number;
-	planned: number;
-	progress: number;
-	remaining: number;
-	typeColor: string;
-}
 
 interface HistoricalSpent {
 	amount: number;
@@ -73,21 +74,6 @@ type CategoryExpenses = NonNullable<
 	Awaited<ReturnType<typeof useQuery<typeof api.expenses.list>>>
 >;
 
-interface CategoryDetailHeaderProps {
-	category: CategoryDetailRecord;
-	categoryId: Id<"categories">;
-	categoryType: { color?: string | null; name: string } | null;
-	cycleName?: string;
-	historicalSpent?: HistoricalSpent;
-	isAddExpenseModalOpen: boolean;
-	isEditModalOpen: boolean;
-	onDelete: () => Promise<void>;
-	onToggleVisibility: () => Promise<void>;
-	setIsAddExpenseModalOpen: (open: boolean) => void;
-	setIsEditModalOpen: (open: boolean) => void;
-	totalSpent: number;
-}
-
 function CategoryNotFoundState() {
 	return (
 		<div className="flex h-full flex-col items-center justify-center space-y-4">
@@ -99,41 +85,19 @@ function CategoryNotFoundState() {
 	);
 }
 
-function getCategoryProgressColor({
-	isOver,
-	progress,
-	typeColor,
-}: Pick<CategoryStatsSummary, "isOver" | "progress" | "typeColor">) {
-	if (isOver) {
-		return "hsl(var(--destructive))";
-	}
-
-	if (progress > 85) {
-		return "hsl(var(--amber-500))";
-	}
-
-	return typeColor;
-}
-
-function buildCategoryStats({
-	plannedAmount,
-	totalSpent,
-	typeColor,
-}: {
-	plannedAmount?: number | null;
-	totalSpent: number;
-	typeColor?: string | null;
-}): CategoryStatsSummary {
-	const planned = plannedAmount || 0;
-
-	return {
-		isOver: totalSpent > planned && planned > 0,
-		percentageSpent: planned > 0 ? Math.round((totalSpent / planned) * 100) : 0,
-		planned,
-		progress: planned > 0 ? (totalSpent / planned) * 100 : 0,
-		remaining: planned - totalSpent,
-		typeColor: typeColor || "hsl(var(--primary))",
-	};
+function CategoryDetailLoading() {
+	return (
+		<div className="flex flex-col gap-8 py-3">
+			<div className="flex items-center gap-4">
+				<Skeleton className="size-9 rounded-md" />
+				<div className="flex flex-col gap-2">
+					<Skeleton className="h-9 w-52" />
+					<Skeleton className="h-4 w-32" />
+				</div>
+			</div>
+			<Skeleton className="h-64 rounded-lg" />
+		</div>
+	);
 }
 
 function getHistoricalSpentValue(
@@ -222,306 +186,212 @@ async function toggleCategoryVisibility({
 	}
 }
 
-function CategoryDetailHeader({
+type CategoryDialog = "delete" | "edit";
+
+/** Changes to the category itself, rather than to the money spent in it. */
+function CategoryMenu({
 	category,
 	categoryId,
-	categoryType,
-	cycleName,
+	hasExpenses,
 	historicalSpent,
-	isAddExpenseModalOpen,
-	isEditModalOpen,
 	onDelete,
 	onToggleVisibility,
-	setIsAddExpenseModalOpen,
-	setIsEditModalOpen,
-	totalSpent,
-}: CategoryDetailHeaderProps) {
-	const closeExpense = useCallback(
-		() => setIsAddExpenseModalOpen(false),
-		[setIsAddExpenseModalOpen]
+}: {
+	category: CategoryDetailRecord;
+	categoryId: Id<"categories">;
+	hasExpenses: boolean;
+	historicalSpent?: HistoricalSpent;
+	onDelete: () => void;
+	onToggleVisibility: () => void;
+}) {
+	const [dialog, setDialog] = useState<CategoryDialog>();
+	const trigger = useRef<HTMLButtonElement>(null);
+	const openEditor = useCallback(() => setDialog("edit"), []);
+	const confirmDelete = useCallback(() => setDialog("delete"), []);
+	const close = useCallback(() => setDialog(undefined), []);
+	const changeOpen = useCallback(
+		(open: boolean) => {
+			if (!open) {
+				close();
+			}
+		},
+		[close]
 	);
-	const closeEdit = useCallback(
-		() => setIsEditModalOpen(false),
-		[setIsEditModalOpen]
-	);
+	const focusTrigger = useCallback((event: Event) => {
+		event.preventDefault();
+		trigger.current?.focus();
+	}, []);
 	return (
-		<div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-			<div className="flex items-center gap-4">
-				<Button asChild size="icon" variant="ghost">
-					<Link href="/dashboard">
-						<ChevronLeft className="h-5 w-5" />
-					</Link>
-				</Button>
-				<div className="flex items-center gap-3">
-					<div
-						className="flex h-12 w-12 items-center justify-center rounded-2xl border bg-background text-2xl shadow-sm"
-						style={{
-							backgroundColor: categoryType?.color
-								? `${categoryType.color}15`
-								: undefined,
-							borderColor: categoryType?.color
-								? `${categoryType.color}30`
-								: undefined,
-						}}
+		<>
+			<DropdownMenu>
+				<DropdownMenuTrigger asChild>
+					<Button
+						aria-label="More actions"
+						className="sm:mt-0.5"
+						ref={trigger}
+						size="icon-sm"
+						variant="outline"
 					>
-						{category.icon || "📦"}
-					</div>
-					<div>
-						<h1 className="font-bold text-3xl tracking-tight">
-							{category.name}
-						</h1>
-						<div className="flex items-center gap-2">
-							{categoryType !== null && (
-								<span
-									className="font-medium text-xs"
-									style={{ color: categoryType.color || undefined }}
-								>
-									{categoryType.name}
-								</span>
-							)}
-							{Boolean(cycleName) && (
-								<p className="font-medium text-muted-foreground text-xs">
-									• {cycleName}
-								</p>
-							)}
-						</div>
-					</div>
-				</div>
-			</div>
-			<div className="flex items-center gap-2">
-				<Dialog
-					onOpenChange={setIsAddExpenseModalOpen}
-					open={isAddExpenseModalOpen}
+						<Ellipsis />
+					</Button>
+				</DropdownMenuTrigger>
+				<DropdownMenuContent align="end">
+					<DropdownMenuGroup>
+						<DropdownMenuItem onSelect={openEditor}>
+							<Pencil />
+							Edit category
+						</DropdownMenuItem>
+						<DropdownMenuItem onSelect={onToggleVisibility}>
+							{category.isHidden ? <Eye /> : <EyeOff />}
+							{category.isHidden ? "Show on dashboard" : "Hide from dashboard"}
+						</DropdownMenuItem>
+						<DropdownMenuItem onSelect={confirmDelete} variant="destructive">
+							<Trash2 />
+							Delete
+						</DropdownMenuItem>
+					</DropdownMenuGroup>
+				</DropdownMenuContent>
+			</DropdownMenu>
+			<Dialog onOpenChange={changeOpen} open={dialog === "edit"}>
+				<DialogContent
+					className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+					onCloseAutoFocus={focusTrigger}
 				>
+					<DialogHeader>
+						<DialogTitle>Edit Category: {category.name}</DialogTitle>
+					</DialogHeader>
+					<CategoryForm
+						categoryId={categoryId}
+						cycleId={category.cycleId}
+						defaultValues={{
+							categoryTypeId: category.categoryTypeId ?? undefined,
+							icon: category.icon ?? undefined,
+							name: category.name,
+							plannedAmount: category.plannedAmount ?? undefined,
+						}}
+						historicalSpent={historicalSpent}
+						onSuccess={close}
+					/>
+				</DialogContent>
+			</Dialog>
+			<AlertDialog onOpenChange={changeOpen} open={dialog === "delete"}>
+				<AlertDialogContent onCloseAutoFocus={focusTrigger}>
+					<AlertDialogHeader>
+						<AlertDialogTitle>Delete {category.name}?</AlertDialogTitle>
+						<AlertDialogDescription>
+							This cannot be undone.
+							{hasExpenses
+								? " Its expenses are kept and become Uncategorized."
+								: null}
+						</AlertDialogDescription>
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel>Cancel</AlertDialogCancel>
+						<AlertDialogAction onClick={onDelete} variant="destructive">
+							Delete category
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
+		</>
+	);
+}
+
+function CategoryBudget({
+	format,
+	planned,
+	spent,
+	typeColor,
+}: {
+	format: (value: number) => string;
+	planned: number;
+	spent: number;
+	typeColor?: string | null;
+}) {
+	const isOver = spent > planned;
+	const percentage = Math.round((spent / planned) * 100);
+	return (
+		<div className="flex w-full @2xl:w-88 shrink-0 flex-col gap-2">
+			<p
+				className={cn(
+					"flex flex-wrap items-baseline justify-between gap-x-3",
+					// Without a bar below, the label belongs next to its amount.
+					planned <= 0 && "@2xl:justify-end"
+				)}
+			>
+				<span className="text-muted-foreground text-sm">Spent</span>
+				<span className="font-semibold text-3xl tabular-nums tracking-tight sm:text-4xl">
+					{format(spent)}
+				</span>
+			</p>
+			{planned > 0 ? (
+				<>
+					<Progress
+						aria-label="Budget used"
+						className={cn(
+							"bg-current/20 text-primary *:data-[slot=progress-indicator]:bg-current",
+							isOver && "text-destructive"
+						)}
+						style={typeColor && !isOver ? { color: typeColor } : undefined}
+						value={Math.min(percentage, 100)}
+					/>
+					<p className="flex flex-wrap justify-between gap-x-3 text-muted-foreground text-sm tabular-nums">
+						<span>
+							{percentage}% of {format(planned)} planned
+						</span>
+						<span className={cn(isOver && "text-destructive")}>
+							{format(Math.abs(planned - spent))} {isOver ? "over" : "left"}
+						</span>
+					</p>
+				</>
+			) : (
+				<p className="@2xl:text-right text-muted-foreground text-sm">
+					No budget planned
+				</p>
+			)}
+		</div>
+	);
+}
+
+function CategoryTransactions({
+	categoryId,
+	categoryName,
+	expenses,
+}: {
+	categoryId: Id<"categories">;
+	categoryName: string;
+	expenses: CategoryExpenses;
+}) {
+	const [search, setSearch] = useSavedSearch(`category:${categoryId}`);
+	const clearSearch = useCallback(() => setSearch(""), [setSearch]);
+	const [isAdding, setIsAdding] = useState(false);
+	const finishAdding = useCallback(() => setIsAdding(false), []);
+	return (
+		<section className="flex flex-col gap-4">
+			<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+				<h2 className="font-bold text-xl tracking-tight">Transactions</h2>
+				<Dialog onOpenChange={setIsAdding} open={isAdding}>
 					<DialogTrigger asChild>
-						<Button size="sm">
-							<Plus className="mr-2 h-4 w-4" />
-							Add Expense
+						<Button>
+							<Plus data-icon="inline-start" />
+							Add expense
 						</Button>
 					</DialogTrigger>
 					<DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
 						<DialogHeader>
-							<DialogTitle>Add Expense to {category.name}</DialogTitle>
+							<DialogTitle>Add Expense to {categoryName}</DialogTitle>
 						</DialogHeader>
 						<ExpenseForm
-							defaultValues={{
-								categoryId,
-							}}
-							onSuccess={closeExpense}
+							defaultValues={{ categoryId }}
+							onSuccess={finishAdding}
 						/>
 					</DialogContent>
 				</Dialog>
-
-				<Dialog onOpenChange={setIsEditModalOpen} open={isEditModalOpen}>
-					<DialogTrigger asChild>
-						<Button size="sm" variant="outline">
-							<Pencil className="mr-2 h-4 w-4" />
-							Edit
-						</Button>
-					</DialogTrigger>
-					<DialogContent>
-						<DialogHeader>
-							<DialogTitle>Edit Category: {category.name}</DialogTitle>
-						</DialogHeader>
-						<CategoryForm
-							categoryId={categoryId}
-							cycleId={category.cycleId}
-							defaultValues={{
-								categoryTypeId: category.categoryTypeId ?? undefined,
-								icon: category.icon ?? undefined,
-								name: category.name,
-								plannedAmount: category.plannedAmount ?? undefined,
-							}}
-							historicalSpent={historicalSpent}
-							onSuccess={closeEdit}
-						/>
-					</DialogContent>
-				</Dialog>
-
-				<Button
-					className="gap-2"
-					onClick={onToggleVisibility}
-					size="sm"
-					variant="outline"
-				>
-					{category.isHidden ? (
-						<>
-							<Eye className="h-4 w-4" />
-							Show on Dashboard
-						</>
-					) : (
-						<>
-							<EyeOff className="h-4 w-4" />
-							Hide from Dashboard
-						</>
-					)}
-				</Button>
-
-				<AlertDialog>
-					<AlertDialogTrigger asChild>
-						<Button
-							className="border-destructive/20 text-destructive hover:bg-destructive/10 hover:text-destructive"
-							size="sm"
-							variant="outline"
-						>
-							<Trash2 className="mr-2 h-4 w-4" />
-							Delete
-						</Button>
-					</AlertDialogTrigger>
-					<AlertDialogContent>
-						<AlertDialogHeader>
-							<AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
-							<AlertDialogDescription>
-								This will permanently delete the category{" "}
-								<strong>{category.name}</strong>.
-								{totalSpent > 0 &&
-									` Any expenses in this category will become "Uncategorized".`}
-							</AlertDialogDescription>
-						</AlertDialogHeader>
-						<AlertDialogFooter>
-							<AlertDialogCancel>Cancel</AlertDialogCancel>
-							<AlertDialogAction
-								className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-								onClick={onDelete}
-							>
-								Delete Category
-							</AlertDialogAction>
-						</AlertDialogFooter>
-					</AlertDialogContent>
-				</AlertDialog>
 			</div>
-		</div>
-	);
-}
-
-function CategorySummaryCards({
-	format,
-	stats,
-	totalSpent,
-}: {
-	format: (value: number) => string;
-	stats: CategoryStatsSummary;
-	totalSpent: number;
-}) {
-	return (
-		<div className="overflow-hidden rounded-2xl border bg-card/50 shadow-sm">
-			<div className="grid divide-y divide-border/40 md:grid-cols-3 md:divide-x md:divide-y-0">
-				<div className="flex flex-col justify-between p-6 transition-colors hover:bg-card/10">
-					<div>
-						<p className="font-bold text-[10px] text-muted-foreground/80 uppercase tracking-widest">
-							Spent
-						</p>
-						<div className="mt-2 flex flex-col gap-1">
-							<div className="flex items-baseline gap-2">
-								<h3 className="font-medium text-3xl tabular-nums tracking-tight">
-									{format(totalSpent)}
-								</h3>
-								{stats.planned > 0 && (
-									<span className="font-medium text-muted-foreground/60 text-sm">
-										({stats.percentageSpent}%)
-									</span>
-								)}
-							</div>
-						</div>
-					</div>
-					<div className="mt-4 flex flex-col gap-2">
-						<div className="flex items-center gap-1.5">
-							<div
-								className="h-1.5 w-1.5 rounded-full"
-								style={{ backgroundColor: stats.typeColor }}
-							/>
-							<p className="font-bold text-[10px] text-muted-foreground/60 uppercase tracking-wider">
-								Usage
-							</p>
-						</div>
-						{stats.planned > 0 && (
-							<div className="h-1 w-full overflow-hidden rounded-full bg-muted">
-								<div
-									className="h-full transition-all"
-									style={{
-										backgroundColor: getCategoryProgressColor(stats),
-										width: `${Math.min(stats.progress, 100)}%`,
-									}}
-								/>
-							</div>
-						)}
-					</div>
-				</div>
-
-				<div className="flex flex-col justify-between p-6 transition-colors hover:bg-card/10">
-					<div>
-						<p className="font-bold text-[10px] text-muted-foreground/80 uppercase tracking-widest">
-							{stats.isOver ? "Over Budget" : "Remaining"}
-						</p>
-						<div className="mt-2 flex items-baseline gap-2">
-							<h3
-								className={cn(
-									"mt-2 font-medium text-3xl tabular-nums tracking-tight",
-									stats.isOver && "text-destructive"
-								)}
-							>
-								{format(Math.abs(stats.remaining))}
-							</h3>
-							{stats.planned > 0 && (
-								<span
-									className={cn(
-										"font-medium text-sm",
-										stats.isOver
-											? "text-destructive/60"
-											: "text-muted-foreground/60"
-									)}
-								>
-									(
-									{Math.round(
-										(Math.abs(stats.remaining) / stats.planned) * 100
-									)}
-									%)
-								</span>
-							)}
-						</div>
-					</div>
-					<div className="mt-4 flex items-center gap-1.5">
-						<div
-							className={cn(
-								"h-1.5 w-1.5 rounded-full",
-								stats.isOver ? "bg-destructive" : "bg-emerald-500"
-							)}
-						/>
-						<p className="font-bold text-[10px] text-muted-foreground/60 uppercase tracking-wider">
-							Balance
-						</p>
-					</div>
-				</div>
-
-				<div className="flex flex-col justify-between p-6 transition-colors hover:bg-card/10">
-					<div>
-						<p className="font-bold text-[10px] text-muted-foreground/80 uppercase tracking-widest">
-							Planned
-						</p>
-						<h3 className="mt-2 font-medium text-3xl tabular-nums tracking-tight">
-							{stats.planned > 0 ? format(stats.planned) : "-"}
-						</h3>
-					</div>
-				</div>
-			</div>
-		</div>
-	);
-}
-
-function CategoryTransactionsSection({
-	categoryId,
-	expenses,
-	onAddExpense,
-}: {
-	categoryId: string;
-	expenses: CategoryExpenses;
-	onAddExpense: () => void;
-}) {
-	const [search, setSearch] = useSavedSearch(`category:${categoryId}`);
-	const clearSearch = useCallback(() => setSearch(""), [setSearch]);
-	return (
-		<div className="space-y-4">
-			<h2 className="font-bold text-xl tracking-tight">Transactions</h2>
+			<ExpenseLimitNotice count={expenses.length}>
+				Showing up to 500 of the most recently added expenses. Amounts spent and
+				left cover these expenses only.
+			</ExpenseLimitNotice>
 			{expenses.length > 0 ? (
 				<ExpenseTable
 					expenses={expenses}
@@ -538,19 +408,12 @@ function CategoryTransactionsSection({
 				/>
 			) : (
 				<EmptyState
-					action={
-						<Button onClick={onAddExpense} size="sm" variant="outline">
-							<Plus className="mr-2 h-4 w-4" />
-							Add Expense
-						</Button>
-					}
-					className="min-h-[320px]"
-					description="No transactions found for this category."
-					icon={<Receipt className="h-10 w-10" />}
+					description="Expenses in this category will appear here."
+					icon={<Receipt className="size-7" />}
 					title="No transactions yet"
 				/>
 			)}
-		</div>
+		</section>
 	);
 }
 
@@ -562,8 +425,6 @@ export default function CategoryDetailPage({
 	const { id } = use(params);
 	const categoryId = id as Id<"categories">;
 	const router = useRouter();
-	const [isEditModalOpen, setIsEditModalOpen] = useState(false);
-	const [isAddExpenseModalOpen, setIsAddExpenseModalOpen] = useState(false);
 	const [isDeleting, setIsDeleting] = useState(false);
 
 	const category = useQuery(
@@ -623,62 +484,90 @@ export default function CategoryDetailPage({
 			}),
 		[category, categoryId, isDeleting, updateCategory]
 	);
-	const addExpense = useCallback(() => setIsAddExpenseModalOpen(true), []);
 
 	if (isDeleting) {
 		return <Loader />;
 	}
 
 	if (category === undefined || expenses === undefined) {
-		return <Loader />;
+		return <CategoryDetailLoading />;
 	}
 
 	if (category === null) {
 		return <CategoryNotFoundState />;
 	}
 
-	const stats = buildCategoryStats({
-		plannedAmount: category.plannedAmount,
-		totalSpent,
-		typeColor: categoryType?.color,
-	});
 	const historicalSpent = getHistoricalSpentValue(
 		historicalStats,
 		category.name
 	);
+	const typeColor = categoryType?.color;
 
 	return (
-		<div className="mx-auto w-full max-w-5xl space-y-8 p-6">
-			<CategoryDetailHeader
-				category={category}
+		<div className="@container flex flex-col gap-8 py-3">
+			<header className="flex @2xl:flex-row flex-col @2xl:items-center @2xl:justify-between gap-6">
+				<div className="flex min-w-0 items-start gap-2 sm:items-center sm:gap-4">
+					<Button asChild size="icon" variant="ghost">
+						<Link aria-label="Back to dashboard" href="/dashboard">
+							<ChevronLeft />
+						</Link>
+					</Button>
+					<div
+						className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-muted text-xl max-sm:hidden"
+						style={
+							typeColor ? { backgroundColor: `${typeColor}15` } : undefined
+						}
+					>
+						{category.icon || "📦"}
+					</div>
+					<div className="min-w-0 max-sm:flex-1">
+						<div className="flex items-start gap-3 max-sm:justify-between">
+							<h1 className="wrap-break-word min-w-0 font-bold text-2xl tracking-tight sm:text-3xl">
+								{category.name}
+							</h1>
+							<CategoryMenu
+								category={category}
+								categoryId={categoryId}
+								hasExpenses={expenses.length > 0}
+								historicalSpent={historicalSpent}
+								onDelete={handleDelete}
+								onToggleVisibility={handleVisibility}
+							/>
+						</div>
+						<div className="flex flex-wrap items-center gap-2 text-muted-foreground text-sm">
+							<p>
+								{categoryType ? (
+									<span style={typeColor ? { color: typeColor } : undefined}>
+										{categoryType.name}
+									</span>
+								) : null}
+								{categoryType && cycle ? " · " : null}
+								{cycle ? (
+									<Link
+										className="underline-offset-4 hover:text-foreground hover:underline"
+										href={`/cycles/${category.cycleId}`}
+									>
+										{cycle.name}
+									</Link>
+								) : null}
+							</p>
+							{category.isHidden ? <StatusBadge status="hidden" /> : null}
+						</div>
+					</div>
+				</div>
+
+				<CategoryBudget
+					format={format}
+					planned={category.plannedAmount ?? 0}
+					spent={totalSpent}
+					typeColor={typeColor}
+				/>
+			</header>
+
+			<CategoryTransactions
 				categoryId={categoryId}
-				categoryType={categoryType}
-				cycleName={cycle?.name}
-				historicalSpent={historicalSpent}
-				isAddExpenseModalOpen={isAddExpenseModalOpen}
-				isEditModalOpen={isEditModalOpen}
-				onDelete={handleDelete}
-				onToggleVisibility={handleVisibility}
-				setIsAddExpenseModalOpen={setIsAddExpenseModalOpen}
-				setIsEditModalOpen={setIsEditModalOpen}
-				totalSpent={totalSpent}
-			/>
-
-			<ExpenseLimitNotice count={expenses.length}>
-				Showing up to 500 of the most recently added expenses. Spent, remaining
-				and the total cover these expenses only.
-			</ExpenseLimitNotice>
-
-			<CategorySummaryCards
-				format={format}
-				stats={stats}
-				totalSpent={totalSpent}
-			/>
-
-			<CategoryTransactionsSection
-				categoryId={categoryId}
+				categoryName={category.name}
 				expenses={expenses}
-				onAddExpense={addExpense}
 			/>
 		</div>
 	);
