@@ -45,6 +45,7 @@ import type * as domain_actionSource from "../domain/actionSource.js";
 import type * as domain_analyticsEvents from "../domain/analyticsEvents.js";
 import type * as domain_analyticsPolicy from "../domain/analyticsPolicy.js";
 import type * as domain_analyticsQueue from "../domain/analyticsQueue.js";
+import type * as domain_cycleExpenses from "../domain/cycleExpenses.js";
 import type * as domain_cycleOperations from "../domain/cycleOperations.js";
 import type * as domain_dates from "../domain/dates.js";
 import type * as domain_deletionPolicy from "../domain/deletionPolicy.js";
@@ -222,6 +223,7 @@ declare const fullApi: ApiFromModules<{
   "domain/analyticsEvents": typeof domain_analyticsEvents;
   "domain/analyticsPolicy": typeof domain_analyticsPolicy;
   "domain/analyticsQueue": typeof domain_analyticsQueue;
+  "domain/cycleExpenses": typeof domain_cycleExpenses;
   "domain/cycleOperations": typeof domain_cycleOperations;
   "domain/dates": typeof domain_dates;
   "domain/deletionPolicy": typeof domain_deletionPolicy;

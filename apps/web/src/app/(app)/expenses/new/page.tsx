@@ -2,13 +2,10 @@
 
 import { useSearchParams } from "next/navigation";
 import { ExpenseForm } from "@/components/expense-form";
+import { getNewExpenseDefaults } from "@/lib/new-expense";
 
 export default function NewExpensePage() {
-	const searchParams = useSearchParams();
-	const defaultValues = {
-		accountId: searchParams.get("accountId") ?? undefined,
-		categoryId: searchParams.get("categoryId") ?? undefined,
-	};
+	const defaultValues = getNewExpenseDefaults(useSearchParams());
 
 	return (
 		<div className="container mx-auto max-w-lg py-10">

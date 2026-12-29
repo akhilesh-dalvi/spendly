@@ -289,10 +289,10 @@ describe("public marketing routes", () => {
 			"Categories, category types, tags, notes, planned amounts, and accounts are optional."
 		);
 		expect(answers.get("cycle-dates")).toContain(
-			"The start date is included; the end date is not."
+			"Both the start and end dates are included."
 		);
 		expect(answers.get("cycle-dates")).toContain(
-			"July 1 as the start and August 1 as the end"
+			"July 1 as the start and July 31 as the end"
 		);
 		expect(answers.get("trip-cycle")).toContain("use a tag");
 		expect(answers.get("outside-cycle")).toContain(
@@ -492,7 +492,7 @@ describe("public marketing routes", () => {
 			"Categories, tags, notes, and planned amounts are optional."
 		);
 		expect(main).toHaveTextContent(
-			"Cycles cannot overlap, and the end date is not included."
+			"Cycles cannot overlap, and both the start and end dates are included."
 		);
 		expect(
 			screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)
@@ -611,14 +611,12 @@ describe("public marketing routes", () => {
 			"/sign-in"
 		);
 		expect(hero).toHaveTextContent("enter a positive amount and date");
+		expect(hero).toHaveTextContent("set the end date to its last day");
 		expect(hero).toHaveTextContent(
-			"set the end date to the first day of the next month"
+			"set the end date to the day before your next payday"
 		);
-		expect(hero).toHaveTextContent("set the end date to your next payday");
-		expect(hero).toHaveTextContent(
-			"set the end date to the day after you return"
-		);
-		expect(hero).toHaveTextContent("The end date is not included.");
+		expect(hero).toHaveTextContent("set the end date to the day you return");
+		expect(hero).toHaveTextContent("Both dates are included.");
 		expect(hero).toHaveTextContent("Cycles cannot overlap");
 		expect(screen.getByRole("main")).toHaveTextContent(
 			"Add your first expense and build a clearer picture of your spending as you go."

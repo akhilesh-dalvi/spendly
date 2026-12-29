@@ -1,7 +1,6 @@
 "use client";
 
 import type { Id } from "@spendly/backend/convex/_generated/dataModel";
-import { format } from "date-fns";
 import { CalendarDays, Shapes, Tag, Wallet } from "lucide-react";
 import { useCallback } from "react";
 import { DateFilter } from "@/components/date-filter";
@@ -21,6 +20,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SelectGroup, SelectItem, SelectLabel } from "@/components/ui/select";
 import { ToolbarButton } from "@/components/ui/toolbar-button";
+import { getCyclePeriod } from "@/lib/cycle-dates";
 import type { FilterDateRange } from "@/lib/date-range";
 
 export const UNASSIGNED_ACCOUNT = "unassigned";
@@ -53,6 +53,12 @@ export interface ExpenseFilterOptions {
 	tags: NamedOption[];
 }
 
+/** What a list is limited to already, so there is nothing to choose. */
+export interface ExpenseScope {
+	categoryId?: Id<"categories">;
+	cycleId?: Id<"expense_cycles">;
+}
+
 type ChangeFilters = (change: Partial<ExpenseFilterValues>) => void;
 
 interface FilterProps<TOption, TValue> {
@@ -66,10 +72,7 @@ function CycleFilter({
 	options: cycles,
 	value,
 }: FilterProps<CycleFilterOption[], string>) {
-	const today = format(new Date(), "yyyy-MM-dd");
-	const current = cycles.find(
-		(cycle) => today >= cycle.startDate && today <= cycle.endDate
-	);
+	const current = cycles.find((cycle) => getCyclePeriod(cycle) === "current");
 	const change = useCallback(
 		// Categories belong to a cycle, so they cannot outlast it.
 		(cycleId: string) => onChange({ categoryId: "", cycleId }),
@@ -88,11 +91,11 @@ function CycleFilter({
 			<OptionGroup label="Current" options={current ? [current] : []} />
 			<OptionGroup
 				label="Upcoming"
-				options={cycles.filter((cycle) => cycle.startDate > today)}
+				options={cycles.filter((cycle) => getCyclePeriod(cycle) === "upcoming")}
 			/>
 			<OptionGroup
-				label="History"
-				options={cycles.filter((cycle) => cycle.endDate < today)}
+				label="Past"
+				options={cycles.filter((cycle) => getCyclePeriod(cycle) === "past")}
 			/>
 		</SelectFilter>
 	);
@@ -259,11 +262,13 @@ export function ExpenseFilters({
 	onChange,
 	onClear,
 	options,
+	scope,
 	values,
 }: {
 	onChange: ChangeFilters;
 	onClear: () => void;
 	options: ExpenseFilterOptions;
+	scope: ExpenseScope;
 	values: ExpenseFilterValues;
 }) {
 	const isFiltered = [
@@ -276,17 +281,22 @@ export function ExpenseFilters({
 	].some(Boolean);
 	return (
 		<>
-			<CycleFilter
-				onChange={onChange}
-				options={options.cycles}
-				value={values.cycleId}
-			/>
-			<CategoryFilter
-				hasCycle={values.cycleId !== ""}
-				onChange={onChange}
-				options={options.categories}
-				value={values.categoryId}
-			/>
+			{/* A category belongs to one cycle, so it settles both. */}
+			{scope.cycleId || scope.categoryId ? null : (
+				<CycleFilter
+					onChange={onChange}
+					options={options.cycles}
+					value={values.cycleId}
+				/>
+			)}
+			{scope.categoryId ? null : (
+				<CategoryFilter
+					hasCycle={Boolean(scope.cycleId ?? values.cycleId)}
+					onChange={onChange}
+					options={options.categories}
+					value={values.categoryId}
+				/>
+			)}
 			<DateFilter onChange={onChange} value={values} />
 			<AccountFilter
 				onChange={onChange}

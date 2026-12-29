@@ -49,6 +49,8 @@ export type DataTableColumn<TData> = ColumnDef<TData> & {
 	/** Takes spare space first, up to a comfortable width; use it for text. */
 	grow?: boolean;
 	header: string;
+	/** Keeps the total out of the list, where it would have no heading. */
+	hasTableOnlyFooter?: boolean;
 	icon: LucideIcon;
 	id: string;
 	/** Plain-language names for both directions, e.g. "Newest first". */

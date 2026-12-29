@@ -471,7 +471,7 @@ These web features do not require equivalent financial MCP tools:
 | Marketing/pricing/donation screens, screenshot previews, FAQs/terms/docs browsing/search | Content/navigation, not financial-data actions |
 | Bulk transaction/atomic-batch promises, permanent account deletion, receipt upload, recurring/split expenses, imports/exports, bank sync/payments, FX conversion | Not established as web capabilities in this baseline |
 | Arbitrary-period/daily-series reports, forecasting, trend deltas/averages, interactive embedded charts/forms | Beyond the selected current-web baseline; structured existing report equivalents are included |
-| Automatic migration of expenses after editing cycle dates | Not a shipped web behavior; initial MCP date-change guard remains in force |
+| Automatic migration of expenses after editing cycle dates | Outside the original Web action inventory; newer Web reassignment is separate, and the MCP date-change guard remains in force |
 
 No operation is “covered” merely because a backend/CLI function exists. Conversely, a browser-only exclusion must not hide a missing underlying data action. Future scope changes require explicit acceptance rather than quietly unchecking requirements or relabeling gaps as exclusions.
 

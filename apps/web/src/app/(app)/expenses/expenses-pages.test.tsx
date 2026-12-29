@@ -540,13 +540,13 @@ describe("expenses index route", () => {
 	});
 
 	it("keeps the search after a refresh but not after leaving, and never in the URL", async () => {
-		window.sessionStorage.setItem("spendly:search:expenses", "taxi");
+		window.sessionStorage.setItem("spendly:search:/expenses", "taxi");
 		const { unmount } = render(<ExpensesPage />);
 		const search = () => screen.getByPlaceholderText("Search expenses...");
 		expect(search()).toHaveValue("taxi");
 		expect(screen.queryByText("Lunch lunch")).not.toBeInTheDocument();
 		await userEvent.setup().type(search(), "s");
-		expect(window.sessionStorage.getItem("spendly:search:expenses")).toBe(
+		expect(window.sessionStorage.getItem("spendly:search:/expenses")).toBe(
 			"taxis"
 		);
 		await userEvent
@@ -556,7 +556,9 @@ describe("expenses index route", () => {
 		expect(screen.getByText("Lunch lunch")).toBeInTheDocument();
 		expect(mocks.urlUpdate).not.toHaveBeenCalled();
 		unmount();
-		expect(window.sessionStorage.getItem("spendly:search:expenses")).toBeNull();
+		expect(
+			window.sessionStorage.getItem("spendly:search:/expenses")
+		).toBeNull();
 	});
 
 	it("waits for queries and offers expense creation when the list is empty", () => {

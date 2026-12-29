@@ -16,6 +16,12 @@ export const validateLocalDate = (date: string): string => {
 	return date;
 };
 
+export const getNextLocalDate = (date: string): string => {
+	const next = new Date(`${date}T00:00:00.000Z`);
+	next.setUTCDate(next.getUTCDate() + 1);
+	return next.toISOString().slice(0, 10);
+};
+
 export const resolveLocalDate = (
 	date: string | undefined,
 	now = Date.now()

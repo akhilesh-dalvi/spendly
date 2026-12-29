@@ -168,7 +168,7 @@ export function DashboardSummary({
 	const start = parseISO(summary.startDate);
 	const end = parseISO(summary.endDate);
 	const isFuture = today < start;
-	const isPast = today > end;
+	const isPast = today >= end;
 	const {
 		hasValue: hasBudgetValue,
 		isOverBudget,

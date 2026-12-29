@@ -1,6 +1,7 @@
 import { format, parseISO } from "date-fns";
 import type { CompareCycleRow } from "@/components/compare/types";
 import { Progress } from "@/components/ui/progress";
+import { getLastDay } from "@/lib/cycle-dates";
 
 interface CompareCycleOverviewCardsProps {
 	formatCurrency: (amount: number) => string;
@@ -30,7 +31,7 @@ export function CompareCycleOverviewCards({
 								<p className="font-semibold text-sm">{row.cycleName}</p>
 								<p className="text-muted-foreground text-xs">
 									{format(parseISO(row.startDate), "MMM d")} -{" "}
-									{format(parseISO(row.endDate), "MMM d, yyyy")}
+									{format(getLastDay(row.endDate), "MMM d, yyyy")}
 								</p>
 							</div>
 							<div className="text-right">

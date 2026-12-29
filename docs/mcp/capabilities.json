@@ -8669,7 +8669,7 @@
       "source": {
         "path": "docs/features/spendly-mcp-checklist.md",
         "line": 474,
-        "text": "| Automatic migration of expenses after editing cycle dates | Not a shipped web behavior; initial MCP date-change guard remains in force |"
+        "text": "| Automatic migration of expenses after editing cycle dates | Outside the original Web action inventory; newer Web reassignment is separate, and the MCP date-change guard remains in force |"
       },
       "authority": "existing_checklist_exclusion"
     }

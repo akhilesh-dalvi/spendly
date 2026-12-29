@@ -2,16 +2,25 @@
 
 ## Scope
 
-**Compared with:** fetched `origin/master` at `9f57f5b`, plus the uncommitted
-local full MCP implementation. This file covers **all 153 rows** in the existing
-[Web/CLI baseline](../reference/spendly-web-cli-feature-matrix.md), plus confirmed
-MCP-specific differences and release blockers.
+**Scope:** the original 153 Web/CLI feature rows at `9f57f5b`, checked against
+the local MCP implementation. The [current Web/CLI baseline](../reference/spendly-web-cli-feature-matrix.md)
+has since gained new behavior. The original row and P1 counts below do not
+include that newer work.
 
 Web/CLI cells retain that baseline's feature definitions and existing deferrals;
 the MCP column is checked against the current contracts and handlers. This is a
 source snapshot, **not** a fresh browser audit of every baseline row, a deployment
 claim, or proof that no uncatalogued feature exists. No percentage-parity score
-is claimed. The reconciled capability manifest checks the documented Web action inventory; it does not certify full parity or host acceptance.
+is claimed. The capability manifest checks the documented inventory snapshot,
+not full parity with newer Web behavior or actual-host acceptance.
+
+**Newer Web cycle behavior:** Web now shows an inclusive last day and converts
+it to the exclusive stored end. Its cycle saves can add previously unassigned
+expenses and move expenses out after user confirmation. CLI and MCP retain their
+exclusive-end contracts and do not perform those reassignment flows. A native
+Web move advances the expense revision, invalidating an already-prepared MCP
+edit. The new Web flows and the one-off correction script are not part of the
+original P1 scope; no live migration was run.
 
 **MCP availability is local code only.** It remains subject to OAuth scopes,
 per-app permissions, rollout flags, ownership, evidence and resource limits.
@@ -490,7 +499,8 @@ MCP-only parity regression:
 - Forecasting, daily time-series/trend/average reporting and arbitrary-period
   **planned-budget** comparisons. Date-filtered expense totals already exist and
   are not being marked absent.
-- Automatic expense migration after cycle date changes.
+- Automatically reassigning expenses as part of an MCP cycle-date change. Web's
+  newer, reviewed reassignment flow is separate; CLI/MCP do not mirror it.
 - Embedded interactive MCP charts/forms. Structured report data exists; a host's
   ability to draw it is different from a shipped Spendly widget.
 
@@ -505,9 +515,9 @@ out-of-scope list as permanent exclusion authority.
 | R02 | 🧪 Validate | Real ChatGPT acceptance | Check | Actual linking, permissions, reads/writes, refresh, disconnect, recovery and saved-policy behavior. |
 | R03 | 🧪 Validate | Real Claude acceptance | Check | Same scenarios on the actual host, not SDK host-shaped fixtures. |
 | R04 | 🧪 Validate | Signed Clerk identity and Convex opaque-token ingress | Check | Live issuer/audience/signed azp, resource binding, wrong-user denial and ordinary-RPC rejection. |
-| R05 | P1 (mappings) | Current capability inventory/manifest | Failing audit | Reconcile stale/missing mappings deliberately; the old zero-gap number is not proof of current parity. |
-| R06 | P1 (lint fixes) | Root lint under current rules | Not clean | Resolve remaining MCP lint debt without blanket unsafe changes or lowering rules. |
-| R07 | 🧪 Validate | Current production build and coverage thresholds | Not established by this recheck | Run the relevant local gates; green unit tests/types do not imply these passed. |
+| R05 | P1 (mappings) | Checked-in capability inventory/manifest | Pass for the documented inventory | The bounded audit is not proof of parity with newer Web flows. |
+| R06 | P1 (lint fixes) | Root lint under current rules | Local gate passes | Keep current CI lint rules and verify on the review head. |
+| R07 | 🧪 Validate | Current production build and coverage thresholds | Local build and coverage gates verified | Verify CI on the exact review head. No live backend or actual-host acceptance is implied. |
 | R08 | 🧪 Validate | Live cross-surface/E2E money behavior | Check | Prove Web/CLI writes invalidate or preserve recorded evidence correctly, including legacy history and changed preferences. |
 | R09 | 🧪 Review; Deferred directories | Operational/security/privacy/policy sign-off and directories | Check | Named authorization/evidence; local code and draft listing materials are not rollout or publication approval. |
 | R10 | 🧪 Validate | Exhaustive audit of all newer writers | Check | Audit and verify G06 coverage across native mutations; confirmed code fixes are tracked under G06, not counted as audit work. |

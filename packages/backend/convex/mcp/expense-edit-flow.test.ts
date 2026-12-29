@@ -584,6 +584,36 @@ it("distinguishes a stale CLI expense write from replay of an accepted CLI reque
 });
 
 describe("F028 native writers invalidate previews without losing compatible history", () => {
+	it("does not overwrite the assignment changed by a native Web cycle edit", async () => {
+		const f = await fixture();
+		const original = await f.snapshot();
+		await f.prepare({
+			amount: undefined,
+			note: "Prepared before the Web edit",
+		});
+		const owner = f.t.withIdentity({ subject: "edit-flow-owner" });
+		await owner.mutation(api.cycles.update, {
+			id: f.cycleId,
+			moveOutExpenses: true,
+			startDate: "2026-03-16",
+		});
+		const native = await f.snapshot();
+		expect(native.expense).toMatchObject({
+			amount: 350,
+			currencySnapshot: "INR",
+			date: "2026-03-15",
+			revision: 2,
+		});
+		expect(native.expense?.cycleId).toBeUndefined();
+		expect(native.expense?.categoryId).toBeUndefined();
+		expect(native.accounts).toEqual(original.accounts);
+		expect(native.ledger).toEqual(original.ledger);
+		expect(await f.commit()).toMatchObject({
+			errorCode: "REVISION_CONFLICT",
+			state: "failed",
+		});
+		expect(await f.snapshot()).toEqual(native);
+	});
 	it.each([
 		["web", "note"],
 		["web", "amount"],

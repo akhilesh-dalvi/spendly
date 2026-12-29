@@ -57,7 +57,9 @@ checker maintenance. A backend deployment and fresh live evidence remain require
 The P1 integration reconciled the manifest with the updated checked-in Web
 action inventory. The table is the local provenance/coverage audit, not full
 Web/CLI parity. The [gap matrix](../features/spendly-web-cli-mcp-gap-matrix.md)
-tracks remaining behavior, money-evidence and release limitations.
+tracks remaining behavior, money-evidence and release limitations. The newer Web
+cycle date and expense reassignment flows are outside this inventory snapshot;
+none of these counts certify their MCP parity.
 
 | Measure | Local result |
 | --- | --- |

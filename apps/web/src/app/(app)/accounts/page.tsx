@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
+import { parseAsString, parseAsStringLiteral } from "nuqs";
 import { Suspense, useCallback, useMemo } from "react";
 import { AccountTypeIcon } from "@/components/account-type-icon";
 import { ActionSourceIndicator } from "@/components/action-source-indicator";
@@ -45,6 +45,7 @@ import {
 import { SearchInput } from "@/components/ui/search-input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSavedSearch } from "@/hooks/use-saved-search";
+import { defineUrlFilters, useUrlFilters } from "@/hooks/use-url-filters";
 import { formatAccountMoney, type ResolvedAccount } from "@/lib/accounts";
 
 type AccountType = FunctionReturnType<typeof api.accountTypes.list>[number];
@@ -55,13 +56,15 @@ interface AccountRow extends ResolvedAccount {
 	isTypeArchived: boolean;
 }
 
-const filterParsers = {
-	status: parseAsStringLiteral(["all", "active", "archived"]).withDefault(
-		"active"
-	),
-	typeId: parseAsString.withDefault(""),
-};
-const filterUrlKeys = { status: "status", typeId: "type" };
+const urlFilters = defineUrlFilters(
+	{
+		status: parseAsStringLiteral(["all", "active", "archived"]).withDefault(
+			"active"
+		),
+		typeId: parseAsString.withDefault(""),
+	},
+	{ status: "status", typeId: "type" }
+);
 const ROW_NOUN = { one: "account", other: "accounts" };
 /** The backend lists accounts by name. */
 const DEFAULT_SORT = { desc: false, id: "name" };
@@ -238,12 +241,10 @@ function AccountsTable({
 }) {
 	const router = useRouter();
 	const [search, setSearch] = useSavedSearch("accounts");
-	const [{ status, typeId }, setFilters] = useQueryStates(filterParsers, {
-		history: "push",
-		scroll: false,
-		shallow: true,
-		urlKeys: filterUrlKeys,
-	});
+	const [{ status, typeId }, setFilters] = useUrlFilters(
+		"/accounts",
+		urlFilters
+	);
 
 	const formatMoney = useCallback(
 		(amount: number) => formatAccountMoney(amount, currency),

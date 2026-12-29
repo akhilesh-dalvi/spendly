@@ -35,11 +35,12 @@ test("creates and edits a cycle and category with persisted planned totals throu
 	}
 	const today = new Date();
 	const month = today.toISOString().slice(0, 7);
-	const lastDay = new Date(
-		Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 0)
-	).getUTCDate();
+	// Stored as the day after, so the month's last day belongs to the cycle.
+	const nextMonth = new Date(
+		Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1)
+	);
 	expect(cycle).toMatchObject({
-		endDate: `${month}-${lastDay}`,
+		endDate: nextMonth.toISOString().slice(0, 10),
 		startDate: `${month}-01`,
 	});
 	await page.goto(`/cycles/${cycle._id}/edit`);
@@ -110,11 +111,13 @@ test("creates and edits a cycle and category with persisted planned totals throu
 		page.getByRole("heading", { exact: true, name: "Resource cycle revised" })
 	).toBeVisible();
 	await expect(
+		page.getByText("0% of $150.75 planned", { exact: true })
+	).toBeVisible();
+	await expect(
 		page
-			.getByText("Planned", { exact: true })
-			.locator("..")
-			.getByRole("heading")
-	).toHaveText("$150.75");
+			.getByRole("row")
+			.filter({ has: page.getByText("Resource weekly groceries") })
+	).toContainText("$150.75");
 	expect(
 		await user.query(api.categories.get, { id: category._id })
 	).toMatchObject({ name: "Resource weekly groceries", plannedAmount: 150.75 });
