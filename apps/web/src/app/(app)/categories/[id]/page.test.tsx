@@ -4,6 +4,7 @@ import { api } from "@spendly/backend/convex/_generated/api";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import { Suspense } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import CategoryDetailPage from "./page";
@@ -27,7 +28,11 @@ vi.mock("convex/react", () => ({
 vi.mock("@clerk/nextjs", () => ({
 	useAuth: () => ({ isLoaded: true, isSignedIn: true }),
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
+vi.mock("next/navigation", () => ({
+	usePathname: () => `/categories/${categoryId}`,
+	useRouter: () => ({ push: mocks.push }),
+	useSearchParams: () => new URLSearchParams(),
+}));
 vi.mock("sonner", () => ({
 	toast: { error: mocks.error, success: mocks.success },
 }));
@@ -76,9 +81,11 @@ const chooseAction = async (
 	await user.click(screen.getByRole("menuitem", { name }));
 };
 const page = (params: Promise<{ id: string }>) => (
-	<Suspense fallback={<p>Waiting for route</p>}>
-		<CategoryDetailPage params={params} />
-	</Suspense>
+	<NuqsTestingAdapter hasMemory>
+		<Suspense fallback={<p>Waiting for route</p>}>
+			<CategoryDetailPage params={params} />
+		</Suspense>
+	</NuqsTestingAdapter>
 );
 const renderPage = async () => {
 	const params = Promise.resolve({ id: categoryId });
@@ -104,6 +111,11 @@ beforeEach(() => {
 		stats: { Rent: 60 },
 	});
 	fixtures.set(getFunctionName(api.expenses.list), expenses);
+	fixtures.set(getFunctionName(api.cycles.list), []);
+	fixtures.set(getFunctionName(api.tags.list), []);
+	fixtures.set(getFunctionName(api.accounts.list), [
+		{ _id: "cash", accountTypeName: "Cash", name: "Pocket" },
+	]);
 	fixtures.set(getFunctionName(api.users.get), { currency: "USD" });
 	mocks.query.mockImplementation(
 		(reference: Parameters<typeof getFunctionName>[0], args: unknown) =>
@@ -184,14 +196,14 @@ describe("category detail and transaction columns", () => {
 		await sortBy("Amount", "Highest amount");
 		expect(rows()[0]).toHaveTextContent("$50.00");
 		await user.type(
-			screen.getByPlaceholderText("Search transactions..."),
+			screen.getByPlaceholderText("Search expenses..."),
 			" Coffee "
 		);
 		expect(rows()).toHaveLength(2);
 		expect(rows()[0]).toHaveTextContent("Coffee");
-		await user.clear(screen.getByPlaceholderText("Search transactions..."));
+		await user.clear(screen.getByPlaceholderText("Search expenses..."));
 		await user.type(
-			screen.getByPlaceholderText("Search transactions..."),
+			screen.getByPlaceholderText("Search expenses..."),
 			"nonexistent"
 		);
 		expect(screen.getByText("No results.")).toBeVisible();
@@ -414,6 +426,19 @@ describe("category detail and transaction columns", () => {
 		expect(mocks.update).toHaveBeenCalledWith({
 			id: categoryId,
 			isHidden: true,
+		});
+	});
+
+	it("filters by date, account and tag, but not by what the category settles", async () => {
+		const user = userEvent.setup();
+		await renderPage();
+		expect(screen.queryByRole("combobox", { name: "Cycle" })).toBeNull();
+		expect(screen.queryByRole("combobox", { name: "Category" })).toBeNull();
+		await user.click(screen.getByRole("combobox", { name: "Account" }));
+		await user.click(screen.getByRole("option", { name: "Pocket · Cash" }));
+		expect(mocks.query).toHaveBeenCalledWith(api.expenses.list, {
+			accountId: "cash",
+			categoryId,
 		});
 	});
 

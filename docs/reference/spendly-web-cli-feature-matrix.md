@@ -84,8 +84,8 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | List cycles and read cycle names/dates | ✅ | ✅ | — | — |
 | Resolve the cycle containing today or a chosen date | ✅ | ✅ | — | — |
 | Search a cycle selector by name (not a cycle-list filter) | ✅ | ✅ | — | — |
-| Filter cycle list by Current/Upcoming/History or budget presence | ✅ | ❌ | — | ⏸️ Deferred |
-| Sort cycle list newest/oldest using a dedicated control | ✅ | ❌ | — | ⏸️ Deferred |
+| Search the cycle list by name or dates and filter it by Current/Upcoming/Past | ✅ | ❌ | — | ⏸️ Deferred |
+| Sort cycle list by name, dates, status, planned, spent, or left | ✅ | ❌ | — | ⏸️ Deferred |
 | Create a cycle with name and date range | ✅ | ✅ | — | — |
 | Copy category configuration from another cycle during creation | ✅ | ✅ | — | — |
 | Select which source categories to copy | ✅ | ✅ | — | — |
@@ -95,12 +95,12 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Edit cycle name and dates | ✅ | ✅ | — | — |
 | Delete an eligible empty cycle and its categories | ✅ | ✅ | — | — |
 | View previous-cycle actual spending alongside category plans | ✅ | ❌ | — | ⏸️ Deferred |
-| Switch cycle Overview/Plan/Activity tabs through URL-backed state | ✅ | ❌ | — | N/A |
+| Switch cycle Categories/Expenses tabs through URL-backed state | ✅ | ❌ | — | N/A |
 | Move to the previous/next cycle while preserving the selected tab | ✅ | ❌ | — | N/A |
 
 ## Categories
 
-| Feature | Web (12/12) | CLI (8/12) | Web priority | CLI priority |
+| Feature | Web (13/13) | CLI (8/13) | Web priority | CLI priority |
 | --- | :---: | :---: | :---: | :---: |
 | List a cycle's categories, including names, icons, types, plans, and hidden state | ✅ | ✅ | — | — |
 | View a category's expenses | ✅ | ✅ | — | — |
@@ -110,6 +110,7 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 | Edit an existing category's name, icon, type, or plan | ✅ | ✅ | — | — |
 | Fill a category plan from previous-cycle actual spending | ✅ | ❌ | — | ⏸️ Deferred |
 | Populate new category drafts from previous-cycle suggestions | ✅ | ❌ | — | ⏸️ Deferred |
+| Search and sort a cycle's categories and filter them by type | ✅ | ❌ | — | ⏸️ Deferred |
 | Hide or restore a category | ✅ | ✅ | — | — |
 | Delete a category while retaining its expenses as uncategorized | ✅ | ✅ | — | — |
 | Read category-type names/colors attached to categories | ✅ | ✅ | — | — |
@@ -253,6 +254,8 @@ Priorities reflect user value and financial-data safety, not effort estimates. C
 
 - CLI category creation supports one category per command. An agent can run separate `categories add` commands for several categories, but they do not save as one batch. `category-types add` creates a type separately and returns its ID for a subsequent category add or edit. Batch category creation and inline type creation are deferred.
 
+- Cycles are stored with an exclusive end date, the day after the last one. Web asks for and shows the last day and converts it; the CLI takes and returns the stored `endDateExclusive`.
+- On Web, creating a cycle or changing its dates adds the expenses on those dates that have no cycle. When new dates leave expenses outside, Web asks first, then moves them to the cycle covering their day, if any, with its category of the same name or none. The CLI does neither yet: its commands say that existing expenses are not reassigned.
 - CLI P2 prioritizes built-in spending answers, provenance, and resource lifecycle actions an agent can perform on request. List-only convenience controls, repeat-entry prompts, and first-time signup and onboarding stay deferred. Deferring account-type usage and eligibility on the list does not remove the eligibility check from the delete flow.
 
 - Web expense previews are deferred for both creation and editing. Web keeps one-step saving and explains the balance effect of removing an account from a saved expense; that explanation is not a preview.

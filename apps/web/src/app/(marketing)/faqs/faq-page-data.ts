@@ -93,13 +93,13 @@ export const faqPageGroups: readonly FaqGroup[] = [
 		items: [
 			{
 				answer:
-					"No. Choose a date range such as a pay period or semester. The start date is included; the end date is not. For July spending, use July 1 as the start and August 1 as the end. Cycles cannot overlap, but one can start on the day another ends.",
+					"No. Choose a date range such as a pay period or semester. Both the start and end dates are included. For July spending, use July 1 as the start and July 31 as the end. Cycles cannot overlap, so start the next one the day after the last one ends.",
 				id: "cycle-dates",
 				question: "Do cycles have to follow calendar months?",
 			},
 			{
 				answer:
-					"Yes, if its dates do not overlap another cycle. Set the end date to the day after the last day you want to include. If a trip falls inside an existing cycle, keep that cycle and use a tag to group the trip expenses instead.",
+					"Yes, if its dates do not overlap another cycle. Set the end date to the last day you want to include. If a trip falls inside an existing cycle, keep that cycle and use a tag to group the trip expenses instead.",
 				id: "trip-cycle",
 				question: "Can I make a cycle for a trip or project?",
 			},

@@ -30,6 +30,7 @@ vi.mock("convex/react", () => ({
 		}
 		return service.dismiss;
 	},
+	useQueries: () => ({}),
 	useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
 		const name = getFunctionName(ref);
 		service.query(name, args);
@@ -63,17 +64,17 @@ vi.mock("recharts", async (importOriginal) => ({
 const cycles = [
 	{
 		_id: "future",
-		endDate: "2026-07-31",
+		endDate: "2026-08-01",
 		name: "July",
 		startDate: "2026-07-01",
 	},
 	{
 		_id: "current",
-		endDate: "2026-06-30",
+		endDate: "2026-07-01",
 		name: "June",
 		startDate: "2026-06-01",
 	},
-	{ _id: "past", endDate: "2026-05-31", name: "May", startDate: "2026-05-01" },
+	{ _id: "past", endDate: "2026-06-01", name: "May", startDate: "2026-05-01" },
 ];
 const accountSummary = {
 	accounts: [{ accountTypeName: "Bank", isDefault: true, name: "Checking" }],
@@ -106,6 +107,7 @@ beforeEach(() => {
 	vi.setSystemTime(new Date("2026-06-15T12:00:00"));
 	service.data = {
 		"accounts:getSummary": accountSummary,
+		"categories:list": [],
 		"categories:listPreviousCycleUnused": [],
 		"categories:listTypes": [],
 		"cycles:getCurrent": cycles[1],
@@ -251,7 +253,7 @@ describe("dashboard page", () => {
 		await user.click(screen.getByRole("button", { name: "June" }));
 		expect(screen.getByText("Current")).toBeVisible();
 		expect(screen.getByText("Upcoming")).toBeVisible();
-		expect(screen.getByText("History")).toBeVisible();
+		expect(screen.getByText("Past")).toBeVisible();
 		await user.click(screen.getByRole("menuitem", { name: "July" }));
 		expect(screen.getByRole("button", { name: "July" })).toBeVisible();
 		await user.click(screen.getByRole("button", { name: "July" }));
@@ -269,7 +271,7 @@ describe("dashboard page", () => {
 		render(<DashboardPage />);
 		expect(screen.getByRole("button", { name: "May" })).toBeVisible();
 		await user.click(screen.getByRole("button", { name: "May" }));
-		expect(screen.getByText("History")).toBeVisible();
+		expect(screen.getByText("Past")).toBeVisible();
 		expect(screen.queryByText("Current")).not.toBeInTheDocument();
 		expect(screen.queryByText("Upcoming")).not.toBeInTheDocument();
 	});
@@ -350,7 +352,7 @@ describe("dashboard page", () => {
 		expect(screen.getByRole("button", { name: "June" })).toBeVisible();
 		expect(service.create).toHaveBeenCalledWith(
 			expect.objectContaining({
-				endDate: "2026-06-30",
+				endDate: "2026-07-01",
 				name: "June 2026",
 				startDate: "2026-06-01",
 			})
@@ -365,12 +367,14 @@ describe("dashboard page", () => {
 		render(<DashboardPage />);
 		await user.click(screen.getByRole("button", { name: "June" }));
 		await user.click(screen.getByRole("button", { name: "New Cycle" }));
-		const dialog = screen.getByRole("dialog", { name: "Create Expense Cycle" });
+		const dialog = screen.getByRole("dialog", { name: "New cycle" });
 		await user.click(
 			within(dialog).getByRole("button", { name: "Create Cycle" })
 		);
 		await waitFor(() =>
-			expect(service.error).toHaveBeenCalledWith("Cycle overlaps")
+			expect(service.error).toHaveBeenCalledWith(
+				"Couldn't save the cycle. Try again."
+			)
 		);
 		expect(dialog).toBeVisible();
 		await user.click(

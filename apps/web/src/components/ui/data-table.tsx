@@ -459,7 +459,10 @@ function CompactList<TData>({
 	const footers = table
 		.getFooterGroups()
 		.flatMap((group) => group.headers)
-		.filter((header) => header.column.columnDef.footer);
+		.filter(
+			({ column }) =>
+				column.columnDef.footer && !getColumnOptions(column).hasTableOnlyFooter
+		);
 	return (
 		<>
 			<ItemGroup className="divide-y">

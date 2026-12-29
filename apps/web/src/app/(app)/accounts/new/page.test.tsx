@@ -4,9 +4,11 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import NewAccountModal from "../../@modal/(.)accounts/new/page";
 import NewAccountPage from "./page";
 
 const mocks = vi.hoisted(() => ({
+	back: vi.fn(),
 	create: vi.fn(),
 	error: vi.fn(),
 	push: vi.fn(),
@@ -18,7 +20,9 @@ vi.mock("convex/react", () => ({
 	useMutation: () => mocks.create,
 	useQuery: (...args: unknown[]) => mocks.query(...args),
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
+vi.mock("next/navigation", () => ({
+	useRouter: () => ({ back: mocks.back, push: mocks.push }),
+}));
 vi.mock("sonner", () => ({
 	toast: { error: mocks.error, success: mocks.success },
 }));
@@ -39,6 +43,19 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.useRealTimers());
+
+describe("NewAccountModal", () => {
+	it("creates an account and returns to the page behind", async () => {
+		const user = userEvent.setup();
+		render(<NewAccountModal />);
+		expect(screen.getByRole("dialog", { name: "New account" })).toBeVisible();
+		await user.type(screen.getByLabelText("Account name"), "Wallet");
+		await user.click(screen.getByRole("button", { name: "Create account" }));
+		await waitFor(() => expect(mocks.back).toHaveBeenCalledOnce());
+		expect(mocks.create).toHaveBeenCalledOnce();
+		expect(mocks.push).not.toHaveBeenCalled();
+	});
+});
 
 describe("NewAccountPage", () => {
 	it("waits for user preferences before offering a form and supports navigating back", async () => {

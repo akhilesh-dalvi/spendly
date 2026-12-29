@@ -4,7 +4,13 @@ import { api } from "@spendly/backend/convex/_generated/api";
 import type { Id } from "@spendly/backend/convex/_generated/dataModel";
 import { useForm, useStore } from "@tanstack/react-form";
 import { useMutation, useQuery } from "convex/react";
-import { differenceInDays, format, formatDistanceToNow } from "date-fns";
+import {
+	differenceInCalendarDays,
+	differenceInDays,
+	format,
+	formatDistanceToNow,
+	parseISO,
+} from "date-fns";
 import {
 	AlertCircle,
 	Check,
@@ -55,6 +61,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { useCurrency } from "@/hooks/use-currency";
 import { getCurrencySymbol } from "@/lib/currencies";
+import { getCyclePeriod, getLastDay } from "@/lib/cycle-dates";
 import { reportError } from "@/lib/report-error";
 
 const expenseSchema = z.object({
@@ -111,7 +118,6 @@ interface AccountItem {
 }
 
 interface ExpenseFormProps {
-	className?: string;
 	defaultValues?: Partial<{
 		amount: number;
 		accountId: string;
@@ -313,7 +319,6 @@ function ExpenseNoteField({
 export function ExpenseForm({
 	onCancel,
 	onSuccess,
-	className,
 	expenseId,
 	defaultValues,
 }: ExpenseFormProps) {
@@ -543,7 +548,7 @@ export function ExpenseForm({
 	);
 
 	return (
-		<div className={className}>
+		<div>
 			<form className="space-y-5" onSubmit={handleSubmit}>
 				<form.Field name="amount">
 					{(field) => (
@@ -598,7 +603,12 @@ export function ExpenseForm({
 								Date
 							</p>
 							<DatePicker date={field.state.value} onDateChange={changeDate} />
-							<CyclePreview cycle={cycle} />
+							{cycle === undefined ? (
+								// As tall as the preview, so that nothing below it moves.
+								<Skeleton className="h-17 w-full rounded-lg" />
+							) : (
+								<CyclePreview cycle={cycle} />
+							)}
 							{cycle === null && <MissingCycleNotice isEditing={isEditing} />}
 						</div>
 					)}
@@ -638,9 +648,7 @@ export function ExpenseForm({
 									? "Categories are unavailable without a cycle."
 									: "Search categories or create a new one for this cycle."}
 							</p>
-							{cycle === undefined && (
-								<div className="h-10 w-full animate-pulse rounded-md bg-muted" />
-							)}
+							{cycle === undefined && <Skeleton className="h-9 w-full" />}
 							{cycle && (
 								<CategoryCombobox
 									categories={categories}
@@ -1407,29 +1415,32 @@ function CyclePreview({
 		return null;
 	}
 
-	const startDate = new Date(cycle.startDate);
-	const endDate = new Date(cycle.endDate);
-	const today = new Date();
-	const daysRemaining = differenceInDays(endDate, today);
-	const isActive = today >= startDate && today < endDate;
+	// The end date is the day after the cycle, so today counts as a day left.
+	const daysRemaining = differenceInCalendarDays(
+		parseISO(cycle.endDate),
+		new Date()
+	);
+	const isActive = getCyclePeriod(cycle) === "current";
 
 	return (
 		<div className="flex items-start gap-2 rounded-lg border bg-muted/50 p-3 text-sm">
 			<Info className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
 			<div className="flex-1 space-y-1">
-				<div className="flex items-center gap-2">
+				<div className="flex min-h-5.5 items-center gap-2">
 					<p className="font-medium">
 						Will be added to{" "}
 						<span className="text-foreground">{cycle.name}</span>
 					</p>
 					{Boolean(isActive) && (
-						<Badge className="text-xs" variant="secondary">
+						// On a phone it would push the name onto a second line.
+						<Badge className="text-xs max-sm:hidden" variant="secondary">
 							Active
 						</Badge>
 					)}
 				</div>
 				<p className="text-muted-foreground text-xs">
-					{format(startDate, "MMM d")} – {format(endDate, "MMM d, yyyy")}
+					{format(parseISO(cycle.startDate), "MMM d")} –{" "}
+					{format(getLastDay(cycle.endDate), "MMM d, yyyy")}
 					{isActive && daysRemaining > 0 && (
 						<span className="ml-2">• {daysRemaining} days remaining</span>
 					)}

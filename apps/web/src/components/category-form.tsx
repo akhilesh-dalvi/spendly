@@ -35,7 +35,6 @@ const AMOUNT_REGEX = /^\d*\.?\d{0,2}$/;
 
 interface CategoryFormProps {
 	categoryId?: Id<"categories">;
-	className?: string;
 	cycleId: Id<"expense_cycles">;
 	defaultValues?: Partial<{
 		name: string;
@@ -332,7 +331,6 @@ function CategorySuggestion({
 export function CategoryForm({
 	cycleId,
 	onSuccess,
-	className,
 	categoryId,
 	historicalSpent,
 	defaultValues,
@@ -479,7 +477,7 @@ export function CategoryForm({
 	);
 
 	return (
-		<div className={className}>
+		<div>
 			<form className="space-y-6" onSubmit={handleSubmit}>
 				<form.Field name="categories">
 					{(field) => (

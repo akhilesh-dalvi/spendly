@@ -17,10 +17,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useCallback, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { BudgetSummary } from "@/components/budget-summary";
 import { CategoryForm } from "@/components/category-form";
 import { ExpenseForm } from "@/components/expense-form";
-import { ExpenseLimitNotice } from "@/components/expense-limit-notice";
-import { ExpenseTable } from "@/components/expense-table";
+import { ExpenseList } from "@/components/expense-list";
 import { Loader } from "@/components/loader";
 import { StatusBadge } from "@/components/status-badge";
 import {
@@ -49,12 +49,8 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Progress } from "@/components/ui/progress";
-import { SearchInput } from "@/components/ui/search-input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCurrency } from "@/hooks/use-currency";
-import { useSavedSearch } from "@/hooks/use-saved-search";
-import { cn } from "@/lib/utils";
 
 interface HistoricalSpent {
 	amount: number;
@@ -297,62 +293,6 @@ function CategoryMenu({
 	);
 }
 
-function CategoryBudget({
-	format,
-	planned,
-	spent,
-	typeColor,
-}: {
-	format: (value: number) => string;
-	planned: number;
-	spent: number;
-	typeColor?: string | null;
-}) {
-	const isOver = spent > planned;
-	const percentage = Math.round((spent / planned) * 100);
-	return (
-		<div className="flex w-full @2xl:w-88 shrink-0 flex-col gap-2">
-			<p
-				className={cn(
-					"flex flex-wrap items-baseline justify-between gap-x-3",
-					// Without a bar below, the label belongs next to its amount.
-					planned <= 0 && "@2xl:justify-end"
-				)}
-			>
-				<span className="text-muted-foreground text-sm">Spent</span>
-				<span className="font-semibold text-3xl tabular-nums tracking-tight sm:text-4xl">
-					{format(spent)}
-				</span>
-			</p>
-			{planned > 0 ? (
-				<>
-					<Progress
-						aria-label="Budget used"
-						className={cn(
-							"bg-current/20 text-primary *:data-[slot=progress-indicator]:bg-current",
-							isOver && "text-destructive"
-						)}
-						style={typeColor && !isOver ? { color: typeColor } : undefined}
-						value={Math.min(percentage, 100)}
-					/>
-					<p className="flex flex-wrap justify-between gap-x-3 text-muted-foreground text-sm tabular-nums">
-						<span>
-							{percentage}% of {format(planned)} planned
-						</span>
-						<span className={cn(isOver && "text-destructive")}>
-							{format(Math.abs(planned - spent))} {isOver ? "over" : "left"}
-						</span>
-					</p>
-				</>
-			) : (
-				<p className="@2xl:text-right text-muted-foreground text-sm">
-					No budget planned
-				</p>
-			)}
-		</div>
-	);
-}
-
 function CategoryTransactions({
 	categoryId,
 	categoryName,
@@ -362,8 +302,7 @@ function CategoryTransactions({
 	categoryName: string;
 	expenses: CategoryExpenses;
 }) {
-	const [search, setSearch] = useSavedSearch(`category:${categoryId}`);
-	const clearSearch = useCallback(() => setSearch(""), [setSearch]);
+	const scope = useMemo(() => ({ categoryId }), [categoryId]);
 	const [isAdding, setIsAdding] = useState(false);
 	const finishAdding = useCallback(() => setIsAdding(false), []);
 	return (
@@ -388,23 +327,11 @@ function CategoryTransactions({
 					</DialogContent>
 				</Dialog>
 			</div>
-			<ExpenseLimitNotice count={expenses.length}>
-				Showing up to 500 of the most recently added expenses. Amounts spent and
-				left cover these expenses only.
-			</ExpenseLimitNotice>
 			{expenses.length > 0 ? (
-				<ExpenseTable
-					expenses={expenses}
-					onClearSearch={clearSearch}
-					search={search}
-					showCategory={false}
-					toolbar={
-						<SearchInput
-							onValueChange={setSearch}
-							placeholder="Search transactions..."
-							value={search}
-						/>
-					}
+				<ExpenseList
+					limitNotice="Showing up to 500 of the most recently added expenses. Amounts spent and left cover these expenses only."
+					path={`/categories/${categoryId}`}
+					scope={scope}
 				/>
 			) : (
 				<EmptyState
@@ -556,11 +483,11 @@ export default function CategoryDetailPage({
 					</div>
 				</div>
 
-				<CategoryBudget
+				<BudgetSummary
+					color={typeColor}
 					format={format}
 					planned={category.plannedAmount ?? 0}
 					spent={totalSpent}
-					typeColor={typeColor}
 				/>
 			</header>
 

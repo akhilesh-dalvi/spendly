@@ -50,38 +50,30 @@ for (const path of ["free", "plan"] as const) {
 			return { month: today.getMonth(), year: today.getFullYear() };
 		});
 		const start = new Date(year, month, 1);
-		const end = new Date(year, month + 1, 1);
+		const next = new Date(year, month + 1, 1);
+		const lastDay = new Date(year, month + 1, 0).getDate();
 		const startMonth = start.toLocaleDateString("en-US", { month: "long" });
-		const endMonth = end.toLocaleDateString("en-US", { month: "long" });
 		const startDate = `${year}-${String(month + 1).padStart(2, "0")}-01`;
-		const endDate = `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, "0")}-01`;
+		// Stored as the day after, so the picked last day belongs to the cycle.
+		const endDate = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-01`;
 		await page.getByLabel("Cycle dates", { exact: true }).click();
 		const currentMonth = page.getByRole("grid", {
 			exact: true,
 			name: `${startMonth} ${year}`,
 		});
-		// Clicking the existing range start collapses it to one day, then the
-		// following month's first day supplies the exclusive end of the cycle.
-		await currentMonth
-			.getByRole("button", {
-				name: new RegExp(`${startMonth} 1st, ${year}(?:, selected)?$`, "u"),
-			})
-			.click();
-		await page
-			.getByRole("button", { exact: true, name: "Go to the Next Month" })
-			.click();
-		await page
-			.getByRole("grid", {
-				exact: true,
-				name: `${endMonth} ${end.getFullYear()}`,
-			})
-			.getByRole("button", {
-				name: new RegExp(
-					`${endMonth} 1st, ${end.getFullYear()}(?:, selected)?$`,
-					"u"
-				),
-			})
-			.click();
+		const chooseDay = async (day: string) => {
+			await currentMonth
+				.getByRole("button", {
+					name: new RegExp(
+						`${startMonth} ${day}, ${year}(?:, selected)?$`,
+						"u"
+					),
+				})
+				.click();
+		};
+		// Clicking the existing range start collapses it to one day first.
+		await chooseDay("1st");
+		await chooseDay(lastDay === 31 ? "31st" : `${lastDay}th`);
 		await page.keyboard.press("Escape");
 		await page
 			.getByRole("button", { exact: true, name: "Create cycle and continue" })

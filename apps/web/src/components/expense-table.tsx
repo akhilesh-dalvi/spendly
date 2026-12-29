@@ -16,6 +16,7 @@ import {
 	type ActionSource,
 	ActionSourceIndicator,
 } from "@/components/action-source-indicator";
+import { CategoryIcon } from "@/components/category-icon";
 import { TagBadge } from "@/components/tag-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -79,19 +80,12 @@ function NoValue() {
 	return <span className="text-muted-foreground">-</span>;
 }
 
-function CategoryIcon({ expense }: { expense: ExpenseRow }) {
-	const color = expense.categoryTypeColor;
+function ExpenseIcon({ expense }: { expense: ExpenseRow }) {
 	return (
-		<span
-			className="flex size-6 shrink-0 items-center justify-center rounded-md border bg-background text-xs"
-			style={
-				color
-					? { backgroundColor: `${color}15`, borderColor: `${color}30` }
-					: undefined
-			}
-		>
-			{expense.categoryId ? expense.categoryIcon || "📦" : "❓"}
-		</span>
+		<CategoryIcon
+			color={expense.categoryTypeColor}
+			icon={expense.categoryId ? expense.categoryIcon || "📦" : "❓"}
+		/>
 	);
 }
 
@@ -175,7 +169,7 @@ function ExpenseItem({
 		<>
 			{showCategory ? (
 				<ItemMedia>
-					<CategoryIcon expense={expense} />
+					<ExpenseIcon expense={expense} />
 				</ItemMedia>
 			) : null}
 			<ItemContent className="min-w-0 gap-0.5">
@@ -219,7 +213,7 @@ export function ExpenseTable({
 			accessorFn: getCategoryName,
 			cell: ({ row }) => (
 				<div className="flex items-center gap-2">
-					<CategoryIcon expense={row.original} />
+					<ExpenseIcon expense={row.original} />
 					<span className="truncate font-medium">
 						{getCategoryName(row.original)}
 					</span>

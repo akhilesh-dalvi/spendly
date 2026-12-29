@@ -11,6 +11,7 @@ import AccountsIndex from "./page";
 
 const mocks = vi.hoisted(() => ({
 	mutate: vi.fn(),
+	pathname: "/accounts",
 	push: vi.fn(),
 	query: vi.fn(),
 	search: "",
@@ -20,7 +21,11 @@ vi.mock("convex/react", () => ({
 	useMutation: () => mocks.mutate,
 	useQuery: (...args: unknown[]) => mocks.query(...args),
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
+vi.mock("next/navigation", () => ({
+	usePathname: () => mocks.pathname,
+	useRouter: () => ({ push: mocks.push }),
+	useSearchParams: () => new URLSearchParams(mocks.search),
+}));
 vi.mock("@/lib/report-error", () => ({ reportError: vi.fn() }));
 
 const OPEN_BUTTON = /^Open /;

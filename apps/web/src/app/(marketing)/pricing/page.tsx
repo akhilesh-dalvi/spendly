@@ -90,7 +90,7 @@ export default function PricingPage() {
 				<Pricing />
 
 				<CallToAction
-					description="Create your first cycle during setup. After that, you can save expenses outside your cycle dates. Categories, tags, notes, and planned amounts are optional. Cycles cannot overlap, and the end date is not included."
+					description="Create your first cycle during setup. After that, you can save expenses outside your cycle dates. Categories, tags, notes, and planned amounts are optional. Cycles cannot overlap, and both the start and end dates are included."
 					title="Start with a cycle"
 				/>
 				<FooterSection />

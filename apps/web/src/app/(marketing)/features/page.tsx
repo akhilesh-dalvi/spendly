@@ -76,16 +76,17 @@ const featureSections = [
 const cycleExamples = [
 	{
 		description:
-			"Start on the first day of the month and set the end date to the first day of the next month.",
+			"Start on the first day of the month and set the end date to its last day.",
 		title: "A calendar month",
 	},
 	{
-		description: "Start on payday and set the end date to your next payday.",
+		description:
+			"Start on payday and set the end date to the day before your next payday.",
 		title: "A pay period",
 	},
 	{
 		description:
-			"Start on your departure date and set the end date to the day after you return.",
+			"Start on your departure date and set the end date to the day you return.",
 		title: "A trip",
 	},
 ] as const;
@@ -173,8 +174,8 @@ export default function FeaturesPage() {
 								))}
 							</ul>
 							<p className="mt-6 text-muted-foreground leading-relaxed">
-								The end date is not included. Cycles cannot overlap, so use a
-								tag for a trip within an existing cycle.
+								Both dates are included. Cycles cannot overlap, so use a tag for
+								a trip within an existing cycle.
 							</p>
 						</div>
 					</div>
