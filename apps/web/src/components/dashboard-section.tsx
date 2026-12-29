@@ -6,7 +6,6 @@ interface DashboardSectionProps {
 	action?: ReactNode;
 	children: ReactNode;
 	className?: string;
-	contentClassName?: string;
 	headerClassName?: string;
 	title: string;
 }
@@ -17,7 +16,6 @@ export function DashboardSection({
 	children,
 	className,
 	headerClassName,
-	contentClassName,
 }: DashboardSectionProps) {
 	return (
 		<Card className={cn("border-none bg-transparent shadow-none", className)}>
@@ -32,9 +30,7 @@ export function DashboardSection({
 					<div className="flex items-center gap-2">{action}</div>
 				)}
 			</CardHeader>
-			<CardContent className={cn("px-0", contentClassName)}>
-				{children}
-			</CardContent>
+			<CardContent className="px-0">{children}</CardContent>
 		</Card>
 	);
 }

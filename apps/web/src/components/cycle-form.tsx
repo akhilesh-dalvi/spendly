@@ -72,7 +72,6 @@ const cycleSchema = z.object({
 type CycleFormValues = z.infer<typeof cycleSchema>;
 
 interface CycleFormProps {
-	className?: string;
 	cycleId?: Id<"expense_cycles">;
 	defaultValues?: Partial<{
 		name: string;
@@ -393,7 +392,6 @@ function OverlapError({ cycle }: { cycle: Doc<"expense_cycles"> | undefined }) {
 
 export function CycleForm({
 	onSuccess,
-	className,
 	cycleId,
 	defaultValues,
 }: CycleFormProps) {
@@ -653,7 +651,7 @@ export function CycleForm({
 	);
 
 	return (
-		<form className={className} onSubmit={handleSubmit}>
+		<form onSubmit={handleSubmit}>
 			<div className="space-y-6">
 				<form.Field name="name">
 					{(field) => (

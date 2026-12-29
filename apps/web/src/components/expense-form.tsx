@@ -118,7 +118,6 @@ interface AccountItem {
 }
 
 interface ExpenseFormProps {
-	className?: string;
 	defaultValues?: Partial<{
 		amount: number;
 		accountId: string;
@@ -320,7 +319,6 @@ function ExpenseNoteField({
 export function ExpenseForm({
 	onCancel,
 	onSuccess,
-	className,
 	expenseId,
 	defaultValues,
 }: ExpenseFormProps) {
@@ -550,7 +548,7 @@ export function ExpenseForm({
 	);
 
 	return (
-		<div className={className}>
+		<div>
 			<form className="space-y-5" onSubmit={handleSubmit}>
 				<form.Field name="amount">
 					{(field) => (
