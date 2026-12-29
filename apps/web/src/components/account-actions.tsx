@@ -597,13 +597,13 @@ export function AccountActionDialogs({
 
 	return (
 		<>
-			<Button onClick={openAdjust} variant="outline">
-				<SlidersHorizontal data-icon="inline-start" />
-				Adjust balance
-			</Button>
 			<Button onClick={openTransfer} variant="outline">
 				<ArrowLeftRight data-icon="inline-start" />
 				Transfer
+			</Button>
+			<Button onClick={openAdjust} variant="outline">
+				<SlidersHorizontal data-icon="inline-start" />
+				Adjust balance
 			</Button>
 
 			{activeDialog === "adjust" ? (

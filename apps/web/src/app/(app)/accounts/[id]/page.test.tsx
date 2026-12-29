@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 
 import type { Id } from "@spendly/backend/convex/_generated/dataModel";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
+import { NuqsTestingAdapter } from "nuqs/adapters/testing";
+import { Suspense } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResolvedAccount } from "@/lib/accounts";
 import AccountDetailPage from "./page";
@@ -11,16 +14,20 @@ import AccountDetailPage from "./page";
 const mocks = vi.hoisted(() => ({
 	archive: vi.fn(),
 	error: vi.fn(),
+	info: vi.fn(),
 	loadMore: vi.fn(),
+	location: { pathname: "/accounts/account-1", search: "" },
 	paginated: vi.fn(),
 	push: vi.fn(),
 	query: vi.fn(),
+	queryOnce: vi.fn(),
 	report: vi.fn(),
 	setDefault: vi.fn(),
 	success: vi.fn(),
 	update: vi.fn(),
 }));
 vi.mock("convex/react", () => ({
+	useConvex: () => ({ query: mocks.queryOnce }),
 	useMutation: (reference: Parameters<typeof getFunctionName>[0]) =>
 		({
 			"accounts:archive": mocks.archive,
@@ -30,14 +37,18 @@ vi.mock("convex/react", () => ({
 	useQuery: (...args: unknown[]) => mocks.query(...args),
 }));
 vi.mock("next/navigation", () => ({
-	useParams: () => ({ id: "account-1" }),
+	// What it returns while an expense is open over the page.
+	useParams: () => ({ id: "expense-1" }),
+	usePathname: () => mocks.location.pathname,
 	useRouter: () => ({ push: mocks.push }),
+	useSearchParams: () => new URLSearchParams(mocks.location.search),
 }));
 vi.mock("sonner", () => ({
-	toast: { error: mocks.error, success: mocks.success },
+	toast: { error: mocks.error, info: mocks.info, success: mocks.success },
 }));
 vi.mock("@/lib/report-error", () => ({ reportError: mocks.report }));
 
+const OPEN_ENTRY = /^Open /;
 const account: ResolvedAccount = {
 	_creationTime: 1,
 	_id: "account-1" as Id<"accounts">,
@@ -77,8 +88,41 @@ const queryValues = (
 	);
 };
 
+const params = Promise.resolve({ id: "account-1" });
+const page = (searchParams = "") => (
+	<NuqsTestingAdapter hasMemory searchParams={searchParams}>
+		<Suspense>
+			<AccountDetailPage params={params} />
+		</Suspense>
+	</NuqsTestingAdapter>
+);
+async function renderPage(searchParams?: string) {
+	// Rendering inside `act` also waits for the route params to arrive.
+	return await act(async () => {
+		const view = render(page(searchParams));
+		await params;
+		return view;
+	});
+}
+async function openMenu(user: ReturnType<typeof userEvent.setup>) {
+	await user.click(screen.getByRole("button", { name: "More actions" }));
+	return screen.getByRole("menu", { name: "More actions" });
+}
+async function openEditor(user: ReturnType<typeof userEvent.setup>) {
+	const menu = await openMenu(user);
+	await user.click(
+		within(menu).getByRole("menuitem", { name: "Edit account" })
+	);
+}
+async function chooseArchive(user: ReturnType<typeof userEvent.setup>) {
+	const menu = await openMenu(user);
+	await user.click(within(menu).getByRole("menuitem", { name: "Archive" }));
+}
+
 beforeEach(() => {
 	vi.clearAllMocks();
+	window.sessionStorage.clear();
+	mocks.location = { pathname: "/accounts/account-1", search: "" };
 	queryValues();
 	mocks.paginated.mockReturnValue({
 		loadMore: mocks.loadMore,
@@ -86,16 +130,17 @@ beforeEach(() => {
 		status: "Exhausted",
 	});
 	mocks.archive.mockResolvedValue(undefined);
+	mocks.queryOnce.mockResolvedValue({});
 	mocks.setDefault.mockResolvedValue(undefined);
 	mocks.update.mockResolvedValue(undefined);
 });
 
 describe("AccountDetailPage", () => {
-	it("waits for initial ledger and account loading, then displays an actionable empty activity state", () => {
+	it("waits for initial ledger and account loading, then displays an actionable empty activity state", async () => {
 		mocks.query.mockReturnValue(undefined);
-		const { rerender } = render(<AccountDetailPage />);
+		const { rerender } = await renderPage();
 		expect(
-			screen.queryByRole("button", { name: "Make default" })
+			screen.queryByRole("button", { name: "More actions" })
 		).not.toBeInTheDocument();
 		queryValues();
 		mocks.paginated.mockReturnValue({
@@ -103,28 +148,31 @@ describe("AccountDetailPage", () => {
 			results: [],
 			status: "LoadingFirstPage",
 		});
-		rerender(<AccountDetailPage />);
+		rerender(page());
 		expect(screen.queryByText("No activity yet")).not.toBeInTheDocument();
 		mocks.paginated.mockReturnValue({
 			loadMore: mocks.loadMore,
 			results: [],
 			status: "Exhausted",
 		});
-		rerender(<AccountDetailPage />);
+		rerender(page());
 		expect(screen.getByText("No activity yet")).toBeVisible();
-		expect(screen.getByLabelText("Account name")).toHaveValue("Checking");
-		expect(
-			screen.queryByRole("button", { name: "Load 50 more" })
-		).not.toBeInTheDocument();
 	});
 
 	it("navigates back and edits through the real form without changing the immutable opening snapshot", async () => {
 		const user = userEvent.setup();
-		render(<AccountDetailPage />);
+		await renderPage();
 		await user.click(screen.getByRole("button", { name: "Back to accounts" }));
 		expect(mocks.push).toHaveBeenCalledWith("/accounts");
-		expect(screen.getByText("$80.00")).toBeVisible();
 		expect(screen.getByText("$100.00")).toBeVisible();
+		expect(
+			screen.getByText("Opened at $80.00 · up $20.00 since")
+		).toBeVisible();
+		expect(screen.queryByLabelText("Account name")).not.toBeInTheDocument();
+		await openEditor(user);
+		expect(
+			screen.getByRole("dialog", { name: "Edit account" })
+		).toHaveAccessibleDescription("The opening balance cannot be changed.");
 		await user.clear(screen.getByLabelText("Account name"));
 		await user.type(screen.getByLabelText("Account name"), "Everyday");
 		await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -136,9 +184,46 @@ describe("AccountDetailPage", () => {
 			accountTypeId: account.accountTypeId,
 			name: "Everyday",
 		});
+		await waitFor(() =>
+			expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+		);
 	});
 
-	it("sets the default account with a guarded pending state, then shows disabled default status from updated preferences", async () => {
+	it("forgets an unsaved name when the editor is closed", async () => {
+		const user = userEvent.setup();
+		await renderPage();
+		await openEditor(user);
+		await user.type(screen.getByLabelText("Account name"), " draft");
+		await user.keyboard("{Escape}");
+		await openEditor(user);
+		expect(screen.getByLabelText("Account name")).toHaveValue("Checking");
+		expect(mocks.update).not.toHaveBeenCalled();
+	});
+
+	it("starts an expense from this account", async () => {
+		await renderPage();
+		expect(screen.getByRole("link", { name: "Add expense" })).toHaveAttribute(
+			"href",
+			"/expenses/new?accountId=account-1"
+		);
+	});
+
+	it.each([
+		["asset", 80, "Opened at $80.00"],
+		["asset", 80.000_000_1, "Opened at $80.00"],
+		["asset", 50, "Opened at $80.00 · down $30.00 since"],
+		["liability", 50, "Opened at $80.00 · $30.00 more owed since"],
+		["liability", 90, "Opened at $80.00 · $10.00 less owed since"],
+	] as const)(
+		"says how a balance moved: %s now at %d",
+		async (accountTypeBalanceNature, currentBalance, text) => {
+			queryValues({ ...account, accountTypeBalanceNature, currentBalance });
+			await renderPage();
+			expect(screen.getByText(text)).toBeVisible();
+		}
+	);
+
+	it("sets the default account with a guarded pending state, then labels it and stops offering it", async () => {
 		const user = userEvent.setup();
 		let finish: () => void = () => undefined;
 		mocks.setDefault.mockReturnValueOnce(
@@ -146,11 +231,11 @@ describe("AccountDetailPage", () => {
 				finish = resolve;
 			})
 		);
-		const { rerender } = render(<AccountDetailPage />);
-		await user.click(screen.getByRole("button", { name: "Make default" }));
+		const { rerender } = await renderPage();
+		await openMenu(user);
+		await user.click(screen.getByRole("menuitem", { name: "Make default" }));
 		expect(mocks.setDefault).toHaveBeenCalledWith({ accountId: account._id });
-		expect(screen.getByRole("button", { name: "Make default" })).toBeDisabled();
-		expect(screen.getByRole("button", { name: "Archive" })).toBeDisabled();
+		expect(screen.getByRole("button", { name: "More actions" })).toBeDisabled();
 		finish();
 		await waitFor(() =>
 			expect(mocks.success).toHaveBeenCalledWith(
@@ -158,19 +243,22 @@ describe("AccountDetailPage", () => {
 			)
 		);
 		queryValues(account, { defaultAccountId: account._id });
-		rerender(<AccountDetailPage />);
-		expect(
-			screen.getByRole("button", { name: "Default account" })
-		).toBeDisabled();
+		rerender(page());
 		expect(screen.getByText("Default", { exact: true })).toBeVisible();
+		await openMenu(user);
+		expect(screen.getByRole("menuitem", { name: "Archive" })).toBeVisible();
+		expect(
+			screen.queryByRole("menuitem", { name: "Make default" })
+		).not.toBeInTheDocument();
 	});
 
 	it("reports a failed default update and re-enables actions without changing the displayed preference", async () => {
 		const user = userEvent.setup();
 		const error = new Error("offline");
 		mocks.setDefault.mockRejectedValueOnce(error);
-		render(<AccountDetailPage />);
-		await user.click(screen.getByRole("button", { name: "Make default" }));
+		await renderPage();
+		await openMenu(user);
+		await user.click(screen.getByRole("menuitem", { name: "Make default" }));
 		await waitFor(() =>
 			expect(mocks.error).toHaveBeenCalledWith(
 				"Failed to update the default account"
@@ -180,13 +268,13 @@ describe("AccountDetailPage", () => {
 			feature: "accounts",
 			operation: "set-default",
 		});
-		expect(screen.getByRole("button", { name: "Make default" })).toBeEnabled();
+		expect(screen.getByRole("button", { name: "More actions" })).toBeEnabled();
 	});
 
 	it("requires archive confirmation and supports cancellation without a mutation", async () => {
 		const user = userEvent.setup();
-		render(<AccountDetailPage />);
-		await user.click(screen.getByRole("button", { name: "Archive" }));
+		await renderPage();
+		await chooseArchive(user);
 		expect(
 			screen.getByRole("alertdialog", { name: "Archive Checking?" })
 		).toBeVisible();
@@ -197,7 +285,8 @@ describe("AccountDetailPage", () => {
 		).toBeVisible();
 		await user.click(screen.getByRole("button", { name: "Cancel" }));
 		expect(mocks.archive).not.toHaveBeenCalled();
-		await user.click(screen.getByRole("button", { name: "Archive" }));
+		expect(screen.getByRole("button", { name: "More actions" })).toHaveFocus();
+		await chooseArchive(user);
 		await user.click(screen.getByRole("button", { name: "Archive account" }));
 		await waitFor(() =>
 			expect(mocks.success).toHaveBeenCalledWith("Account archived")
@@ -212,8 +301,8 @@ describe("AccountDetailPage", () => {
 		const user = userEvent.setup();
 		const error = new Error("offline");
 		mocks.archive.mockRejectedValueOnce(error);
-		render(<AccountDetailPage />);
-		await user.click(screen.getByRole("button", { name: "Archive" }));
+		await renderPage();
+		await chooseArchive(user);
 		await user.click(screen.getByRole("button", { name: "Archive account" }));
 		await waitFor(() =>
 			expect(mocks.error).toHaveBeenCalledWith("Failed to archive account")
@@ -222,7 +311,7 @@ describe("AccountDetailPage", () => {
 			feature: "accounts",
 			operation: "archive",
 		});
-		expect(screen.getByRole("button", { name: "Archive" })).toBeEnabled();
+		expect(screen.getByRole("button", { name: "More actions" })).toBeEnabled();
 	});
 
 	it.each([false, true])(
@@ -244,14 +333,21 @@ describe("AccountDetailPage", () => {
 			if (failure) {
 				mocks.archive.mockRejectedValueOnce(error);
 			}
-			render(<AccountDetailPage />);
-			expect(screen.getByText("Bank · Money owed · INR")).toBeVisible();
+			await renderPage();
+			expect(screen.getByText("Bank · Money owed")).toBeVisible();
 			expect(
-				screen.queryByRole("button", { name: "Make default" })
+				screen.queryByRole("link", { name: "Add expense" })
 			).not.toBeInTheDocument();
 			expect(
 				screen.queryByRole("button", { name: "Transfer" })
 			).not.toBeInTheDocument();
+			const menu = await openMenu(user);
+			expect(
+				within(menu)
+					.getAllByRole("menuitem")
+					.map((item) => item.textContent)
+			).toEqual(["Edit account"]);
+			await user.keyboard("{Escape}");
 			await user.click(screen.getByRole("button", { name: "Reactivate" }));
 			expect(mocks.archive).toHaveBeenCalledWith({
 				accountId: account._id,
@@ -289,6 +385,7 @@ describe("AccountDetailPage", () => {
 			amount: -10,
 			balanceAfter: 70,
 			date: "2026-01-02",
+			expenseId: "expense-1",
 			note: "Groceries",
 			type: "expense",
 		},
@@ -302,31 +399,82 @@ describe("AccountDetailPage", () => {
 		},
 	];
 
-	it("shows the ledger as a read-only table in order, naming each type once", async () => {
+	it("shows the ledger in order, naming entries without a note by their type", async () => {
 		const user = userEvent.setup();
 		mocks.paginated.mockReturnValue({
 			loadMore: mocks.loadMore,
 			results,
 			status: "Exhausted",
 		});
-		render(<AccountDetailPage />);
+		await renderPage();
 		expect(screen.getByRole("heading", { name: "Activity" })).toBeVisible();
 		const rows = screen.getAllByRole("row").map((row) => row.textContent);
 		expect(rows.slice(1)).toEqual([
-			"1Jan 3, 2026-Transfer out-$5.00$65.00",
+			"1Jan 3, 2026Transfer outTransfer out-$5.00$65.00",
 			"2Jan 2, 2026GroceriesExpense-$10.00$70.00",
-			"3Jan 1, 2026-Opening balance+$80.00$80.00",
+			"3Jan 1, 2026Opening balanceOpening balance+$80.00$80.00",
 			"3 entries",
 		]);
-		expect(
-			screen.queryByRole("searchbox", { name: "Search" })
-		).not.toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "Amount" }));
 		expect(screen.getByRole("menuitem", { name: "Hide column" })).toBeVisible();
 		expect(screen.queryByRole("menuitemradio")).not.toBeInTheDocument();
 	});
 
-	it("lists the ledger on phones without a sort menu", () => {
+	it("opens only the entries that come from an expense", async () => {
+		const user = userEvent.setup();
+		mocks.paginated.mockReturnValue({
+			loadMore: mocks.loadMore,
+			results,
+			status: "Exhausted",
+		});
+		await renderPage();
+		expect(
+			screen
+				.getAllByRole("button", { name: OPEN_ENTRY })
+				.map((button) => button.getAttribute("aria-label"))
+		).toEqual(["Open Groceries, Jan 2, 2026"]);
+		await user.click(screen.getByText("-$5.00"));
+		expect(mocks.queryOnce).not.toHaveBeenCalled();
+		await user.click(screen.getByText("Groceries"));
+		await waitFor(() =>
+			expect(mocks.push).toHaveBeenCalledWith("/expenses/expense-1")
+		);
+	});
+
+	it.each([
+		{ deleted: true, error: new ConvexError("NOT_FOUND") },
+		{ deleted: false, error: new Error("offline") },
+	])(
+		"stays on the page when an expense cannot open, deleted=$deleted",
+		async ({ deleted, error }) => {
+			const user = userEvent.setup();
+			mocks.queryOnce.mockRejectedValueOnce(error);
+			mocks.paginated.mockReturnValue({
+				loadMore: mocks.loadMore,
+				results,
+				status: "Exhausted",
+			});
+			await renderPage();
+			await user.click(screen.getByText("Groceries"));
+			if (deleted) {
+				await waitFor(() =>
+					expect(mocks.info).toHaveBeenCalledWith("This expense was deleted")
+				);
+				expect(mocks.report).not.toHaveBeenCalled();
+			} else {
+				await waitFor(() =>
+					expect(mocks.error).toHaveBeenCalledWith("Failed to open the expense")
+				);
+				expect(mocks.report).toHaveBeenCalledWith(error, {
+					feature: "accounts",
+					operation: "open",
+				});
+			}
+			expect(mocks.push).not.toHaveBeenCalled();
+		}
+	);
+
+	it("lists the ledger on phones without a sort menu", async () => {
 		vi.stubGlobal("innerWidth", 390);
 		try {
 			mocks.paginated.mockReturnValue({
@@ -334,13 +482,13 @@ describe("AccountDetailPage", () => {
 				results,
 				status: "Exhausted",
 			});
-			render(<AccountDetailPage />);
+			await renderPage();
 			const items = screen
 				.getAllByRole("listitem")
 				.map((item) => item.textContent);
 			expect(items).toEqual([
 				"Transfer out-$5.00Jan 3, 2026$65.00 balance",
-				"Groceries-$10.00Expense · Jan 2, 2026$70.00 balance",
+				"Groceries-$10.00Expense · Jan 2, 2026$70.00 balanceOpen Groceries, Jan 2, 2026",
 				"Opening balance+$80.00Jan 1, 2026$80.00 balance",
 			]);
 			expect(
@@ -351,37 +499,222 @@ describe("AccountDetailPage", () => {
 		}
 	});
 
-	it("shows every loaded entry at once and requests another 50", async () => {
+	it("pages through the ledger, fetching older entries before they are needed", async () => {
 		const user = userEvent.setup();
-		const many = Array.from({ length: 50 }, (_, index) => ({
-			...results[1],
-			_id: `expense-${index}`,
-			note: `Entry ${index + 1}`,
-		}));
-		mocks.paginated.mockReturnValue({
-			loadMore: mocks.loadMore,
-			results: many,
-			status: "CanLoadMore",
-		});
-		const { rerender } = render(<AccountDetailPage />);
-		expect(screen.getByText("Entry 50")).toBeInTheDocument();
-		expect(screen.getByText("50 latest entries")).toBeVisible();
-		expect(
-			screen.queryByRole("combobox", { name: "Rows per page" })
-		).not.toBeInTheDocument();
-		await user.click(screen.getByRole("button", { name: "Load 50 more" }));
-		expect(mocks.loadMore).toHaveBeenCalledWith(50);
+		const many = (count: number) =>
+			Array.from({ length: count }, (_, index) => ({
+				...results[1],
+				_id: `expense-${index}`,
+				note: `Entry ${index + 1}`,
+			}));
+		const show = (count: number, status: string) =>
+			mocks.paginated.mockReturnValue({
+				loadMore: mocks.loadMore,
+				results: many(count),
+				status,
+			});
+		show(50, "CanLoadMore");
+		const { rerender } = await renderPage();
 		expect(mocks.paginated).toHaveBeenCalledWith(
 			expect.anything(),
 			{ accountId: account._id },
 			{ initialNumItems: 50 }
 		);
+		expect(screen.getByText("Entry 10")).toBeVisible();
+		expect(screen.queryByText("Entry 11")).not.toBeInTheDocument();
+		expect(screen.getByText("50+ entries")).toBeVisible();
+		expect(screen.getByText("Page 1")).toBeVisible();
+		const next = screen.getByRole("button", { name: "Next" });
+		await user.click(next);
+		await user.click(next);
+		await user.click(next);
+		expect(mocks.loadMore).not.toHaveBeenCalled();
+		await user.click(next);
+		expect(screen.getByText("Page 5")).toBeVisible();
+		expect(mocks.loadMore).toHaveBeenCalledExactlyOnceWith(50);
+		expect(next).toBeDisabled();
+		// The entries that arrive leave the reader where they are.
+		show(55, "Exhausted");
+		rerender(page());
+		expect(screen.getByText("Page 5 of 6")).toBeVisible();
+		expect(screen.getByText("Entry 41")).toBeVisible();
+		expect(screen.getByText("55 entries")).toBeVisible();
+		await user.click(next);
+		expect(screen.getByText("Entry 55")).toBeVisible();
+	});
+
+	const showLedger = (
+		transactions: Record<string, unknown>[] = results,
+		status = "Exhausted"
+	) =>
 		mocks.paginated.mockReturnValue({
 			loadMore: mocks.loadMore,
-			results: many,
-			status: "LoadingMore",
+			results: transactions,
+			status,
 		});
-		rerender(<AccountDetailPage />);
-		expect(screen.getByRole("button", { name: "Load 50 more" })).toBeDisabled();
+	const entries = () =>
+		screen
+			.getAllByRole("row")
+			.slice(1, -1)
+			.map((row) => row.textContent);
+	const searchBox = () =>
+		screen.getByRole("searchbox", { name: "Search activity..." });
+
+	it.each([
+		["grocer", "Groceries"],
+		["TRANSFER", "Transfer out"],
+		["Jan 3", "Transfer out"],
+		["80", "Opening balance"],
+	])("finds entries by note, type, date or amount: %s", async (text, match) => {
+		const user = userEvent.setup();
+		showLedger();
+		await renderPage();
+		await user.type(searchBox(), text);
+		expect(entries()).toEqual([expect.stringContaining(match)]);
+		expect(screen.getByText("1 entry")).toBeVisible();
+	});
+
+	it.each([1024, 390])(
+		"stresses only the current balance at %dpx, also while filtered",
+		async (width) => {
+			vi.stubGlobal("innerWidth", width);
+			try {
+				queryValues({ ...account, currentBalance: 65 });
+				showLedger();
+				const { unmount } = await renderPage();
+				const balance = (text: string) =>
+					screen.getAllByText(new RegExp(`^\\${text}( balance)?$`)).at(-1);
+				expect(balance("$65.00")).toHaveClass("font-semibold");
+				expect(balance("$70.00")).not.toHaveClass("font-semibold");
+				unmount();
+				await renderPage("?type=expense");
+				expect(balance("$70.00")).not.toHaveClass("font-semibold");
+			} finally {
+				vi.stubGlobal("innerWidth", 1024);
+			}
+		}
+	);
+
+	it("stresses no balance when a later entry was added for an earlier day", async () => {
+		queryValues({ ...account, currentBalance: 60 });
+		showLedger([
+			results[0],
+			{ ...results[1], _id: "backdated", amount: -5, balanceAfter: 60 },
+			results[2],
+		]);
+		await renderPage();
+		expect(screen.getByText("$65.00")).not.toHaveClass("font-semibold");
+	});
+
+	it("offers a way back when nothing matches", async () => {
+		const user = userEvent.setup();
+		showLedger();
+		await renderPage("?type=expense");
+		await user.type(searchBox(), "rent");
+		expect(screen.getByText("No matching entries")).toBeVisible();
+		await user.click(screen.getByRole("button", { name: "Clear filters" }));
+		expect(entries()).toHaveLength(3);
+		expect(searchBox()).toHaveValue("");
+	});
+
+	it("filters by type and by date, one removable at a time", async () => {
+		const user = userEvent.setup();
+		showLedger();
+		await renderPage("?from=2026-01-02&to=2026-01-03");
+		expect(entries()).toHaveLength(2);
+		await user.click(screen.getByRole("combobox", { name: "Type" }));
+		await user.click(screen.getByRole("option", { name: "Expense" }));
+		expect(entries()).toEqual([expect.stringContaining("Groceries")]);
+		await user.click(
+			screen.getByRole("button", { name: "Remove date filter" })
+		);
+		expect(entries()).toEqual([expect.stringContaining("Groceries")]);
+		await user.click(
+			screen.getByRole("button", { name: "Remove type filter" })
+		);
+		expect(entries()).toHaveLength(3);
+		expect(
+			screen.queryByRole("button", { name: "Clear all" })
+		).not.toBeInTheDocument();
+	});
+
+	it("explains an impossible date range instead of loading for it", async () => {
+		showLedger(results, "CanLoadMore");
+		await renderPage("?from=2026-02-01&to=2026-01-01");
+		expect(screen.getByText("Through must be on or after From.")).toBeVisible();
+		expect(mocks.loadMore).not.toHaveBeenCalled();
+	});
+
+	it("looks through older entries until a search finds enough", async () => {
+		const user = userEvent.setup();
+		showLedger(results, "CanLoadMore");
+		const { rerender } = await renderPage();
+		mocks.loadMore.mockClear();
+		await user.type(searchBox(), "rent");
+		expect(mocks.loadMore).toHaveBeenCalledWith(100);
+		expect(screen.getByRole("status")).toHaveTextContent(
+			"Looking through older entries…"
+		);
+		expect(screen.queryByText("No matching entries")).not.toBeInTheDocument();
+		showLedger(
+			[...results, { ...results[1], _id: "rent", note: "Rent" }],
+			"Exhausted"
+		);
+		rerender(page());
+		expect(entries()).toEqual([expect.stringContaining("Rent")]);
+		expect(screen.queryByRole("status")).not.toBeInTheDocument();
+	});
+
+	it("stops looking once it is past the start of the date range", async () => {
+		showLedger(results, "CanLoadMore");
+		await renderPage("?from=2026-01-02");
+		expect(entries()).toHaveLength(2);
+		expect(mocks.loadMore).not.toHaveBeenCalled();
+	});
+
+	it("goes back to the first page when the filters change", async () => {
+		const user = userEvent.setup();
+		showLedger(
+			Array.from({ length: 70 }, (_, index) => ({
+				...results[1],
+				_id: `expense-${index}`,
+				note: `Entry ${index + 1}`,
+			}))
+		);
+		await renderPage();
+		await user.click(screen.getByRole("button", { name: "Next" }));
+		expect(screen.getByText("Page 2 of 7")).toBeVisible();
+		await user.type(searchBox(), "Entry");
+		expect(screen.getByText("Page 1 of 7")).toBeVisible();
+		expect(entries()).toHaveLength(10);
+		expect(mocks.loadMore).not.toHaveBeenCalled();
+	});
+
+	it("keeps the reader's place while an expense is open over the page", async () => {
+		const user = userEvent.setup();
+		showLedger([
+			...Array.from({ length: 15 }, (_, index) => ({
+				...results[1],
+				_id: `expense-${index}`,
+			})),
+			...results,
+		]);
+		const { rerender } = await renderPage("?type=expense");
+		await user.click(screen.getByRole("button", { name: "Next" }));
+		expect(screen.getByText("Page 2 of 2")).toBeVisible();
+		mocks.location = { pathname: "/expenses/expense-1", search: "" };
+		rerender(page(""));
+		expect(screen.getByText("Page 2 of 2")).toBeVisible();
+		expect(screen.getByText("16 entries")).toBeVisible();
+		// Back on the page, the filters take a moment to follow the URL.
+		mocks.location = {
+			pathname: "/accounts/account-1",
+			search: "?type=expense",
+		};
+		rerender(page(""));
+		expect(screen.getByText("Page 2 of 2")).toBeVisible();
+		rerender(page("?type=expense"));
+		expect(screen.getByText("Page 2 of 2")).toBeVisible();
+		expect(screen.getByText("16 entries")).toBeVisible();
 	});
 });

@@ -74,6 +74,8 @@ const FILLER_CELL = "border-b p-0";
 const NUMBER_CELL = "px-1 py-0 text-center text-muted-foreground tabular-nums";
 
 interface DataTableProps<TData> {
+	/** Which rows open, when only some do; the others are read-only. */
+	canOpen?: (row: TData) => boolean;
 	columns: DataTableColumn<TData>[];
 	data: TData[];
 	/** The order `data` is already in, so its header can show it. */
@@ -84,14 +86,16 @@ interface DataTableProps<TData> {
 	/** Names a row that opens for assistive technology, as in "Edit Groceries". */
 	getLabel?: (row: TData) => string;
 	getRowId: (row: TData) => string;
+	/** For data that loads in parts: whether there is more than it has so far. */
+	hasMore?: boolean;
 	/** Identifies the table when remembering its column layout. */
 	id: string;
-	/** Off for data that loads in parts: shows every row it has so far. */
-	isPaged?: boolean;
 	/** Names the rows in the summary, e.g. "4 expenses". */
 	noun: { one: string; other: string };
 	/** Opens a row, such as its editor. Without it rows are read-only. */
 	onOpen?: (row: TData) => void;
+	/** For data that loads in parts: how many rows it takes to turn the page. */
+	onRowsWanted?: (count: number) => void;
 	/** What opening a row does, for assistive technology. */
 	openLabel?: "Edit" | "Open";
 	paginationResetKey?: string;
@@ -129,7 +133,9 @@ function BodyRow<TData>({
 		<TableRow
 			className={cn(
 				"h-11",
-				onOpen && "cursor-pointer has-[button:focus-visible]:bg-muted/50"
+				onOpen
+					? "cursor-pointer has-[button:focus-visible]:bg-muted/50"
+					: "hover:bg-transparent"
 			)}
 			onClick={onOpen ? open : undefined}
 		>
@@ -183,6 +189,7 @@ function ListRow<TData>({
 
 function DesktopTable<TData>({
 	availableWidth,
+	canOpen,
 	emptyAction,
 	emptyMessage,
 	getLabel,
@@ -193,6 +200,7 @@ function DesktopTable<TData>({
 	table,
 }: {
 	availableWidth: number;
+	canOpen: (row: TData) => boolean;
 	emptyAction: ReactNode;
 	emptyMessage: string;
 	getLabel: (row: TData) => string;
@@ -261,7 +269,7 @@ function DesktopTable<TData>({
 							getLabel={getLabel}
 							key={row.id}
 							number={pageIndex * pageSize + index + 1}
-							onOpen={onOpen}
+							onOpen={canOpen(row.original) ? onOpen : undefined}
 							openLabel={openLabel}
 							row={row.original}
 						>
@@ -406,6 +414,7 @@ function CompactSort<TData>({
 }
 
 function CompactList<TData>({
+	canOpen,
 	emptyAction,
 	emptyMessage,
 	getLabel,
@@ -415,6 +424,7 @@ function CompactList<TData>({
 	summary,
 	table,
 }: {
+	canOpen: (row: TData) => boolean;
 	emptyAction: ReactNode;
 	emptyMessage: string;
 	getLabel: (row: TData) => string;
@@ -445,7 +455,7 @@ function CompactList<TData>({
 					<li key={row.id}>
 						<ListRow
 							getLabel={getLabel}
-							onOpen={onOpen}
+							onOpen={canOpen(row.original) ? onOpen : undefined}
 							openLabel={openLabel}
 							row={row.original}
 						>
@@ -471,7 +481,14 @@ function CompactList<TData>({
 }
 
 /** Shown once there are more rows than the first page holds. */
-function Pagination<TData>({ table }: { table: TableInstance<TData> }) {
+function Pagination<TData>({
+	hasMore = false,
+	table,
+}: {
+	/** The number of pages is not known yet. */
+	hasMore?: boolean;
+	table: TableInstance<TData>;
+}) {
 	const { pageIndex, pageSize } = table.getState().pagination;
 	const pageCount = table.getPageCount();
 	const changePageSize = useCallback(
@@ -511,7 +528,8 @@ function Pagination<TData>({ table }: { table: TableInstance<TData> }) {
 			{pageCount > 1 ? (
 				<div className="flex items-center gap-2 sm:gap-3">
 					<span className="text-muted-foreground text-sm">
-						Page {pageIndex + 1} of {pageCount}
+						Page {pageIndex + 1}
+						{hasMore ? null : ` of ${pageCount}`}
 					</span>
 					<Button
 						disabled={!table.getCanPreviousPage()}
@@ -535,7 +553,10 @@ function Pagination<TData>({ table }: { table: TableInstance<TData> }) {
 	);
 }
 
+const allowAll = () => true;
+
 export function DataTable<TData>({
+	canOpen = allowAll,
 	columns,
 	data,
 	defaultSort,
@@ -543,10 +564,11 @@ export function DataTable<TData>({
 	emptyMessage = "No results.",
 	getLabel = String,
 	getRowId,
+	hasMore,
 	id,
-	isPaged = true,
 	noun,
 	onOpen,
+	onRowsWanted,
 	openLabel = "Edit",
 	paginationResetKey,
 	placeholder,
@@ -564,6 +586,8 @@ export function DataTable<TData>({
 	const isCompact = width < tableWidth;
 	const layout = useTableLayout(id, columns, defaultSort);
 	const table = useReactTable({
+		// More rows arriving must not send the reader back to the first page.
+		autoResetPageIndex: hasMore === undefined,
 		columns,
 		data,
 		// The default only searches columns whose first row has a value.
@@ -574,11 +598,7 @@ export function DataTable<TData>({
 		getRowId,
 		getSortedRowModel: getSortedRowModel(),
 		globalFilterFn: "includesString",
-		initialState: {
-			pagination: {
-				pageSize: isPaged ? DEFAULT_PAGE_SIZE : Number.MAX_SAFE_INTEGER,
-			},
-		},
+		initialState: { pagination: { pageSize: DEFAULT_PAGE_SIZE } },
 		onSortingChange: layout.setSorting,
 		state: {
 			globalFilter: search.trim(),
@@ -604,11 +624,20 @@ export function DataTable<TData>({
 		}
 	}, [paginationResetKey, table]);
 
+	const { pageIndex, pageSize } = table.getState().pagination;
+	useEffect(() => {
+		// Through the next page, so that it is there when asked for.
+		onRowsWanted?.((pageIndex + 2) * pageSize);
+	}, [onRowsWanted, pageIndex, pageSize]);
+
 	const count = table.getFilteredRowModel().rows.length;
-	const summary = `${count} ${count === 1 ? noun.one : noun.other}`;
+	const summary = hasMore
+		? `${count}+ ${noun.other}`
+		: `${count} ${count === 1 ? noun.one : noun.other}`;
 
 	const rows = isCompact ? (
 		<CompactList
+			canOpen={canOpen}
 			emptyAction={emptyAction}
 			emptyMessage={emptyMessage}
 			getLabel={getLabel}
@@ -621,6 +650,7 @@ export function DataTable<TData>({
 	) : (
 		<DesktopTable
 			availableWidth={width - FRAME_WIDTH}
+			canOpen={canOpen}
 			emptyAction={emptyAction}
 			emptyMessage={emptyMessage}
 			getLabel={getLabel}
@@ -633,9 +663,7 @@ export function DataTable<TData>({
 	);
 	// Also counts pages, so a smaller page size never strands the later rows.
 	const needsPagination =
-		isPaged &&
-		!placeholder &&
-		(count > DEFAULT_PAGE_SIZE || table.getPageCount() > 1);
+		!placeholder && (count > DEFAULT_PAGE_SIZE || table.getPageCount() > 1);
 
 	return (
 		<div className="flex flex-col gap-4" ref={ref}>
@@ -662,7 +690,7 @@ export function DataTable<TData>({
 				</div>
 				{placeholder ?? rows}
 			</div>
-			{needsPagination ? <Pagination table={table} /> : null}
+			{needsPagination ? <Pagination hasMore={hasMore} table={table} /> : null}
 		</div>
 	);
 }
