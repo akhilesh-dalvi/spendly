@@ -1,14 +1,40 @@
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 
+function BudgetNotes({
+	comparison,
+	isSplit,
+	note,
+}: {
+	comparison?: string;
+	/** Whether they line up with both ends of a bar above. */
+	isSplit: boolean;
+	note?: string;
+}) {
+	return comparison || note ? (
+		<p
+			className={cn(
+				"flex flex-wrap justify-between gap-x-3 text-muted-foreground text-sm tabular-nums",
+				!(comparison && isSplit) && "@2xl:justify-end"
+			)}
+		>
+			{comparison ? <span>{comparison}</span> : null}
+			{note ? <span>{note}</span> : null}
+		</p>
+	) : null;
+}
+
 /** How much of a plan is spent, beside the name of what it is for. */
 export function BudgetSummary({
+	comparison,
 	format,
 	isPlanOnly = false,
 	note,
 	planned,
 	spent,
 }: {
+	/** Puts the amount in perspective, such as with the cycle before. */
+	comparison?: string;
 	format: (value: number) => string;
 	/** Leaves out what is spent, as long as nothing can be. */
 	isPlanOnly?: boolean;
@@ -57,11 +83,7 @@ export function BudgetSummary({
 					No budget planned
 				</p>
 			)}
-			{note ? (
-				<p className="@2xl:text-right text-muted-foreground text-sm tabular-nums">
-					{note}
-				</p>
-			) : null}
+			<BudgetNotes comparison={comparison} isSplit={hasBar} note={note} />
 		</div>
 	);
 }

@@ -22,6 +22,7 @@ import { Loader } from "@/components/loader";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SearchInput } from "@/components/ui/search-input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useSavedSearch } from "@/hooks/use-saved-search";
 import { defineUrlFilters, useUrlFilters } from "@/hooks/use-url-filters";
 import { dateRangeError, exclusiveEndDate } from "@/lib/date-range";
@@ -309,11 +310,7 @@ export function ExpenseList({
 		);
 	}
 	if (!(accounts && cycles && tags)) {
-		return (
-			<div className="flex h-full w-full items-center justify-center">
-				<Loader />
-			</div>
-		);
+		return <Skeleton className="h-64 rounded-md" />;
 	}
 
 	const options = { accounts, categories, cycles, tags };

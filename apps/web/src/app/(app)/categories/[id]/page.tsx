@@ -1,7 +1,7 @@
 "use client";
 
 import { api } from "@spendly/backend/convex/_generated/api";
-import type { Id } from "@spendly/backend/convex/_generated/dataModel";
+import type { Doc, Id } from "@spendly/backend/convex/_generated/dataModel";
 import { useMutation, useQuery } from "convex/react";
 import {
 	ChevronLeft,
@@ -13,10 +13,12 @@ import {
 	Receipt,
 	Trash2,
 } from "lucide-react";
+import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useCallback, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { AdjacentLink } from "@/components/adjacent-link";
 import { BudgetSummary } from "@/components/budget-summary";
 import { CategoryForm } from "@/components/category-form";
 import { ExpenseForm } from "@/components/expense-form";
@@ -34,6 +36,7 @@ import {
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import {
 	Dialog,
 	DialogContent,
@@ -51,6 +54,11 @@ import {
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCurrency } from "@/hooks/use-currency";
+import {
+	describePace,
+	getAdjacentCycles,
+	getCyclePeriod,
+} from "@/lib/cycle-dates";
 
 interface HistoricalSpent {
 	amount: number;
@@ -75,25 +83,56 @@ function CategoryNotFoundState() {
 		<div className="flex h-full flex-col items-center justify-center space-y-4">
 			<h1 className="font-bold text-2xl">Category not found</h1>
 			<Button asChild>
-				<Link href="/dashboard">Back to Dashboard</Link>
+				<Link href="/cycles">Back to Cycles</Link>
 			</Button>
 		</div>
 	);
 }
 
+/** As tall as the page it stands in for, so that nothing moves. */
 function CategoryDetailLoading() {
 	return (
-		<div className="flex flex-col gap-8 py-3">
-			<div className="flex items-center gap-4">
-				<Skeleton className="size-9 rounded-md" />
-				<div className="flex flex-col gap-2">
-					<Skeleton className="h-9 w-52" />
-					<Skeleton className="h-4 w-32" />
+		<div className="@container flex flex-col gap-8 py-3">
+			<div className="flex @2xl:flex-row flex-col @2xl:items-center @2xl:justify-between gap-6">
+				<div className="flex items-center gap-4">
+					<Skeleton className="size-9 rounded-md" />
+					<div className="flex flex-col gap-2">
+						<Skeleton className="h-8 w-52" />
+						<Skeleton className="h-4 w-32" />
+					</div>
 				</div>
+				<Skeleton className="h-28 w-full @2xl:w-88" />
 			</div>
-			<Skeleton className="h-64 rounded-lg" />
+			<div className="flex flex-col gap-4">
+				<Skeleton className="h-9 w-32" />
+				<Skeleton className="h-64 rounded-md" />
+			</div>
 		</div>
 	);
+}
+
+const normalizeName = (name: string) => name.trim().toLowerCase();
+
+/** The category of the same name in another cycle; each cycle has its own. */
+function useCategoryInCycle(
+	cycle: { _id: Id<"expense_cycles">; name: string } | undefined,
+	name: string | undefined
+) {
+	const categories = useQuery(
+		api.categories.list,
+		cycle && name ? { cycleId: cycle._id } : "skip"
+	);
+	const match =
+		name &&
+		categories?.find(
+			(category) => normalizeName(category.name) === normalizeName(name)
+		);
+	return cycle && match
+		? {
+				href: `/categories/${match._id}` as Route,
+				title: `${match.name} in ${cycle.name}`,
+			}
+		: undefined;
 }
 
 function getHistoricalSpentValue(
@@ -121,11 +160,13 @@ function getHistoricalSpentValue(
 
 async function deleteCategoryAndRedirect({
 	categoryId,
+	cycleId,
 	removeCategory,
 	router,
 	setIsDeleting,
 }: {
 	categoryId: Id<"categories">;
+	cycleId: Id<"expense_cycles">;
 	removeCategory: (args: { categoryId: Id<"categories"> }) => Promise<unknown>;
 	router: ReturnType<typeof useRouter>;
 	setIsDeleting: (value: boolean) => void;
@@ -142,7 +183,7 @@ async function deleteCategoryAndRedirect({
 		} else {
 			toast.success("Category deleted");
 		}
-		router.push("/dashboard");
+		router.push(`/cycles/${cycleId}`);
 	} catch {
 		setIsDeleting(false);
 		toast.error("Failed to delete category");
@@ -223,7 +264,6 @@ function CategoryMenu({
 				<DropdownMenuTrigger asChild>
 					<Button
 						aria-label="More actions"
-						className="sm:mt-0.5"
 						ref={trigger}
 						size="icon-sm"
 						variant="outline"
@@ -293,13 +333,46 @@ function CategoryMenu({
 	);
 }
 
-function CategoryTransactions({
+/** The budget, next to what the cycle before cost and the time left. */
+function CategoryBudget({
+	cycle,
+	lastSpent,
+	planned,
+	spent,
+}: {
+	cycle: Doc<"expense_cycles"> | undefined;
+	lastSpent: number | undefined;
+	planned: number;
+	spent: number;
+}) {
+	const { format } = useCurrency();
+	return (
+		<BudgetSummary
+			comparison={
+				lastSpent === undefined ? undefined : `${format(lastSpent)} last cycle`
+			}
+			format={format}
+			isPlanOnly={
+				spent === 0 &&
+				cycle !== undefined &&
+				getCyclePeriod(cycle) === "upcoming"
+			}
+			note={cycle && describePace(cycle, planned - spent, format)}
+			planned={planned}
+			spent={spent}
+		/>
+	);
+}
+
+function CategoryExpensesSection({
 	categoryId,
 	categoryName,
+	cycle,
 	expenses,
 }: {
 	categoryId: Id<"categories">;
 	categoryName: string;
+	cycle: Doc<"expense_cycles"> | undefined;
 	expenses: CategoryExpenses;
 }) {
 	const scope = useMemo(() => ({ categoryId }), [categoryId]);
@@ -308,7 +381,7 @@ function CategoryTransactions({
 	return (
 		<section className="flex flex-col gap-4">
 			<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-				<h2 className="font-bold text-xl tracking-tight">Transactions</h2>
+				<h2 className="font-bold text-xl tracking-tight">Expenses</h2>
 				<Dialog onOpenChange={setIsAdding} open={isAdding}>
 					<DialogTrigger asChild>
 						<Button>
@@ -321,6 +394,11 @@ function CategoryTransactions({
 							<DialogTitle>Add Expense to {categoryName}</DialogTitle>
 						</DialogHeader>
 						<ExpenseForm
+							cycleId={
+								cycle && getCyclePeriod(cycle) !== "current"
+									? cycle._id
+									: undefined
+							}
 							defaultValues={{ categoryId }}
 							onSuccess={finishAdding}
 						/>
@@ -337,7 +415,7 @@ function CategoryTransactions({
 				<EmptyState
 					description="Expenses in this category will appear here."
 					icon={<Receipt className="size-7" />}
-					title="No transactions yet"
+					title="No expenses yet"
 				/>
 			)}
 		</section>
@@ -362,10 +440,14 @@ export default function CategoryDetailPage({
 	const removeCategory = useMutation(api.categories.remove);
 	const categoryTypes = useQuery(api.categories.listTypes);
 
-	const cycle = useQuery(
-		api.cycles.get,
-		category && !isDeleting ? { cycleId: category.cycleId } : "skip"
+	const cycles = useQuery(api.cycles.list);
+	const cycle = cycles?.find(({ _id }) => _id === category?.cycleId);
+	const { nextCycle, previousCycle } = getAdjacentCycles(
+		cycles ?? [],
+		category?.cycleId ?? ""
 	);
+	const previous = useCategoryInCycle(previousCycle, category?.name);
+	const next = useCategoryInCycle(nextCycle, category?.name);
 
 	const historicalStats = useQuery(
 		api.aggregations.getHistoricalCategoryStats,
@@ -376,8 +458,6 @@ export default function CategoryDetailPage({
 		api.expenses.list,
 		isDeleting ? "skip" : { categoryId }
 	);
-
-	const { format } = useCurrency();
 
 	const categoryType = useMemo(() => {
 		if (!(category && categoryTypes) || isDeleting) {
@@ -391,16 +471,18 @@ export default function CategoryDetailPage({
 		[expenses]
 	);
 
-	const handleDelete = useCallback(
-		() =>
+	const cycleId = category?.cycleId;
+	const handleDelete = useCallback(() => {
+		if (cycleId) {
 			deleteCategoryAndRedirect({
 				categoryId,
+				cycleId,
 				removeCategory,
 				router,
 				setIsDeleting,
-			}),
-		[categoryId, removeCategory, router]
-	);
+			});
+		}
+	}, [categoryId, cycleId, removeCategory, router]);
 	const handleVisibility = useCallback(
 		() =>
 			toggleCategoryVisibility({
@@ -416,12 +498,19 @@ export default function CategoryDetailPage({
 		return <Loader />;
 	}
 
-	if (category === undefined || expenses === undefined) {
-		return <CategoryDetailLoading />;
-	}
-
 	if (category === null) {
 		return <CategoryNotFoundState />;
+	}
+
+	// All of it, or the header would fill in piece by piece.
+	if (
+		category === undefined ||
+		categoryTypes === undefined ||
+		cycles === undefined ||
+		expenses === undefined ||
+		historicalStats === undefined
+	) {
+		return <CategoryDetailLoading />;
 	}
 
 	const historicalSpent = getHistoricalSpentValue(
@@ -429,13 +518,15 @@ export default function CategoryDetailPage({
 		category.name
 	);
 	const typeColor = categoryType?.color;
-
 	return (
 		<div className="@container flex flex-col gap-8 py-3">
 			<header className="flex @2xl:flex-row flex-col @2xl:items-center @2xl:justify-between gap-6">
 				<div className="flex min-w-0 items-start gap-2 sm:items-center sm:gap-4">
 					<Button asChild size="icon" variant="ghost">
-						<Link aria-label="Back to dashboard" href="/dashboard">
+						<Link
+							aria-label={`Back to ${cycle?.name ?? "its cycle"}`}
+							href={`/cycles/${category.cycleId}`}
+						>
 							<ChevronLeft />
 						</Link>
 					</Button>
@@ -452,14 +543,30 @@ export default function CategoryDetailPage({
 							<h1 className="wrap-break-word min-w-0 font-bold text-2xl tracking-tight sm:text-3xl">
 								{category.name}
 							</h1>
-							<CategoryMenu
-								category={category}
-								categoryId={categoryId}
-								hasExpenses={expenses.length > 0}
-								historicalSpent={historicalSpent}
-								onDelete={handleDelete}
-								onToggleVisibility={handleVisibility}
-							/>
+							<div className="flex shrink-0 gap-2 sm:mt-0.5">
+								<ButtonGroup>
+									<AdjacentLink
+										direction="previous"
+										href={previous?.href}
+										label="Previous cycle"
+										title={previous?.title}
+									/>
+									<AdjacentLink
+										direction="next"
+										href={next?.href}
+										label="Next cycle"
+										title={next?.title}
+									/>
+								</ButtonGroup>
+								<CategoryMenu
+									category={category}
+									categoryId={categoryId}
+									hasExpenses={expenses.length > 0}
+									historicalSpent={historicalSpent}
+									onDelete={handleDelete}
+									onToggleVisibility={handleVisibility}
+								/>
+							</div>
 						</div>
 						<div className="flex flex-wrap items-center gap-2 text-muted-foreground text-sm">
 							<p>
@@ -483,16 +590,18 @@ export default function CategoryDetailPage({
 					</div>
 				</div>
 
-				<BudgetSummary
-					format={format}
+				<CategoryBudget
+					cycle={cycle}
+					lastSpent={historicalSpent?.amount}
 					planned={category.plannedAmount ?? 0}
 					spent={totalSpent}
 				/>
 			</header>
 
-			<CategoryTransactions
+			<CategoryExpensesSection
 				categoryId={categoryId}
 				categoryName={category.name}
+				cycle={cycle}
 				expenses={expenses}
 			/>
 		</div>
