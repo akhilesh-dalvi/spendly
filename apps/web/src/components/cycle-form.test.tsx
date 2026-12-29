@@ -168,7 +168,7 @@ describe("CycleForm", () => {
 		expect(screen.getByRole("combobox")).toHaveTextContent(
 			"Copy from June budget"
 		);
-		expect(screen.getByText("2 categories, $300.00 planned")).toBeVisible();
+		expect(screen.getByText("$300.00 for 2 categories")).toBeVisible();
 		// The list stays out of the way until it is asked for.
 		expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
 		await userEvent
@@ -257,15 +257,11 @@ describe("CycleForm", () => {
 		render(<CycleForm />);
 		const interaction = await copyPrevious();
 		await interaction.click(screen.getByRole("checkbox", { name: "Rent" }));
-		expect(
-			screen.getByText("1 of 2 categories, $300.00 planned")
-		).toBeVisible();
+		expect(screen.getByText("$300.00 for 1 of 2 categories")).toBeVisible();
 		const [food] = screen.getAllByPlaceholderText("No budget");
 		await interaction.clear(food);
 		await interaction.type(food, "450");
-		expect(
-			screen.getByText("1 of 2 categories, $450.00 planned")
-		).toBeVisible();
+		expect(screen.getByText("$450.00 for 1 of 2 categories")).toBeVisible();
 	});
 
 	it("validates a missing name without sending a mutation", async () => {
@@ -414,7 +410,7 @@ describe("CycleForm", () => {
 		async (mode) => {
 			render(<CycleForm />);
 			const interaction = await copyPrevious();
-			expect(screen.getByText("2 categories, $300.00 planned")).toBeVisible();
+			expect(screen.getByText("$300.00 for 2 categories")).toBeVisible();
 			if (mode === "all") {
 				await interaction.click(
 					screen.getByRole("checkbox", { name: "All categories" })

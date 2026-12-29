@@ -426,9 +426,7 @@ export function CycleForm({
 					)}
 				</div>
 
-				{!isEditing && allCycles && allCycles.length > 0 ? (
-					<CopyCategories copy={copy} cycles={allCycles} />
-				) : null}
+				{isEditing ? null : <CopyCategories copy={copy} cycles={allCycles} />}
 
 				<Button
 					className="w-full"

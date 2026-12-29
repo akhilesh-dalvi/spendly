@@ -22,6 +22,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useCurrency } from "@/hooks/use-currency";
 import { getCyclePeriod } from "@/lib/cycle-dates";
 
@@ -219,7 +220,7 @@ function describeCopy(
 	);
 	const noun = total === 1 ? "category" : "categories";
 	const share = count === total ? total : `${count} of ${total}`;
-	return `${share} ${noun}, ${formatMoney(planned)} planned`;
+	return `${formatMoney(planned)} for ${share} ${noun}`;
 }
 
 function CopiedCategories({ copy }: { copy: CategoryCopy }) {
@@ -236,7 +237,11 @@ function CopiedCategories({ copy }: { copy: CategoryCopy }) {
 	);
 	if (categories === undefined) {
 		return (
-			<p aria-live="polite" className="text-muted-foreground text-sm">
+			// As tall as the summary, so that nothing below it moves.
+			<p
+				aria-live="polite"
+				className="flex h-8 items-center text-muted-foreground text-sm"
+			>
 				Loading categories…
 			</p>
 		);
@@ -300,13 +305,35 @@ function CopiedCategories({ copy }: { copy: CategoryCopy }) {
 	);
 }
 
+/** Holds the place of `CopyCategories` until the cycles are known. */
+function CopyCategoriesLoading() {
+	return (
+		<div className="flex flex-col gap-2">
+			<p className="select-none font-medium text-sm leading-none">
+				Categories and budgets
+			</p>
+			<Skeleton className="h-9 w-full" />
+			<div className="flex h-8 items-center">
+				<Skeleton className="h-4 w-48" />
+			</div>
+		</div>
+	);
+}
+
 export function CopyCategories({
 	copy,
 	cycles,
 }: {
 	copy: CategoryCopy;
-	cycles: Cycle[];
+	/** Undefined while they load. */
+	cycles: Cycle[] | undefined;
 }) {
+	if (cycles === undefined) {
+		return <CopyCategoriesLoading />;
+	}
+	if (cycles.length === 0) {
+		return null;
+	}
 	return (
 		<div className="flex flex-col gap-2">
 			<Label htmlFor="copy-from-cycle">Categories and budgets</Label>
