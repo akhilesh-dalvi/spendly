@@ -473,6 +473,74 @@ describe("web expense queries", () => {
 		).toEqual([]);
 	});
 
+	it("finds older tagged matches beyond 500 newer expenses without the tag", {
+		timeout: 20_000,
+	}, async () => {
+		const { test, owner, account, category, cycle, tag, secondTag, first } =
+			await setup();
+		await test.run(async (ctx) => {
+			await forEachSequential(Array.from({ length: 505 }), async () => {
+				await ctx.db.insert("expenses", {
+					accountId: account._id,
+					amount: 1,
+					categoryId: category._id,
+					createdAt: 1,
+					cycleId: cycle._id,
+					date: "2026-01-20",
+					tagIds: [tag],
+					userId: first.userId,
+				});
+			});
+		});
+		await forEachSequential(
+			[
+				{},
+				{ accountId: account._id },
+				{ categoryId: category._id },
+				{ cycleId: cycle._id },
+				{ accountId: account._id, cycleId: cycle._id },
+			],
+			async (filters) => {
+				expect(
+					(
+						await owner.query(api.expenses.list, {
+							...filters,
+							tagIds: [tag, secondTag],
+						})
+					).map((expense) => expense._id)
+				).toEqual([first._id]);
+				expect(
+					await owner.query(api.expenses.list, { ...filters, tagIds: [tag] })
+				).toHaveLength(500);
+			}
+		);
+	});
+
+	it("finds an account's older expenses in a cycle beyond 500 in other cycles", {
+		timeout: 20_000,
+	}, async () => {
+		const { test, owner, account, cycle, first, second } = await setup();
+		await test.run(async (ctx) => {
+			await forEachSequential(Array.from({ length: 505 }), async () => {
+				await ctx.db.insert("expenses", {
+					accountId: account._id,
+					amount: 1,
+					createdAt: 1,
+					date: "2026-03-20",
+					userId: first.userId,
+				});
+			});
+		});
+		expect(
+			(
+				await owner.query(api.expenses.list, {
+					accountId: account._id,
+					cycleId: cycle._id,
+				})
+			).map((expense) => expense._id)
+		).toEqual([second._id, first._id]);
+	});
+
 	it("validates real date bounds and preserves the exclusive end contract", async () => {
 		const { owner, first, account, cycle } = await setup();
 		await forEachSequential(
