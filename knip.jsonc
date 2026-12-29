@@ -3,14 +3,12 @@
   "workspaces": {
     ".": {
       // Standalone evaluation scripts are also invoked directly by contributors.
-      "entry": ["skills/spendly/evals/*.mjs"],
-      // CI resolves workspace-qualified commands here; their dependencies belong
-      // to apps/web (Next.js) and packages/e2e (Playwright).
-      "ignoreBinaries": ["next", "playwright"]
+      "entry": ["skills/spendly/evals/*.mjs"]
     },
     "apps/web": {
-      // Vite loads these browser-QA stand-ins through dynamically configured aliases.
-      "entry": ["e2e/fixtures/*.{ts,tsx}"]
+      // Vite loads the browser-QA stand-ins through dynamically configured aliases.
+      // The analytics Playwright config selects the staging suite only in staging mode.
+      "entry": ["e2e/fixtures/*.{ts,tsx}", "e2e/staging.spec.ts"]
     },
     "apps/cli": {
       // The development build has a separate source entry behind generated output.
