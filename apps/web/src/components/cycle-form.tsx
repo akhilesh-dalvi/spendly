@@ -380,7 +380,7 @@ export function CycleForm({
 		form.handleSubmit();
 	}, [form]);
 	return (
-		<form className="min-w-0" onSubmit={handleSubmit}>
+		<form onSubmit={handleSubmit}>
 			<div className="space-y-6">
 				<form.Field name="name">
 					{(field) => (
