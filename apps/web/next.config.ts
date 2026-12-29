@@ -37,9 +37,11 @@ const nextConfig: NextConfig = {
 		NEXT_PUBLIC_SENTRY_ENVIRONMENT: environment,
 		...(release ? { NEXT_PUBLIC_SENTRY_RELEASE: release } : {}),
 	},
-	// Release compilation memory before TypeScript starts on constrained builders.
-	// Explicit opt-in is required because the MDX/Sentry wrappers customize webpack.
 	experimental: {
+		// Renovate and the release-age policy own upgrades, not agent reminders.
+		agentUpgrade: false,
+		// Release compilation memory before TypeScript starts on constrained builders.
+		// Explicit opt-in is required because the MDX/Sentry wrappers customize webpack.
 		webpackBuildWorker: true,
 		webpackMemoryOptimizations: true,
 	},
