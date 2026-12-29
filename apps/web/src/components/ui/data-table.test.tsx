@@ -382,21 +382,39 @@ describe("resizing", () => {
 });
 
 describe("long and narrow layouts", () => {
-	it("scrolls inside the table only when a page has more than ten rows", () => {
-		const many = Array.from({ length: 30 }, (_, index) => ({
-			...items[0],
-			id: String(index),
-		}));
-		const { container } = renderTable(many);
+	const changePageSize = (size: string) => {
+		fireEvent.click(screen.getByRole("combobox", { name: "Rows per page" }));
+		fireEvent.keyDown(screen.getByRole("option", { name: size }), {
+			key: "Enter",
+		});
+	};
+
+	it("stays as tall as ten rows when a page has more, which then scroll", () => {
+		const { container } = renderTable(manyItems(60));
 		const scroller = container.querySelector<HTMLElement>(
 			"[data-slot=table-container]"
 		);
+		// Ten rows set the height themselves.
+		expect(names()).toHaveLength(10);
 		expect(scroller?.style.maxHeight).toBe("");
-		fireEvent.click(screen.getByRole("combobox", { name: "Rows per page" }));
-		fireEvent.keyDown(screen.getByRole("option", { name: "20" }), {
-			key: "Enter",
-		});
-		expect(scroller?.style.maxHeight).not.toBe("");
+		for (const size of ["20", "50"]) {
+			changePageSize(size);
+			expect(names()).toHaveLength(Number(size));
+			// Ten rows with the header and the total, at 44px each.
+			expect(scroller?.style.maxHeight).toBe("527px");
+		}
+	});
+
+	it("starts a new page at its first row", () => {
+		const { container } = renderTable(manyItems(60));
+		changePageSize("20");
+		const scroller = container.querySelector("[data-slot=table-container]");
+		if (!scroller) {
+			throw new Error("Expected the table's scroll area");
+		}
+		scroller.scrollTop = 300;
+		fireEvent.click(screen.getByRole("button", { name: "Next" }));
+		expect(scroller.scrollTop).toBe(0);
 	});
 
 	it("uses the list when a sidebar leaves a wide window too little room", () => {
