@@ -1822,6 +1822,7 @@ describe("filtered expense totals (F023)", () => {
 			);
 		}
 	);
+	// Preserve the full 5,000-row fixture and exact-bound checks under CI coverage.
 	it("accepts exactly 5000 owned expense sources but refuses a narrow totals-only selection beyond that bound", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
@@ -1874,7 +1875,7 @@ describe("filtered expense totals (F023)", () => {
 			expenseCount: 1,
 			totals: [{ amount: 1, currency: "USD" }],
 		});
-	});
+	}, 20_000);
 });
 
 describe("comparison complete aggregation", () => {
@@ -2457,6 +2458,7 @@ describe("additional report boundary evidence", () => {
 		).toBe(56);
 		expect(last.totals).toEqual(first.totals);
 	});
+	// The real sentinel needs 10,000 rows; allow ordered inserts on CI runners.
 	it("rejects the 10000-cycle sentinel rather than claiming full source coverage", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
@@ -2473,7 +2475,7 @@ describe("additional report boundary evidence", () => {
 		await forEachSequential(reportCalls(f), async (call) => {
 			await expect(call()).rejects.toThrow("RESOURCE_LIMIT_EXCEEDED");
 		});
-	});
+	}, 30_000);
 	it("fails closed on aggregate minor-unit overflow despite individually valid amounts", async () => {
 		const f = await fixture();
 		await f.add({ amount: 40_000_000_000_000 });
@@ -2698,6 +2700,7 @@ describe("bounded complete scans, cursors and local dates", () => {
 			).size
 		).toBe(10);
 	});
+	// Both the fixture and fail-closed report calls share the coverage budget.
 	it("fails explicitly when the 5000-expense bound is exceeded, even for a narrow empty filter", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
@@ -2721,7 +2724,7 @@ describe("bounded complete scans, cursors and local dates", () => {
 		await expect(
 			f.t.query(reportRefs.expenses, { ...f.args, query: "no match" })
 		).rejects.toThrow("RESOURCE_LIMIT_EXCEEDED");
-	});
+	}, 20_000);
 	it("fails explicitly on a category-source sentinel", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {

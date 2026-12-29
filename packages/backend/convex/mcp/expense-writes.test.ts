@@ -1868,6 +1868,7 @@ describe("durable intent, replay, rollback and bounded retention", () => {
 		vi.setSystemTime(Date.now() + OPERATION_RETENTION_MS + 1);
 		expect((await f.prepare(input, 21)).state).toBe("prepared");
 	});
+	// The ordered history fixture exceeds the default deadline on coverage runners.
 	it("bounds owned cycle predecessor scans rather than presenting a sampled match; explicit cycle bypasses unrelated history", async () => {
 		const f = await fixture();
 		await f.prepare();
@@ -1893,7 +1894,7 @@ describe("durable intent, replay, rollback and bounded retention", () => {
 		expect(
 			(await f.prepare({ ...baseInput, cycleId: f.cycleId }, 1)).state
 		).toBe("prepared");
-	});
+	}, 15_000);
 	it("bounds category inference scans and rechecks the bound at commit", async () => {
 		const f = await fixture();
 		await history(f);
