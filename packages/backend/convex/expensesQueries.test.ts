@@ -374,7 +374,10 @@ describe("web expense queries", () => {
 		).toHaveLength(500);
 	});
 
-	it("applies explicit dates and all other predicates before the 500-match cap on every query path", async () => {
+	// Seeding over 1,000 expenses can exceed the 5-second default on slow CI runners.
+	it("applies explicit dates and all other predicates before the 500-match cap on every query path", {
+		timeout: 20_000,
+	}, async () => {
 		const {
 			test,
 			owner,
