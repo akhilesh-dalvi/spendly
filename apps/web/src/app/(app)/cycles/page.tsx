@@ -34,6 +34,7 @@ import {
 	type CyclePeriod,
 	formatCycleDates,
 	getCyclePeriod,
+	getDaysLeft,
 } from "@/lib/cycle-dates";
 import { cn } from "@/lib/utils";
 
@@ -136,11 +137,33 @@ function CycleName({ cycle }: { cycle: CycleRow }) {
 				action={(cycle.revision ?? 1) > 1 ? "changed" : "added"}
 				source={cycle.lastModifiedSource ?? cycle.createdSource}
 			/>
-			<span className="truncate font-medium" title={cycle.name}>
+			<span className="max-w-full truncate font-medium" title={cycle.name}>
 				{cycle.name}
 			</span>
 		</>
 	);
+}
+
+function describeDaysLeft(cycle: CycleRow) {
+	const days = getDaysLeft(cycle);
+	return `${days} ${days === 1 ? "day" : "days"} left`;
+}
+
+/**
+ * Each period answers its own question: what the current cycle still has, what
+ * a past one cost and whether it went over, and what an upcoming one plans.
+ */
+const getPlannedClass = ({ period }: CycleRow) =>
+	period === "upcoming" ? undefined : "text-muted-foreground";
+const getSpentClass = ({ period }: CycleRow) =>
+	period === "upcoming" ? "text-muted-foreground" : "font-medium";
+function getLeftClass({ left = 0, period }: CycleRow) {
+	if (period === "current") {
+		return "font-semibold text-foreground";
+	}
+	return period === "past" && left < 0
+		? "text-foreground"
+		: "text-muted-foreground";
 }
 
 function LoadingAmount() {
@@ -153,8 +176,16 @@ function LoadingAmount() {
 	);
 }
 
-const getUsedShare = ({ planned, spent }: CycleRow) =>
-	planned === undefined || spent === undefined
+function getLeftWord({ left = 0, period }: CycleRow) {
+	if (left < 0) {
+		return "over";
+	}
+	// Before it starts, all of the plan is left.
+	return period === "upcoming" ? "planned" : "left";
+}
+
+const getUsedShare = ({ period, planned, spent }: CycleRow) =>
+	period === "upcoming" || planned === undefined || spent === undefined
 		? undefined
 		: Math.round((spent / planned) * 100);
 
@@ -181,8 +212,14 @@ function getColumns(
 		{
 			accessorKey: "name",
 			cell: ({ row }) => (
-				<div className="flex items-center gap-2">
+				// The days left wrap out of sight when the name needs the whole line.
+				<div className="flex h-6 flex-wrap items-center gap-x-2 overflow-hidden leading-6">
 					<CycleName cycle={row.original} />
+					{row.original.period === "current" ? (
+						<span className="text-muted-foreground text-xs leading-6">
+							{describeDaysLeft(row.original)}
+						</span>
+					) : null}
 				</div>
 			),
 			grow: true,
@@ -196,7 +233,10 @@ function getColumns(
 		{
 			accessorKey: "startDate",
 			cell: ({ row }) => (
-				<span title={formatCycleDates(row.original)}>
+				<span
+					className="text-muted-foreground"
+					title={formatCycleDates(row.original)}
+				>
 					{formatCycleDates(row.original)}
 				</span>
 			),
@@ -224,7 +264,7 @@ function getColumns(
 				renderAmount(
 					row.original,
 					row.original.planned,
-					"text-muted-foreground"
+					getPlannedClass(row.original)
 				),
 			header: "Planned",
 			icon: Target,
@@ -249,7 +289,11 @@ function getColumns(
 								{share}%
 							</span>
 						)}
-						{renderAmount(row.original, row.original.spent, "font-medium")}
+						{renderAmount(
+							row.original,
+							row.original.spent,
+							getSpentClass(row.original)
+						)}
 					</div>
 				);
 			},
@@ -277,7 +321,12 @@ function getColumns(
 		{
 			accessorKey: "left",
 			align: "right",
-			cell: ({ row }) => renderAmount(row.original, row.original.left),
+			cell: ({ row }) =>
+				renderAmount(
+					row.original,
+					row.original.left,
+					getLeftClass(row.original)
+				),
 			header: "Left",
 			icon: PiggyBank,
 			id: "left",
@@ -332,7 +381,9 @@ function CyclesTable({ cycles }: { cycles: CycleRow[] }) {
 						{cycle.isLoading ? (
 							<LoadingAmount />
 						) : (
-							<span className="shrink-0 font-medium tabular-nums">
+							<span
+								className={cn("shrink-0 tabular-nums", getSpentClass(cycle))}
+							>
 								{cycle.spent === undefined ? "-" : formatMoney(cycle.spent)}
 							</span>
 						)}
@@ -340,10 +391,20 @@ function CyclesTable({ cycles }: { cycles: CycleRow[] }) {
 					<div className="flex items-center justify-between gap-3 text-muted-foreground text-xs">
 						<ItemDescription className="line-clamp-1 text-xs">
 							{formatCycleDates(cycle)}
+							{cycle.period === "current"
+								? ` · ${describeDaysLeft(cycle)}`
+								: null}
 						</ItemDescription>
 						{left === undefined ? null : (
-							<span className="shrink-0 tabular-nums">
-								{formatMoney(Math.abs(left))} {left < 0 ? "over" : "left"}
+							<span
+								className={cn(
+									"shrink-0 tabular-nums",
+									cycle.period === "upcoming"
+										? "text-foreground"
+										: getLeftClass(cycle)
+								)}
+							>
+								{formatMoney(Math.abs(left))} {getLeftWord(cycle)}
 							</span>
 						)}
 					</div>

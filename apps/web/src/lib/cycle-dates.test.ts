@@ -4,6 +4,7 @@ import {
 	findOverlap,
 	formatCycleDates,
 	getCyclePeriod,
+	getDaysLeft,
 	getLastDay,
 	suggestCycleDates,
 } from "./cycle-dates";
@@ -26,6 +27,14 @@ describe("cycle dates", () => {
 		["2027-01-01", "past"],
 	])("on %s December is %s", (today, period) => {
 		expect(getCyclePeriod(december, today)).toBe(period);
+	});
+
+	it.each([
+		[new Date(2026, 11, 29, 23, 30), 3],
+		[new Date(2026, 11, 31, 8), 1],
+		[new Date(2027, 0, 5), 0],
+	])("counts the days left on %s as %s", (today, days) => {
+		expect(getDaysLeft(december, today)).toBe(days);
 	});
 
 	it("writes the year once, unless a cycle spans two", () => {

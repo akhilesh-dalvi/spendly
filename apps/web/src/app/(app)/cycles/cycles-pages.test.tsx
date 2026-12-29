@@ -268,7 +268,7 @@ describe("cycles index route", () => {
 			"Aug 1 – Aug 31, 2026",
 			"Upcoming",
 			"$400.00",
-			"0%$0.00",
+			"$0.00",
 			"$400.00",
 		]);
 		expect(cells("July budget")).toEqual([
@@ -278,6 +278,8 @@ describe("cycles index route", () => {
 			"25%$25.00",
 			"$75.00",
 		]);
+		expect(getRow("July budget")).toHaveTextContent("July budget22 days left");
+		expect(getRow("June budget")).not.toHaveTextContent("days left");
 		expect(cells("June budget").slice(1)).toEqual([
 			"Past",
 			"$200.00",
@@ -370,14 +372,17 @@ describe("cycles index route", () => {
 		expect(getRow("4 cycles")).toHaveTextContent("$75.00");
 	});
 
-	it("says left or over in the phone's list, and nothing without a plan", () => {
+	it("says planned, left or over in the phone's list, and nothing without a plan", () => {
 		vi.stubGlobal("innerWidth", 390);
 		render(<CyclesPage />);
 		const items = screen.getAllByRole("listitem");
 		expect(items[1]).toHaveTextContent("Current");
+		expect(items[1]).toHaveTextContent("Jul 1 – Jul 31, 2026 · 22 days left");
+		expect(items[0]).toHaveTextContent("$400.00 planned");
 		expect(items[1]).toHaveTextContent("$75.00 left");
 		expect(items[2]).toHaveTextContent("$100.00 over");
 		expect(items[2]).not.toHaveTextContent("Past");
+		expect(items[2]).not.toHaveTextContent("days left");
 		expect(items[3]).not.toHaveTextContent("left");
 	});
 });
