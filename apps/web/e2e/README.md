@@ -11,6 +11,8 @@ pnpm --dir apps/web exec playwright install chromium
 pnpm --dir apps/web test:analytics:browser
 ```
 
+Pull requests run this suite in the required browser smoke job.
+
 The local suite compiles the **actual** `AnalyticsConsentProvider`, consent,
 attribution/session helpers, PostHog adapter, pinned PostHog SDK, and pinned
 CookieConsent UI through Vite. Only routing, environment, Clerk and Convex
