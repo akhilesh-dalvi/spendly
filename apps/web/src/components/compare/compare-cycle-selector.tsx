@@ -1,9 +1,10 @@
 "use client";
 
-import { format, parseISO } from "date-fns";
-import { CalendarDays, Check, ChevronDown, X } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
-import { Badge } from "@/components/ui/badge";
+import type { Id } from "@spendly/backend/convex/_generated/dataModel";
+import { CalendarDays, Check, ChevronsUpDown } from "lucide-react";
+import { useCallback, useState } from "react";
+import { MAX_CYCLES } from "@/components/compare/selection";
+import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import {
 	Command,
@@ -18,186 +19,125 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "@/components/ui/popover";
-import { getLastDay } from "@/lib/cycle-dates";
-import { cn } from "@/lib/utils";
+import { formatCycleDates, getCyclePeriod } from "@/lib/cycle-dates";
+
+type CycleId = Id<"expense_cycles">;
 
 interface CycleOption {
+	_id: CycleId;
 	endDate: string;
-	id: string;
 	name: string;
 	startDate: string;
 }
 
-interface CompareCycleSelectorProps {
-	cycles: CycleOption[];
-	max: number;
-	onChange: (ids: string[]) => void;
-	selectedIds: string[];
-}
-
 function CycleSelectionOption({
 	cycle,
-	isSelected,
 	isDisabled,
+	isSelected,
 	onToggle,
 }: {
 	cycle: CycleOption;
-	isSelected: boolean;
 	isDisabled: boolean;
-	onToggle: (id: string) => void;
+	isSelected: boolean;
+	onToggle: (id: CycleId) => void;
 }) {
-	const toggle = useCallback(() => onToggle(cycle.id), [onToggle, cycle.id]);
+	const toggle = useCallback(() => onToggle(cycle._id), [onToggle, cycle._id]);
+	const period = getCyclePeriod(cycle);
+	const dates = formatCycleDates(cycle);
 	return (
 		<CommandItem
-			className={cn(isDisabled && "cursor-not-allowed opacity-50")}
 			disabled={isDisabled}
+			keywords={[cycle.name, dates]}
 			onSelect={toggle}
-			value={`${cycle.name} ${cycle.startDate} ${format(getLastDay(cycle.endDate), "yyyy-MM-dd")}`}
+			value={cycle._id}
 		>
-			<div className="flex min-w-0 flex-1 items-center gap-3">
-				<div className="flex h-4 w-4 items-center justify-center">
-					{isSelected ? (
-						<Check className="h-4 w-4 text-primary" />
-					) : (
-						<span className="h-3.5 w-3.5 rounded-sm border border-border" />
-					)}
-				</div>
-				<div className="min-w-0">
-					<p className="truncate font-medium text-sm">{cycle.name}</p>
-					<p className="text-muted-foreground text-xs">
-						{format(parseISO(cycle.startDate), "MMM d, yyyy")} -{" "}
-						{format(getLastDay(cycle.endDate), "MMM d, yyyy")}
-					</p>
-				</div>
+			<Check className={isSelected ? undefined : "opacity-0"} />
+			<div className="min-w-0 flex-1">
+				<p className="truncate font-medium">{cycle.name}</p>
+				<p className="text-muted-foreground text-xs">{dates}</p>
 			</div>
+			{period === "past" ? null : <StatusBadge status={period} />}
 		</CommandItem>
 	);
 }
 
-function SelectedCycleBadge({
-	cycle,
-	onRemove,
-}: {
-	cycle: CycleOption;
-	onRemove: (id: string) => void;
-}) {
-	const remove = useCallback(() => onRemove(cycle.id), [onRemove, cycle.id]);
-	return (
-		<Badge className="gap-1 pr-1" variant="outline">
-			<span className="max-w-[200px] truncate">{cycle.name}</span>
-			<button
-				aria-label={`Remove ${cycle.name}`}
-				className="rounded-sm p-0.5 transition-colors hover:bg-muted"
-				onClick={remove}
-				type="button"
-			>
-				<X className="h-3 w-3" />
-			</button>
-		</Badge>
-	);
-}
+/** Matches names and dates, rather than the ids that tell cycles apart. */
+const filterByKeywords = (_id: string, search: string, keywords?: string[]) =>
+	keywords?.join(" ").toLowerCase().includes(search.trim().toLowerCase())
+		? 1
+		: 0;
 
+/** Picks the cycles to compare, and stays open until all are picked. */
 export function CompareCycleSelector({
 	cycles,
-	selectedIds,
 	onChange,
-	max,
-}: CompareCycleSelectorProps) {
-	const [open, setOpen] = useState(false);
-
-	const selectedCycles = useMemo(() => {
-		const idSet = new Set(selectedIds);
-		return cycles.filter((cycle) => idSet.has(cycle.id));
-	}, [cycles, selectedIds]);
-
-	const toggleSelection = useCallback(
-		(id: string) => {
-			const isSelected = selectedIds.includes(id);
-			if (isSelected) {
-				onChange(selectedIds.filter((existingId) => existingId !== id));
-				return;
-			}
-
-			if (selectedIds.length >= max) {
-				return;
-			}
-			onChange([...selectedIds, id]);
-		},
-		[selectedIds, max, onChange]
-	);
-
-	const removeSelection = useCallback(
-		(id: string) => {
-			onChange(selectedIds.filter((existingId) => existingId !== id));
-		},
+	selectedIds,
+}: {
+	cycles: CycleOption[];
+	onChange: (ids: CycleId[]) => void;
+	selectedIds: CycleId[];
+}) {
+	const [isOpen, setIsOpen] = useState(false);
+	const isFull = selectedIds.length >= MAX_CYCLES;
+	const toggle = useCallback(
+		(id: CycleId) =>
+			onChange(
+				selectedIds.includes(id)
+					? selectedIds.filter((selectedId) => selectedId !== id)
+					: [...selectedIds, id]
+			),
 		[onChange, selectedIds]
 	);
-
+	const count = selectedIds.length;
 	return (
-		<div className="space-y-3">
-			<Popover onOpenChange={setOpen} open={open}>
-				<PopoverTrigger asChild>
-					<Button
-						aria-expanded={open}
-						aria-label="Cycles to compare"
-						className="w-full justify-between"
-						role="combobox"
-						variant="outline"
-					>
-						<span className="flex min-w-0 items-center gap-2 truncate text-left">
-							<CalendarDays className="h-4 w-4 shrink-0 text-muted-foreground" />
-							<span className="truncate">
-								{selectedIds.length > 0
-									? `${selectedIds.length} cycle${selectedIds.length === 1 ? "" : "s"} selected`
-									: "Select cycles to compare"}
-							</span>
-						</span>
-						<ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-					</Button>
-				</PopoverTrigger>
-				<PopoverContent
-					align="start"
-					className="w-[min(520px,calc(100vw-2rem))] p-0"
+		<Popover onOpenChange={setIsOpen} open={isOpen}>
+			<PopoverTrigger asChild>
+				<Button
+					aria-expanded={isOpen}
+					aria-label="Cycles to compare"
+					className="justify-between max-sm:w-full"
+					role="combobox"
+					variant="outline"
 				>
-					<Command>
-						<CommandInput placeholder="Search cycles..." />
-						<CommandList>
-							<CommandEmpty>No cycles found.</CommandEmpty>
-							<CommandGroup>
-								{cycles.map((cycle) => {
-									const isSelected = selectedIds.includes(cycle.id);
-									const isDisabled = !isSelected && selectedIds.length >= max;
-									return (
-										<CycleSelectionOption
-											cycle={cycle}
-											isDisabled={isDisabled}
-											isSelected={isSelected}
-											key={cycle.id}
-											onToggle={toggleSelection}
-										/>
-									);
-								})}
-							</CommandGroup>
-						</CommandList>
-					</Command>
-				</PopoverContent>
-			</Popover>
-
-			<div className="flex flex-wrap gap-2">
-				{selectedCycles.length === 0 ? (
-					<p className="text-muted-foreground text-xs">
-						No cycles selected yet.
+					<span className="flex items-center gap-2">
+						<CalendarDays className="text-muted-foreground" />
+						{count === 0
+							? "Choose cycles"
+							: `${count} ${count === 1 ? "cycle" : "cycles"} selected`}
+					</span>
+					<ChevronsUpDown className="opacity-50" />
+				</Button>
+			</PopoverTrigger>
+			<PopoverContent
+				align="end"
+				className="w-[min(24rem,calc(100vw-2rem))] p-0"
+			>
+				<Command filter={filterByKeywords}>
+					<CommandInput placeholder="Search cycles..." />
+					<CommandList>
+						<CommandEmpty>No cycles found.</CommandEmpty>
+						<CommandGroup>
+							{cycles.map((cycle) => {
+								const isSelected = selectedIds.includes(cycle._id);
+								return (
+									<CycleSelectionOption
+										cycle={cycle}
+										isDisabled={isFull && !isSelected}
+										isSelected={isSelected}
+										key={cycle._id}
+										onToggle={toggle}
+									/>
+								);
+							})}
+						</CommandGroup>
+					</CommandList>
+					<p className="border-t px-3 py-2 text-muted-foreground text-xs">
+						{isFull
+							? `That's all ${MAX_CYCLES}. Remove one to pick another.`
+							: `Choose up to ${MAX_CYCLES} cycles.`}
 					</p>
-				) : (
-					selectedCycles.map((cycle) => (
-						<SelectedCycleBadge
-							cycle={cycle}
-							key={cycle.id}
-							onRemove={removeSelection}
-						/>
-					))
-				)}
-			</div>
-		</div>
+				</Command>
+			</PopoverContent>
+		</Popover>
 	);
 }

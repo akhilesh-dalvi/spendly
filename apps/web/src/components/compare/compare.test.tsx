@@ -1,22 +1,17 @@
 // @vitest-environment jsdom
 import type { Id } from "@spendly/backend/convex/_generated/dataModel";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { getFunctionName } from "convex/server";
-import { useState } from "react";
+import { type FunctionReference, getFunctionName } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ComparePage from "../../app/(app)/compare/page";
-import { CompareCategoryBreakdownList } from "./compare-category-breakdown-list";
-import { CompareCycleOverviewCards } from "./compare-cycle-overview-cards";
-import { CompareCycleSelector } from "./compare-cycle-selector";
-import { CompareKpiStrip } from "./compare-kpi-strip";
-import type { CompareCycleRow } from "./types";
 
 const service = vi.hoisted(() => ({
-	data: {} as Record<string, unknown>,
+	cycles: undefined as unknown,
+	expenses: {} as Record<string, unknown>,
 	params: new URLSearchParams(),
 	query: vi.fn(),
-	router: { push: vi.fn(), refresh: vi.fn(), replace: vi.fn() },
+	summaries: {} as Record<string, unknown>,
 }));
 vi.mock("@clerk/nextjs", () => ({
 	useAuth: () => ({ isLoaded: true, isSignedIn: true }),
@@ -24,7 +19,6 @@ vi.mock("@clerk/nextjs", () => ({
 vi.mock("next/navigation", async () => {
 	const { useSyncExternalStore } = await import("react");
 	return {
-		useRouter: () => service.router,
 		useSearchParams: () =>
 			useSyncExternalStore(
 				(notify) => {
@@ -36,378 +30,720 @@ vi.mock("next/navigation", async () => {
 	};
 });
 vi.mock("convex/react", () => ({
-	useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
-		const name = getFunctionName(ref);
-		service.query(name, args);
-		return args === "skip" ? undefined : service.data[name];
-	},
+	useQueries: (
+		queries: Record<
+			string,
+			{ args: Record<string, unknown>; query: FunctionReference<"query"> }
+		>
+	) =>
+		Object.fromEntries(
+			Object.entries(queries).map(([key, { args, query }]) => {
+				const name = getFunctionName(query);
+				service.query(name, args);
+				return [
+					key,
+					name === "expenses:list"
+						? service.expenses[key]
+						: service.summaries[key],
+				];
+			})
+		),
+	useQuery: (ref: FunctionReference<"query">) =>
+		getFunctionName(ref) === "cycles:list"
+			? service.cycles
+			: { currency: "USD" },
 }));
 
-const options = ["January", "February", "March", "April", "May", "June"].map(
-	(name, index) => ({
-		endDate: "2026-02-01",
-		id: `cycle${index + 1}`,
-		name,
-		startDate: "2026-01-01",
-	})
-);
-const rows: CompareCycleRow[] = [
-	{
-		categoryBreakdown: [
-			{ categoryName: "Food", planned: 50, spent: 60 },
-			{ categoryName: "Food", planned: 50, spent: 90 },
-			{ categoryName: "Unplanned", planned: null, spent: 10 },
-			{ categoryName: "Unplanned", planned: 0, spent: 5 },
-		],
-		cycleId: "cycle1" as Id<"expense_cycles">,
-		cycleName: "January",
-		endDate: "2026-02-01",
-		startDate: "2026-01-01",
-		totalPlanned: 100,
-		totalSpent: 150,
-	},
-	{
-		categoryBreakdown: [{ categoryName: "Transport", planned: 0, spent: 20 }],
-		cycleId: "cycle2" as Id<"expense_cycles">,
-		cycleName: "February",
-		endDate: "2026-03-01",
-		startDate: "2026-02-01",
-		totalPlanned: 0,
-		totalSpent: 20,
-	},
+const NAMES = ["October", "November", "December"];
+const DECEMBER = /^December 2026/;
+const NOVEMBER = /^November 2026/;
+const OCTOBER = /^October 2026/;
+const AUGUST = /^August 2026/;
+const JULY = /^July 2026/;
+const FOOD_ROW = /Food/;
+const GIFTS_ROW = /Gifts/;
+const TRAVEL_ROW = /Travel/;
+
+const toCycle = (name: string, startDate: string, endDate: string) => ({
+	_id: name as Id<"expense_cycles">,
+	endDate,
+	name: `${name} 2026`,
+	startDate,
+});
+const cycles = [
+	toCycle("December", "2026-12-01", "2027-01-01"),
+	toCycle("November", "2026-11-01", "2026-12-01"),
+	toCycle("October", "2026-10-01", "2026-11-01"),
+	toCycle("September", "2026-09-01", "2026-10-01"),
+	toCycle("August", "2026-08-01", "2026-09-01"),
+	toCycle("July", "2026-07-01", "2026-08-01"),
 ];
-const money = (amount: number) =>
-	`${amount < 0 ? "-" : ""}$${Math.abs(amount).toFixed(2)}`;
+
+function toSummary(spending: Record<string, [number, number?]>) {
+	const categoryStats = Object.entries(spending).map(
+		([name, [spent, planned]]) => ({
+			categoryId: name === "Uncategorized" ? "uncategorized" : `${name}-id`,
+			icon: "🧾",
+			name,
+			planned: planned ?? null,
+			spent,
+			typeColor: null,
+		})
+	);
+	return {
+		categoryStats,
+		totalPlanned: categoryStats.reduce(
+			(total, { planned }) => total + (planned ?? 0),
+			0
+		),
+		totalSpent: categoryStats.reduce((total, { spent }) => total + spent, 0),
+	};
+}
+
+const toExpense = (spentOn: string, amount: number) => ({
+	_id: spentOn,
+	amount,
+	date: "2026-12-05",
+	spentOn,
+});
 
 beforeEach(() => {
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(new Date("2026-12-30T12:00:00"));
 	vi.clearAllMocks();
-	// Model Next's native-history subscription without an RSC navigation.
+	// Next follows the native history without a trip to the server.
 	vi.spyOn(window.history, "pushState").mockImplementation(
 		(_data, _unused, url) => {
 			service.params = new URL(String(url), "http://localhost").searchParams;
-			window.dispatchEvent(new Event("test:navigation"));
+			act(() => {
+				window.dispatchEvent(new Event("test:navigation"));
+			});
 		}
 	);
-	vi.spyOn(window.history, "replaceState").mockImplementation(() => undefined);
 	service.params = new URLSearchParams();
-	service.data = {
-		"aggregations:compareMultiple": rows,
-		"cycles:list": options.map(({ id, ...cycle }) => ({ _id: id, ...cycle })),
-		"users:get": { currency: "USD" },
+	service.cycles = cycles;
+	service.summaries = {
+		August: toSummary({}),
+		December: toSummary({
+			Food: [50, 80],
+			Travel: [300, 250],
+			Uncategorized: [6],
+		}),
+		November: toSummary({ Food: [90, 80] }),
+		October: toSummary({ Food: [60, 100] }),
 	};
+	service.expenses = {};
+});
+afterEach(() => {
+	vi.restoreAllMocks();
+	vi.useRealTimers();
 });
 
-afterEach(() => vi.restoreAllMocks());
-
-function SelectorHarness({ initialIds = [] }: { initialIds?: string[] }) {
-	const [selectedIds, setSelectedIds] = useState(initialIds);
-	return (
-		<CompareCycleSelector
-			cycles={options}
-			max={2}
-			onChange={setSelectedIds}
-			selectedIds={selectedIds}
-		/>
-	);
-}
-
-const januaryOption = /January/;
-const februaryOption = /February/;
-const marchOption = /March/;
-const foodCategory = /^Food/;
-const unplannedCategory = /^Unplanned/;
-const transportCategory = /^Transport/;
-const selectionNote =
-	/2 invalid selections were removed\. 2 duplicate entries were ignored\. selection trimmed to the first 5 cycles/;
-
-describe("comparison cycle selector", () => {
-	it("searches, selects, enforces the maximum, deselects and removes selected badges", async () => {
-		const user = userEvent.setup();
-		render(<SelectorHarness />);
-		expect(screen.getByText("No cycles selected yet.")).toBeVisible();
-		await user.click(screen.getByRole("combobox"));
-		const search = screen.getByPlaceholderText("Search cycles...");
-		await user.type(search, "January");
-		expect(screen.getAllByRole("option")).toHaveLength(1);
-		await user.click(screen.getByRole("option", { name: januaryOption }));
-		expect(
-			screen.getByRole("button", { name: "Remove January" })
-		).toBeVisible();
-		expect(screen.getByText("1 cycle selected")).toBeVisible();
-		await user.clear(search);
-		await user.click(screen.getByRole("option", { name: februaryOption }));
-		expect(screen.getByRole("option", { name: marchOption })).toHaveAttribute(
-			"aria-disabled",
-			"true"
-		);
-		await user.click(screen.getByRole("option", { name: marchOption }));
-		expect(
-			screen.queryByRole("button", { name: "Remove March" })
-		).not.toBeInTheDocument();
-		await user.click(screen.getByRole("option", { name: januaryOption }));
-		expect(screen.getByRole("option", { name: marchOption })).toHaveAttribute(
-			"aria-disabled",
-			"false"
-		);
-		await user.type(search, "nothing matches");
-		expect(screen.getByText("No cycles found.")).toBeVisible();
-		await user.keyboard("{Escape}");
-		await user.click(screen.getByRole("button", { name: "Remove February" }));
-		expect(screen.getByText("No cycles selected yet.")).toBeVisible();
-	});
-});
-
-describe("comparison breakdown", () => {
-	it("aggregates duplicate category names and expands overspending, missing and unplanned cells", async () => {
-		const user = userEvent.setup();
-		render(<CompareCategoryBreakdownList formatCurrency={money} rows={rows} />);
-		const food = screen.getByRole("button", { name: foodCategory });
-		expect(food).toHaveTextContent("$150.00 / $100.00");
-		expect(food).toHaveTextContent("100%");
-		expect(within(food).getByRole("progressbar").firstElementChild).toHaveStyle(
-			{ transform: "translateX(-0%)" }
-		);
-		await user.click(food);
-		expect(screen.getByText("-$50.00")).toHaveClass("text-destructive");
-		expect(screen.getByText("No data for this category")).toBeVisible();
-		await user.click(screen.getByRole("button", { name: unplannedCategory }));
-		expect(screen.queryByText("-$50.00")).not.toBeInTheDocument();
-		expect(screen.getAllByText("$15.00")).toHaveLength(2);
-		expect(screen.getByText("Budget utilization")).toBeVisible();
-		await user.click(screen.getByRole("button", { name: unplannedCategory }));
-		expect(screen.queryByText("Budget utilization")).not.toBeInTheDocument();
-		await user.click(screen.getByRole("button", { name: transportCategory }));
-		expect(screen.getByText("No data for this category")).toBeVisible();
-	});
-
-	it("shows an explicit empty breakdown rather than an empty table", () => {
-		render(
-			<CompareCategoryBreakdownList
-				formatCurrency={money}
-				rows={rows.map((row) => ({ ...row, categoryBreakdown: [] }))}
-			/>
-		);
-		expect(
-			screen.getByText("No category breakdown for the selected cycles.")
-		).toBeVisible();
-		expect(screen.queryByRole("button")).not.toBeInTheDocument();
-	});
-
-	it("distinguishes capped overspending from a cycle without a plan in overview cards", () => {
-		render(<CompareCycleOverviewCards formatCurrency={money} rows={rows} />);
-		expect(screen.getByText("-$50.00")).toBeVisible();
-		expect(screen.getByText("100% spent")).toBeVisible();
-		expect(screen.getByText("0% spent")).toBeVisible();
-		expect(screen.getByText("$20.00 of -")).toBeVisible();
-		expect(screen.getByText("Feb 1 - Feb 28, 2026")).toBeVisible();
-		expect(
-			screen
-				.getAllByRole("progressbar")
-				.map((bar) => bar.getAttribute("aria-valuenow"))
-		).toEqual(["100", "0"]);
-		expect(
-			screen
-				.getAllByRole("progressbar")
-				.map((bar) => bar.firstElementChild?.getAttribute("style"))
-		).toEqual(["transform: translateX(-0%);", "transform: translateX(-100%);"]);
-	});
-
-	it.each([
-		{
-			netRemaining: -70,
-			planned: "$100.00",
-			remaining: "-$70.00",
-			status: "Planned minus spent",
-			totalPlanned: 100,
-		},
-		{
-			netRemaining: 30,
-			planned: "$200.00",
-			remaining: "$30.00",
-			status: "Planned minus spent",
-			totalPlanned: 200,
-		},
-		{
-			netRemaining: -170,
-			planned: "-",
-			remaining: "-",
-			status: "No planned values to compare",
-			totalPlanned: 0,
-		},
-	])(
-		"explains planned=$totalPlanned across the selection",
-		({ totalPlanned, netRemaining, planned, remaining, status }) => {
-			render(
-				<CompareKpiStrip
-					formatCurrency={money}
-					totals={{
-						cycleCount: 2,
-						netRemaining,
-						totalPlanned,
-						totalSpent: 170,
-					}}
-				/>
-			);
-			expect(screen.getByText("Total Spent").parentElement).toHaveTextContent(
-				"$170.00"
-			);
-			expect(screen.getByText("Total Planned").parentElement).toHaveTextContent(
-				planned
-			);
-			expect(screen.getByText("Net Remaining").parentElement).toHaveTextContent(
-				remaining
-			);
-			expect(screen.getByText(status)).toBeVisible();
-		}
-	);
-});
+const getRow = (name: RegExp) => screen.getByRole("row", { name });
+const openPicker = async (user: ReturnType<typeof userEvent.setup>) =>
+	await user.click(screen.getByRole("combobox", { name: "Cycles to compare" }));
 
 describe("comparison page", () => {
-	it("waits for the cycle list before presenting selectors or querying comparisons", () => {
-		service.data["cycles:list"] = undefined;
+	it("opens with the last two cycles and says why they differ", () => {
+		render(<ComparePage />);
+		expect(
+			screen.getByRole("heading", {
+				name: "You spent $266.00 more in December 2026 than in November 2026",
+			})
+		).toBeVisible();
+		const totals = within(screen.getByRole("list", { name: "Cycle totals" }));
+		expect(totals.getAllByRole("listitem")).toHaveLength(2);
+		expect(totals.getByText("113% of $80.00 planned")).toBeVisible();
+		expect(totals.getByText("Ends Dec 31 · 2 days left")).toBeVisible();
+		expect(totals.queryByText("Not counted")).not.toBeInTheDocument();
+		expect(totals.getByText("$10.00 over")).not.toHaveClass("text-destructive");
+		expect(totals.getByRole("link", { name: "December 2026" })).toHaveAttribute(
+			"href",
+			"/cycles/December"
+		);
+	});
+
+	it("lists the biggest change first, with every expense accounted for", () => {
+		render(<ComparePage />);
+		const [, first, second, third, total] = screen.getAllByRole("row");
+		expect(first).toHaveTextContent(
+			"TravelPlannedSpentDifference-Planned$250.00Spent$300.00Difference$50.00 over$300.00 more"
+		);
+		expect(second).toHaveTextContent(
+			"FoodPlannedSpentDifferencePlanned$80.00Spent$90.00Difference$10.00 overPlanned$80.00Spent$50.00Difference$30.00 left$40.00 less"
+		);
+		expect(third).toHaveTextContent(
+			"UncategorizedPlannedSpentDifference-PlannedNo planSpent$6.00Difference-$6.00 more"
+		);
+		expect(total).toHaveTextContent(
+			"3 categoriesPlanned$80.00Spent$90.00Difference$10.00 overPlanned$330.00Spent$356.00Difference$26.00 over$266.00 more"
+		);
+		expect(
+			screen.queryByRole("columnheader", { name: "Average" })
+		).not.toBeInTheDocument();
+	});
+
+	it("shows both the change and the average from three cycles on", () => {
+		service.params = new URLSearchParams("cycles=December,October,November");
+		render(<ComparePage />);
+		expect(
+			screen
+				.getAllByRole("columnheader")
+				.map((header) => header.getAttribute("aria-label"))
+		).toEqual([null, "Category", "Oct", "Nov", "Dec", "Change", "Average"]);
+		expect(getRow(TRAVEL_ROW)).toHaveTextContent("$300.00 more$100.00");
+		expect(
+			screen.getByRole("heading", {
+				name: "You spend $168.67 on average",
+			})
+		).toBeVisible();
+	});
+
+	it("opens a category with its largest expenses and a way to see them all", async () => {
+		const user = userEvent.setup();
+		service.expenses = {
+			"Travel-id": [
+				toExpense("Taxi", 10),
+				toExpense("Flight", 150),
+				toExpense("", 40),
+				toExpense("Hotel", 100),
+			],
+		};
+		render(<ComparePage />);
+		await user.click(screen.getByRole("button", { name: "Open Travel" }));
+		const dialog = within(screen.getByRole("dialog", { name: "🧾Travel" }));
+		expect(
+			dialog.getByText("$300.00 more in December 2026 than in November 2026.")
+		).toBeVisible();
+		expect(
+			within(dialog.getByRole("region", { name: "November 2026" })).getByText(
+				"Nothing spent"
+			)
+		).toBeVisible();
+		const december = within(
+			dialog.getByRole("region", { name: "December 2026" })
+		);
+		expect(
+			december.getAllByRole("listitem").map((item) => item.textContent)
+		).toEqual([
+			"FlightDec 5$150.00",
+			"HotelDec 5$100.00",
+			"No noteDec 5$40.00",
+		]);
+		expect(
+			december.getByRole("link", {
+				name: "See all 4 expenses in December 2026",
+			})
+		).toHaveAttribute("href", "/categories/Travel-id");
+		await user.keyboard("{Escape}");
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	});
+
+	it("says when the expenses of a category cannot be loaded", async () => {
+		service.expenses = { "Food-id": new Error("Unavailable") };
+		const user = userEvent.setup();
+		render(<ComparePage />);
+		await user.click(screen.getByRole("button", { name: "Open Food" }));
+		const december = within(
+			screen.getByRole("region", { name: "December 2026" })
+		);
+		expect(
+			december.getByText(
+				"Couldn't load these expenses. Reload the page to try again."
+			)
+		).toBeVisible();
+		expect(december.queryByRole("link")).not.toBeInTheDocument();
+	});
+
+	it("adds the averages up to the one in the title", () => {
+		service.params = new URLSearchParams("cycles=October,November,December");
+		service.summaries = {
+			December: toSummary({ Food: [10], Fun: [10], Travel: [10] }),
+			November: toSummary({ Food: [10], Fun: [10], Travel: [10] }),
+			October: toSummary({ Food: [20], Fun: [20], Travel: [20] }),
+		};
+		render(<ComparePage />);
+		expect(
+			screen.getByRole("heading", { name: "You spend $40.00 on average" })
+		).toBeVisible();
+		// Each of the three is $13.33.
+		expect(screen.getAllByRole("row").at(-1)).toHaveTextContent("$40.00");
+	});
+
+	it("looks up uncategorized expenses by their cycle", async () => {
+		const user = userEvent.setup();
+		service.expenses = { uncategorized: [toExpense("Mystery", 6)] };
+		render(<ComparePage />);
+		await user.click(
+			screen.getByRole("button", { name: "Open Uncategorized" })
+		);
+		expect(service.query).toHaveBeenCalledWith("expenses:list", {
+			cycleId: "December",
+			uncategorized: true,
+		});
+		expect(screen.getByText("Mystery")).toBeVisible();
+		expect(
+			screen.getByRole("link", { name: "Open expenses in December 2026" })
+		).toHaveAttribute(
+			"href",
+			"/cycles/December?tab=expenses&category=uncategorized"
+		);
+	});
+
+	it("shows the plan of a cycle that has not started", () => {
+		service.params = new URLSearchParams("cycles=December,January");
+		service.cycles = [
+			{
+				...toCycle("January", "2027-01-01", "2027-02-01"),
+				name: "January 2027",
+			},
+			...cycles,
+		];
+		service.summaries.January = toSummary({ Food: [0, 80] });
+		render(<ComparePage />);
+		expect(
+			screen.getByRole("heading", { name: "Only December 2026 has expenses" })
+		).toBeVisible();
+		expect(
+			screen.queryByRole("columnheader", { name: "Change" })
+		).not.toBeInTheDocument();
+		expect(getRow(FOOD_ROW)).toHaveTextContent(
+			"Planned$80.00Spent$50.00Difference$30.00 leftPlanned$80.00Spent-Difference-"
+		);
+	});
+
+	it("leaves a cycle empty where nothing was spent or planned", async () => {
+		const user = userEvent.setup();
+		service.summaries.November = toSummary({
+			Food: [0, 80],
+			Gifts: [30],
+			Travel: [0],
+		});
+		render(<ComparePage />);
+		expect(getRow(TRAVEL_ROW)).toHaveTextContent(
+			"TravelPlannedSpentDifference-Planned$250.00Spent$300.00"
+		);
+		expect(getRow(FOOD_ROW)).toHaveTextContent(
+			"Planned$80.00Spent$0.00Difference$80.00 left"
+		);
+		expect(getRow(GIFTS_ROW)).toHaveTextContent(
+			"GiftsPlannedSpentDifferencePlannedNo planSpent$30.00Difference-"
+		);
+		await user.click(screen.getByRole("button", { name: "Open Travel" }));
+		expect(
+			screen.getByRole("region", { name: "November 2026" })
+		).toHaveTextContent("November 2026Nothing spent");
+	});
+
+	it("searches the categories", async () => {
+		const user = userEvent.setup();
+		render(<ComparePage />);
+		await user.type(
+			screen.getByPlaceholderText("Search categories..."),
+			"trav"
+		);
+		expect(screen.getAllByRole("row")).toHaveLength(3);
+		await user.type(screen.getByPlaceholderText("Search categories..."), "zzz");
+		expect(screen.getByText("No matching categories")).toBeVisible();
+		await user.click(screen.getByRole("button", { name: "Clear search" }));
+		expect(screen.getAllByRole("row")).toHaveLength(5);
+	});
+
+	it("invites to add categories when the cycles have none", () => {
+		service.params = new URLSearchParams("cycles=August,July");
+		service.summaries.July = toSummary({});
+		render(<ComparePage />);
+		expect(screen.getByText("Nothing spent in these cycles yet")).toBeVisible();
+		expect(
+			screen.getByRole("link", { name: "Add categories" })
+		).toHaveAttribute("href", "/categories/new?id=August");
+	});
+
+	it("waits for every cycle, and says when one cannot be loaded", () => {
+		service.summaries.November = undefined;
+		const { container, rerender } = render(<ComparePage />);
+		expect(
+			container.querySelector('[data-slot="skeleton"]')
+		).toBeInTheDocument();
+		expect(screen.queryByRole("table")).not.toBeInTheDocument();
+		service.summaries = {
+			...service.summaries,
+			November: new Error("offline"),
+		};
+		service.cycles = [...cycles];
+		rerender(<ComparePage />);
+		expect(screen.getByText("Couldn't load these cycles")).toBeVisible();
+	});
+
+	it("waits for the cycles before anything else", () => {
+		service.cycles = undefined;
 		const { container } = render(<ComparePage />);
 		expect(
 			container.querySelector('[data-slot="skeleton"]')
 		).toBeInTheDocument();
 		expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
-		expect(service.query).toHaveBeenCalledWith(
-			"aggregations:compareMultiple",
-			"skip"
-		);
 	});
 
-	it("directs a new user to create cycles", () => {
-		service.data["cycles:list"] = [];
+	it.each([0, 1])("asks for another cycle with only %i", (count) => {
+		service.cycles = cycles.slice(0, count);
 		render(<ComparePage />);
-		expect(screen.getByText("No cycles to compare")).toBeVisible();
-		expect(screen.getByRole("link", { name: "Create Cycle" })).toHaveAttribute(
+		expect(screen.getByText("Nothing to compare yet")).toBeVisible();
+		expect(screen.getByRole("link", { name: "New cycle" })).toHaveAttribute(
 			"href",
 			"/cycles/new"
 		);
+		expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
 	});
+});
 
-	it("pushes a read-only selection and can clear it without changing financial data", async () => {
-		const user = userEvent.setup();
-		service.params = new URLSearchParams("cycles=cycle1");
-		const { rerender } = render(<ComparePage />);
-		expect(
-			screen.getByText(
-				"Choose at least two cycles to view spending and category comparisons."
-			)
-		).toBeVisible();
-		await user.click(screen.getByRole("combobox"));
-		await user.click(screen.getByRole("option", { name: februaryOption }));
-		expect(window.history.pushState).toHaveBeenCalledWith(
-			null,
-			"",
-			"/compare?cycles=cycle1,cycle2"
-		);
-		await user.keyboard("{Escape}");
-		await user.click(screen.getByRole("button", { name: "Remove January" }));
-		expect(window.history.pushState).toHaveBeenLastCalledWith(
-			null,
-			"",
-			"/compare?cycles=cycle2"
-		);
-		await user.click(screen.getByRole("button", { name: "Remove February" }));
-		expect(window.history.pushState).toHaveBeenLastCalledWith(
-			null,
-			"",
-			"/compare"
-		);
-		expect(service.router.push).not.toHaveBeenCalled();
-		service.params = new URLSearchParams();
-		rerender(<ComparePage />);
-		expect(screen.getByText("No cycles selected yet.")).toBeVisible();
-		expect(window.history.replaceState).not.toHaveBeenCalled();
-	});
+describe("choosing which change to show", () => {
+	const getPicked = () => [
+		screen.getByRole("combobox", { name: "Change from" }).textContent,
+		screen.getByRole("combobox", { name: "Change to" }).textContent,
+	];
+	const pick = async (
+		user: ReturnType<typeof userEvent.setup>,
+		label: string,
+		name: string
+	) => {
+		await user.click(screen.getByRole("combobox", { name: label }));
+		await user.click(screen.getByRole("option", { name }));
+	};
 
-	it("retains successive selections while the cycle picker stays open", async () => {
-		const user = userEvent.setup();
-		service.params = new URLSearchParams("cycles=cycle1");
-		render(<ComparePage />);
-		await user.click(
-			screen.getByRole("combobox", { name: "Cycles to compare" })
-		);
-		await user.click(screen.getByRole("option", { name: februaryOption }));
-		await user.click(screen.getByRole("option", { name: marchOption }));
-		expect(window.history.pushState).toHaveBeenLastCalledWith(
-			null,
-			"",
-			"/compare?cycles=cycle1,cycle2,cycle3"
-		);
-		expect(service.query).toHaveBeenCalledWith("aggregations:compareMultiple", {
-			cycleIds: ["cycle1", "cycle2", "cycle3"],
-		});
-		expect(service.router.push).not.toHaveBeenCalled();
-	});
-
-	it("sanitizes invalid, duplicate and excess URL selections before sending the query", () => {
+	beforeEach(() => {
 		service.params = new URLSearchParams(
-			"cycles=cycle1,cycle1,javascript:alert(1),bad,cycle2,cycle2,cycle3,cycle4,cycle5,cycle6"
+			"cycles=October,November,December,August"
 		);
+	});
+
+	it("marks the cycles that are not counted on their totals", () => {
 		render(<ComparePage />);
-		expect(window.history.replaceState).toHaveBeenCalledWith(
+		const totals = within(screen.getByRole("list", { name: "Cycle totals" }));
+		expect(
+			totals
+				.getAllByRole("listitem")
+				.filter((item) => item.textContent?.includes("Not counted"))
+				.map((item) => within(item).getByRole("link").textContent)
+		).toEqual(["August 2026"]);
+	});
+
+	it("follows the two cycles that are picked, everywhere", async () => {
+		const user = userEvent.setup();
+		render(<ComparePage />);
+		expect(getPicked()).toEqual(["November 2026", "December 2026"]);
+		await pick(user, "Change from", "October 2026");
+		expect(window.history.pushState).toHaveBeenLastCalledWith(
 			null,
 			"",
-			"/compare?cycles=cycle1,cycle2,cycle3,cycle4,cycle5"
+			"/compare?cycles=October,November,December,August&from=October&to=December"
 		);
-		expect(service.query).toHaveBeenCalledWith("aggregations:compareMultiple", {
-			cycleIds: ["cycle1", "cycle2", "cycle3", "cycle4", "cycle5"],
-		});
-		expect(screen.getByText(selectionNote)).toBeVisible();
-		expect(screen.getByText("5 cycles selected")).toBeVisible();
-	});
-
-	it("explains singular invalid and duplicate selections", () => {
-		service.params = new URLSearchParams("cycles=cycle1,cycle1,unknown");
-		render(<ComparePage />);
+		expect(getPicked()).toEqual(["October 2026", "December 2026"]);
 		expect(
 			screen.getByText(
-				"1 invalid selection was removed. 1 duplicate entry was ignored."
+				"You spent $296.00 more in December 2026 than in October 2026"
 			)
 		).toBeVisible();
-		expect(service.query).toHaveBeenCalledWith(
-			"aggregations:compareMultiple",
-			"skip"
+		expect(getRow(FOOD_ROW)).toHaveTextContent("$10.00 less");
+		await user.click(screen.getByRole("button", { name: "Open Food" }));
+		expect(screen.getByRole("dialog")).toHaveTextContent(
+			"$10.00 less in December 2026 than in October 2026."
 		);
 	});
 
-	it("keeps selection visible while loading and retries unavailable comparison data", async () => {
+	it("keeps them in order by moving the other side along", async () => {
 		const user = userEvent.setup();
-		service.params = new URLSearchParams("cycles=cycle1,cycle2");
-		service.data["aggregations:compareMultiple"] = undefined;
-		const { container, rerender } = render(<ComparePage />);
-		expect(screen.getByText("2 cycles selected")).toBeVisible();
-		expect(
-			container.querySelector('[data-slot="skeleton"]')
-		).toBeInTheDocument();
-		expect(screen.queryByText("Cycles Compared")).not.toBeInTheDocument();
-		service.data["aggregations:compareMultiple"] = null;
-		rerender(<ComparePage />);
-		expect(screen.getByText("Unable to load comparison data")).toBeVisible();
-		await user.click(screen.getByRole("button", { name: "Retry" }));
-		expect(service.router.refresh).toHaveBeenCalledOnce();
-	});
-
-	it("loads real KPI, overview and expandable category components for a valid URL", async () => {
-		const user = userEvent.setup();
-		service.params = new URLSearchParams("cycles=cycle1,cycle2");
 		render(<ComparePage />);
-		expect(
-			screen.getByRole("heading", { name: "Compare Cycles" })
-		).toBeVisible();
-		expect(screen.getByText("Total Spent").parentElement).toHaveTextContent(
-			"$170.00"
-		);
-		expect(screen.getByText("Net Remaining").parentElement).toHaveTextContent(
-			"-$70.00"
-		);
-		expect(screen.getByText("100% spent")).toBeVisible();
-		await user.click(screen.getByRole("button", { name: foodCategory }));
-		expect(screen.getByText("No data for this category")).toBeVisible();
-		expect(screen.getAllByText("-$50.00")).toHaveLength(2);
-		expect(document.querySelector('a[href="/dashboard"]')).toBeInTheDocument();
-		expect(window.history.replaceState).not.toHaveBeenCalled();
+		await pick(user, "Change to", "November 2026");
+		expect(getPicked()).toEqual(["October 2026", "November 2026"]);
+		await pick(user, "Change from", "November 2026");
+		expect(getPicked()).toEqual(["November 2026", "December 2026"]);
 	});
+
+	it("does not offer cycles that leave nothing to compare", async () => {
+		const user = userEvent.setup();
+		render(<ComparePage />);
+		await user.click(screen.getByRole("combobox", { name: "Change from" }));
+		const getDisabled = () =>
+			screen
+				.getAllByRole("option")
+				.filter((option) => option.getAttribute("aria-disabled") === "true")
+				.map((option) => option.textContent);
+		expect(getDisabled()).toEqual(["August 2026", "December 2026"]);
+		await user.keyboard("{Escape}");
+		await user.click(screen.getByRole("combobox", { name: "Change to" }));
+		expect(getDisabled()).toEqual(["August 2026", "October 2026"]);
+	});
+
+	it.each(["October,November", "November,December,August"])(
+		"has nothing to choose when only two of %s have spending",
+		(ids) => {
+			service.params = new URLSearchParams({ cycles: ids });
+			render(<ComparePage />);
+			expect(
+				screen.getByRole("columnheader", { name: "Change" })
+			).toBeVisible();
+			expect(
+				screen.queryByRole("combobox", { name: "Change from" })
+			).not.toBeInTheDocument();
+		}
+	);
+
+	it("keeps the choice when another cycle is added", async () => {
+		const user = userEvent.setup();
+		service.params = new URLSearchParams(
+			"cycles=October,November,December&from=October&to=November"
+		);
+		render(<ComparePage />);
+		await openPicker(user);
+		await user.click(screen.getByRole("option", { name: AUGUST }));
+		await user.keyboard("{Escape}");
+		expect(getPicked()).toEqual(["October 2026", "November 2026"]);
+	});
+});
+
+describe("the chart", () => {
+	const showChart = (cycleIds: string) => {
+		service.params = new URLSearchParams({ cycles: cycleIds, view: "chart" });
+		render(<ComparePage />);
+	};
+	const getBoxes = () =>
+		within(screen.getByRole("list", { name: "Categories" })).getAllByRole(
+			"heading"
+		);
+	const getBox = (name: string) => {
+		const box = screen
+			.getByRole("button", { name: `Open ${name}` })
+			.closest("li");
+		if (!box) {
+			throw new Error(`No box for ${name}`);
+		}
+		return box;
+	};
+	const getStyles = (box: HTMLElement, slot: string, property: string) =>
+		[...box.querySelectorAll<HTMLElement>(`[data-slot="${slot}"]`)].map(
+			(element) => element.style.getPropertyValue(property)
+		);
+
+	it("is picked beside the table, and kept in the address", async () => {
+		const user = userEvent.setup();
+		render(<ComparePage />);
+		expect(screen.getByRole("radio", { name: "Table" })).toBeChecked();
+		await user.click(screen.getByRole("radio", { name: "Chart" }));
+		expect(window.history.pushState).toHaveBeenLastCalledWith(
+			null,
+			"",
+			"/compare?cycles=November,December&view=chart"
+		);
+		expect(screen.queryByRole("table")).not.toBeInTheDocument();
+		// Pressing it again must not leave neither of them picked.
+		await user.click(screen.getByRole("radio", { name: "Chart" }));
+		expect(screen.getByRole("radio", { name: "Chart" })).toBeChecked();
+		await user.click(screen.getByRole("radio", { name: "Table" }));
+		expect(screen.getByRole("table")).toBeVisible();
+	});
+
+	it("has a line per cycle, biggest change first", () => {
+		showChart("November,December");
+		expect(getBoxes().map((heading) => heading.textContent)).toEqual([
+			"🧾Travel",
+			"🧾Food",
+			"🧾Uncategorized",
+		]);
+		expect(getBox("Food")).toHaveTextContent(
+			"$40.00 lessNov$10.00 overDec$30.00 left"
+		);
+		expect(getBox("Travel")).toHaveTextContent(
+			"$300.00 moreNov-Dec$50.00 over"
+		);
+		expect(getBox("Uncategorized")).toHaveTextContent("Dec$6.00 spent");
+	});
+
+	it("tells what was spent and planned on hover, and to assistive technology", async () => {
+		const user = userEvent.setup();
+		showChart("November,December");
+		const [november, december] = within(getBox("Food")).getAllByRole("img");
+		expect(november).toHaveAccessibleName("$90.00 spent of $80.00 planned");
+		expect(december).toHaveAccessibleName("$50.00 spent of $80.00 planned");
+		expect(
+			within(getBox("Uncategorized")).getByRole("img")
+		).toHaveAccessibleName("$6.00 spent, no plan");
+		await user.hover(november);
+		expect(await screen.findByRole("tooltip")).toHaveTextContent(
+			"November 2026Planned$80.00Spent$90.00Over$10.00"
+		);
+		// The whole box opens, wherever it is pressed.
+		await user.click(november);
+		expect(screen.getByRole("dialog", { name: "🧾Food" })).toBeVisible();
+	});
+
+	it("leaves out a difference that there is not on hover", async () => {
+		const user = userEvent.setup();
+		showChart("November,December");
+		await user.hover(within(getBox("Uncategorized")).getByRole("img"));
+		const tooltip = await screen.findByRole("tooltip");
+		expect(tooltip).toHaveTextContent("December 2026PlannedNo planSpent$6.00");
+		expect(tooltip).not.toHaveTextContent("Left");
+	});
+
+	it("draws amounts and plans on one scale within a category", () => {
+		service.summaries.December = toSummary({ Food: [50, 100] });
+		showChart("October,November,December");
+		const food = getBox("Food");
+		expect(getStyles(food, "spent-bar", "width")).toEqual([
+			"60%",
+			"90%",
+			"50%",
+		]);
+		expect(getStyles(food, "planned-line", "left")).toEqual([
+			"100%",
+			"80%",
+			"100%",
+		]);
+		expect(food).toHaveTextContent("$66.67 average");
+	});
+
+	it("dims the cycles the change is not between", () => {
+		showChart("October,November,December");
+		const bars = [
+			...getBox("Food").querySelectorAll('[data-slot="spent-bar"]'),
+		];
+		expect(bars.map((bar) => bar.classList.contains("bg-primary"))).toEqual([
+			false,
+			true,
+			true,
+		]);
+	});
+
+	it("shows only the plan of a cycle that has not started", () => {
+		service.cycles = [
+			{
+				...toCycle("January", "2027-01-01", "2027-02-01"),
+				name: "January 2027",
+			},
+			...cycles,
+		];
+		service.summaries.January = toSummary({ Food: [0, 80] });
+		showChart("November,December,January");
+		const food = getBox("Food");
+		expect(food).toHaveTextContent("Jan$80.00 planned");
+		expect(getStyles(food, "spent-bar", "width")).toHaveLength(2);
+		expect(getStyles(food, "planned-line", "left")).toHaveLength(3);
+	});
+
+	it("searches, and opens a category like the table does", async () => {
+		const user = userEvent.setup();
+		showChart("November,December");
+		const search = screen.getByPlaceholderText("Search categories...");
+		await user.type(search, "food");
+		expect(getBoxes()).toHaveLength(1);
+		await user.click(screen.getByRole("button", { name: "Open Food" }));
+		expect(screen.getByRole("dialog", { name: "🧾Food" })).toBeVisible();
+		await user.keyboard("{Escape}");
+		await user.type(search, "zzz");
+		expect(screen.getByText("No matching categories")).toBeVisible();
+		await user.click(screen.getByRole("button", { name: "Clear search" }));
+		expect(getBoxes()).toHaveLength(3);
+	});
+
+	it("stays when the change or the cycles are chosen again", async () => {
+		const user = userEvent.setup();
+		showChart("October,November,December");
+		await user.click(screen.getByRole("combobox", { name: "Change from" }));
+		await user.click(screen.getByRole("option", { name: "October 2026" }));
+		expect(window.history.pushState).toHaveBeenLastCalledWith(
+			null,
+			"",
+			"/compare?cycles=October,November,December&from=October&to=December&view=chart"
+		);
+		await openPicker(user);
+		await user.click(screen.getByRole("option", { name: AUGUST }));
+		expect(window.history.pushState).toHaveBeenLastCalledWith(
+			null,
+			"",
+			"/compare?cycles=October,November,December,August&from=October&to=December&view=chart"
+		);
+	});
+});
+
+describe("choosing the cycles", () => {
+	it("adds to the ones shown at first, and keeps quick choices", async () => {
+		const user = userEvent.setup();
+		render(<ComparePage />);
+		await openPicker(user);
+		await user.click(screen.getByRole("option", { name: OCTOBER }));
+		await user.click(screen.getByRole("option", { name: AUGUST }));
+		expect(window.history.pushState).toHaveBeenLastCalledWith(
+			null,
+			"",
+			"/compare?cycles=November,December,October,August"
+		);
+		expect(screen.getByText("4 cycles selected")).toBeVisible();
+	});
+
+	it("can be cleared without the first ones coming back", async () => {
+		const user = userEvent.setup();
+		render(<ComparePage />);
+		await openPicker(user);
+		await user.click(screen.getByRole("option", { name: NOVEMBER }));
+		expect(
+			screen.getByText("Choose another cycle to compare December 2026 with.")
+		).toBeVisible();
+		await user.click(screen.getByRole("option", { name: DECEMBER }));
+		expect(window.history.pushState).toHaveBeenLastCalledWith(
+			null,
+			"",
+			"/compare?cycles="
+		);
+		expect(screen.getByText("Choose cycles to compare")).toBeVisible();
+	});
+
+	it("stops at five until one is removed", async () => {
+		const user = userEvent.setup();
+		service.params = new URLSearchParams(
+			"cycles=December,November,October,September,August"
+		);
+		service.summaries.September = toSummary({});
+		render(<ComparePage />);
+		await openPicker(user);
+		const july = screen.getByRole("option", { name: JULY });
+		expect(july).toHaveAttribute("aria-disabled", "true");
+		expect(
+			screen.getByText("That's all 5. Remove one to pick another.")
+		).toBeVisible();
+		await user.click(screen.getByRole("option", { name: AUGUST }));
+		expect(july).toHaveAttribute("aria-disabled", "false");
+	});
+
+	it("finds a cycle by its name or dates", async () => {
+		const user = userEvent.setup();
+		render(<ComparePage />);
+		await openPicker(user);
+		const search = screen.getByPlaceholderText("Search cycles...");
+		await user.type(search, "october");
+		expect(screen.getAllByRole("option")).toHaveLength(1);
+		await user.clear(search);
+		await user.type(search, "Nov 30");
+		expect(screen.getByRole("option", { name: NOVEMBER })).toBeVisible();
+		await user.type(search, "zzz");
+		expect(screen.getByText("No cycles found.")).toBeVisible();
+	});
+
+	it.each([
+		{
+			cycles: [...NAMES, "gone"],
+			note: "Some cycles in this link no longer exist, so they are left out.",
+		},
+		{
+			cycles: [...NAMES, "September", "August", "July"],
+			note: "Only the first 5 cycles in this link are compared.",
+		},
+	])(
+		"explains a link that cannot be followed: $note",
+		({ cycles: ids, note }) => {
+			service.params = new URLSearchParams({ cycles: ids.join(",") });
+			service.summaries.September = toSummary({});
+			render(<ComparePage />);
+			expect(screen.getByRole("status")).toHaveTextContent(note);
+		}
+	);
 });
