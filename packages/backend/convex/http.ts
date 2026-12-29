@@ -37,7 +37,6 @@ async function boundedBody(request: Request): Promise<string> {
 	const chunks: Uint8Array[] = [];
 	let length = 0;
 	try {
-		// biome-ignore lint/suspicious/noUnnecessaryConditions: Stream reads terminate only after the reader reports done.
 		while (true) {
 			const chunk = await reader.read();
 			if (chunk.done) {

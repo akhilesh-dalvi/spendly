@@ -185,7 +185,9 @@ export function CategoryTypeForm({
 
 			<div className="space-y-3">
 				<div className="flex items-center justify-between">
-					<Label>Color identity</Label>
+					<p className="flex select-none items-center gap-2 font-medium text-sm leading-none">
+						Color identity
+					</p>
 					<div
 						className="h-4 w-4 rounded-full border shadow-xs transition-colors"
 						style={{ backgroundColor: color }}
@@ -243,9 +245,9 @@ export function CategoryTypeForm({
 
 			{filteredSuggestions.length > 0 && (
 				<div className="space-y-3">
-					<Label className="font-bold text-[10px] text-muted-foreground/60 uppercase tracking-widest">
+					<p className="flex select-none items-center gap-2 font-bold text-[10px] text-muted-foreground/60 uppercase tracking-widest">
 						Suggestions
-					</Label>
+					</p>
 					<div className="flex flex-wrap gap-2">
 						{filteredSuggestions.map((t) => (
 							<TypeSuggestion

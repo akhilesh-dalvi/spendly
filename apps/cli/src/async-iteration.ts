@@ -2,7 +2,7 @@
 export function* repeatAsync<Value>(
 	next: () => Promise<Value>
 ): Generator<Promise<Value>, never> {
-	for (;;) {
+	while (true) {
 		yield next();
 	}
 }

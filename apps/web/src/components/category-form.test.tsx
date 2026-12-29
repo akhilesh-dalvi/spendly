@@ -153,6 +153,12 @@ describe("CategoryForm", () => {
 		}
 	);
 
+	it("names the category fields after their visible labels", () => {
+		render(<CategoryForm cycleId={cycleId} />);
+		expect(screen.getByRole("textbox", { name: "Name" })).toBe(names()[0]);
+		expect(screen.getByRole("combobox", { name: "Type" })).toBeEnabled();
+	});
+
 	it("requires a named category and creates a typed budget with a real emoji selection", async () => {
 		const user = userEvent.setup();
 		const onSuccess = vi.fn();

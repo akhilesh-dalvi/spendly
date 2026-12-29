@@ -475,6 +475,7 @@ try {
 			line.startsWith(`Usage: spendly ${command} `)
 		);
 		assert(
+			// biome-ignore lint/suspicious/noUnnecessaryConditions: Some help checks have no argument.
 			usage && (!argument || usage.includes(argument)),
 			`Installed binary did not expose ${command} usage`
 		);
