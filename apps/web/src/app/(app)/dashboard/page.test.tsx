@@ -30,6 +30,7 @@ vi.mock("convex/react", () => ({
 		}
 		return service.dismiss;
 	},
+	useQueries: () => ({}),
 	useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
 		const name = getFunctionName(ref);
 		service.query(name, args);

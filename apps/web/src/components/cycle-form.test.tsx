@@ -45,6 +45,18 @@ vi.mock("convex/react", async () => {
 	return {
 		useMutation: (ref: FunctionReference<"mutation">) =>
 			name(ref) === name(api.cycles.create) ? mocks.create : mocks.update,
+		useQueries: (
+			queries: Record<
+				string,
+				{ args: unknown; query: FunctionReference<"query"> }
+			>
+		) =>
+			Object.fromEntries(
+				Object.entries(queries).map(([key, { args, query }]) => {
+					mocks.query(name(query), args);
+					return [key, mocks.queries.get(name(query))];
+				})
+			),
 		useQuery: (ref: FunctionReference<"query">, args?: unknown) => {
 			mocks.query(name(ref), args);
 			if (
@@ -794,7 +806,7 @@ describe("CycleForm", () => {
 		).toBeVisible();
 		expect(mocks.query).toHaveBeenCalledWith(
 			getFunctionName(api.cycles.previewDates),
-			{ endDate: "2026-08-01", id: undefined, startDate: "2026-07-01" }
+			{ endDate: "2026-08-01", startDate: "2026-07-01" }
 		);
 		fixture(api.cycles.previewDates, NO_IMPACT);
 		view.rerender(<CycleForm />);
@@ -882,6 +894,31 @@ describe("CycleForm", () => {
 			})
 		);
 		expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+	});
+
+	it("still works when expenses cannot be checked", async () => {
+		mocks.queries.set(
+			getFunctionName(api.cycles.previewDates),
+			new Error("Could not find public function for 'cycles:previewDates'.")
+		);
+		const view = render(<CycleForm />);
+		expect(screen.getByRole("button", { name: "Create Cycle" })).toBeEnabled();
+		view.unmount();
+
+		render(june);
+		const interaction = await shortenJune();
+		await interaction.click(
+			screen.getByRole("button", { name: "Save Changes" })
+		);
+		// Without consent, expenses outside the dates stay in the cycle.
+		await waitFor(() =>
+			expect(mocks.update).toHaveBeenCalledExactlyOnceWith({
+				endDate: "2026-06-21",
+				id: sourceId,
+				name: "June",
+				startDate: "2026-06-01",
+			})
+		);
 	});
 
 	it("waits for the check on new dates before they can be saved", async () => {

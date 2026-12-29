@@ -3,7 +3,7 @@
 import { api } from "@spendly/backend/convex/_generated/api";
 import type { Doc, Id } from "@spendly/backend/convex/_generated/dataModel";
 import { useForm, useStore } from "@tanstack/react-form";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation, useQueries, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { format, parseISO } from "date-fns";
 import { Loader2, Plus, Save } from "lucide-react";
@@ -282,15 +282,31 @@ function useCycleDates(
 		dates !== undefined &&
 		overlap === undefined &&
 		(dates.startDate !== startDate || dates.endDate !== endDate);
-	const impact = useQuery(
-		api.cycles.previewDates,
-		hasNewDates ? { ...dates, id: cycleId } : "skip"
+	const queries = useMemo(
+		() =>
+			Object.fromEntries(
+				hasNewDates
+					? [
+							[
+								"impact",
+								{
+									args: cycleId ? { ...dates, id: cycleId } : dates,
+									query: api.cycles.previewDates,
+								},
+							],
+						]
+					: []
+			),
+		[cycleId, dates, hasNewDates]
 	);
+	// Unlike `useQuery`, a failed check does not take the whole form down. The
+	// dates can still be saved then, and expenses stay in the cycle they are in.
+	const { impact }: { impact?: DatesImpact | Error } = useQueries(queries);
 	return {
 		dateRange,
 		defaultRange,
 		/** Which expenses these dates would add or move out. */
-		impact: hasNewDates ? impact : undefined,
+		impact: impact instanceof Error ? undefined : impact,
 		isCheckingImpact: hasNewDates && impact === undefined,
 		overlap,
 		pickRange,
