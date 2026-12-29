@@ -1,4 +1,5 @@
 import { api } from "@spendly/backend/convex/_generated/api";
+import { withBalancesByDate } from "@spendly/backend/convex/domain/ledgerBalances";
 import { type PaginationStatus, useConvex } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
@@ -321,9 +322,9 @@ function TransactionSource({
 }
 
 /**
- * An account's ledger, newest first. Each balance is the one an entry left
- * behind, and older entries load in parts, so it offers no sorting. Only
- * expenses open; the other entries have nothing more to show.
+ * An account's ledger, newest first. Each balance adds up to the one above it,
+ * and older entries load in parts, so it offers no sorting. Only expenses open;
+ * the other entries have nothing more to show.
  */
 export function AccountActivity({
 	accountId,
@@ -332,7 +333,7 @@ export function AccountActivity({
 	currentBalance,
 	onLoadMore,
 	status,
-	transactions,
+	transactions: recorded,
 }: {
 	accountId: string;
 	/** What adds an entry, such as a transfer. */
@@ -343,16 +344,17 @@ export function AccountActivity({
 	status: PaginationStatus;
 	transactions: AccountTransaction[];
 }) {
+	// Before any filter, as each balance depends on every newer entry.
+	const transactions = useMemo(
+		() => withBalancesByDate(recorded, currentBalance),
+		[currentBalance, recorded]
+	);
 	const filters = useActivityFilters(accountId);
 	const { clear, from, search, through, type } = filters;
 	const { dateError, hasOlder, isLooking, matches, setRowsWanted } =
 		useMatchingTransactions({ filters, onLoadMore, status, transactions });
 	const openExpense = useOpenExpense();
-	// An entry added later for an earlier day sits further down, and then the
-	// newest one does not hold the current balance.
-	const [newest] = transactions;
-	const currentId =
-		newest?.balanceAfter === currentBalance ? newest._id : undefined;
+	const currentId = transactions[0]?._id;
 	const formatMoney = useCallback(
 		(amount: number) => formatAccountMoney(amount, currency),
 		[currency]

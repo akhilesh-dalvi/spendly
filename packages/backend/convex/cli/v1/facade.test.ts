@@ -406,6 +406,73 @@ describe("cli/v1 facade", () => {
 		);
 	});
 
+	it("adds ledger balances up by date on every page, leaving stored ones alone", async () => {
+		const test = createBackendTest();
+		const owner = await createAuthenticatedUser(test, "ledger-by-date");
+		const accountId = (
+			await owner.client.mutation(api.cli.v1.accounts.create, {
+				accountTypeId: owner.accountType._id,
+				date: "2026-09-02",
+				idempotencyKey: "ledger-by-date-wallet",
+				name: "Wallet",
+				startingBalance: 1000,
+			})
+		).id;
+		// Recorded out of order: twice on one day, then before the opening day.
+		await forEachSequential(
+			[
+				{ date: "2026-09-10", newBalance: 800 },
+				{ date: "2026-09-05", newBalance: 750 },
+				{ date: "2026-09-05", newBalance: 740 },
+				{ date: "2026-09-01", newBalance: 700 },
+			],
+			async (adjustment) => {
+				await owner.client.mutation(api.accounts.updateBalance, {
+					accountId,
+					...adjustment,
+				});
+			}
+		);
+		const readStored = () =>
+			test.run(
+				async (ctx) =>
+					await ctx.db
+						.query("account_transactions")
+						.withIndex("by_accountId_date", (q) => q.eq("accountId", accountId))
+						.collect()
+			);
+		const stored = await readStored();
+		const { listTransactions } = api.cli.v1.accounts;
+		const all = await owner.client.query(listTransactions, { accountId });
+		expect(
+			all.items.map(({ amount, balanceAfter, date }) => [
+				date,
+				amount,
+				balanceAfter,
+			])
+		).toEqual([
+			["2026-09-10", -200, 700],
+			["2026-09-05", -10, 900],
+			["2026-09-05", -50, 910],
+			["2026-09-02", 1000, 960],
+			["2026-09-01", -40, 960],
+		]);
+
+		const paged: typeof all.items = [];
+		let cursor: string | undefined;
+		await forEachSequential([1, 2, 2], async (limit) => {
+			const page = await owner.client.query(listTransactions, {
+				accountId,
+				cursor,
+				limit,
+			});
+			paged.push(...page.items);
+			cursor = page.nextCursor ?? undefined;
+		});
+		expect(paged).toEqual(all.items);
+		expect(await readStored()).toEqual(stored);
+	});
+
 	it("reads each ledger row's own origin without changing cursors or financial data", async () => {
 		const test = createBackendTest();
 		const owner = await createAuthenticatedUser(test, "ledger-origin-owner");
