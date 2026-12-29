@@ -8,7 +8,7 @@ catalogs:
   default:
     convex:
       specifier: ^1.31.2
-      version: 1.50.0
+      version: 1.52.0
     typescript:
       specifier: ^5
       version: 5.9.3
@@ -90,8 +90,8 @@ importers:
         specifier: 4.1.12
         version: 4.1.12(@types/node@24.19.5)(msw@2.12.14(@types/node@24.19.5)(typescript@5.9.3))(vite@8.4.5(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)
       convex:
-        specifier: 1.50.0
-        version: 1.50.0(@clerk/clerk-react@5.61.12(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
+        specifier: 1.52.0
+        version: 1.52.0(@clerk/clerk-react@5.61.12(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -184,7 +184,7 @@ importers:
         version: 5.0.3
       convex:
         specifier: 'catalog:'
-        version: 1.50.0(@clerk/clerk-react@5.61.12(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
+        version: 1.52.0(@clerk/clerk-react@5.61.12(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
       date-fns:
         specifier: ^4.1.0
         version: 4.4.0
@@ -293,7 +293,7 @@ importers:
     dependencies:
       convex:
         specifier: 'catalog:'
-        version: 1.50.0(@clerk/clerk-react@5.61.12(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
+        version: 1.52.0(@clerk/clerk-react@5.61.12(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
       standardwebhooks:
         specifier: 1.4.2
         version: 1.4.2
@@ -309,7 +309,7 @@ importers:
         version: 4.1.12(@types/node@24.19.5)(msw@2.12.14(@types/node@24.19.5)(typescript@5.9.3))(vite@8.4.5(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(vitest@4.1.12)
       convex-test:
         specifier: ^0.0.76
-        version: 0.0.76(convex@1.50.0(@clerk/clerk-react@5.61.12(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1))
+        version: 0.0.76(convex@1.52.0(@clerk/clerk-react@5.61.12(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1))
       typescript:
         specifier: 'catalog:'
         version: 5.9.3
@@ -335,7 +335,7 @@ importers:
         version: 24.19.5
       convex:
         specifier: 'catalog:'
-        version: 1.50.0(@clerk/clerk-react@5.61.12(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
+        version: 1.52.0(@clerk/clerk-react@5.61.12(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
       tsx:
         specifier: 4.23.16
         version: 4.23.16
@@ -3667,8 +3667,8 @@ packages:
     peerDependencies:
       convex: ^1.46.0
 
-  convex@1.50.0:
-    resolution: {integrity: sha512-WzzCad5hyzU4zzW0ChyUGB3Mil4LgRYMYii9cyQtC24WQnfaRgkZB0IKyhIIgRm1a2IXiGJoZnVYYSfttiap3Q==}
+  convex@1.52.0:
+    resolution: {integrity: sha512-2EXZvzLKsXIXqe9nA+1P51aDBw4E1pKIaR6MxrkwVQyqcXpei/6xY804Js60smYjX+bregNbL3LN64OQWyHuHw==}
     engines: {node: '>=22.0.0', npm: '>=7.0.0'}
     hasBin: true
     peerDependencies:
@@ -9185,11 +9185,11 @@ snapshots:
 
   convert-source-map@2.0.0: {}
 
-  convex-test@0.0.76(convex@1.50.0(@clerk/clerk-react@5.61.12(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)):
+  convex-test@0.0.76(convex@1.52.0(@clerk/clerk-react@5.61.12(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)):
     dependencies:
-      convex: 1.50.0(@clerk/clerk-react@5.61.12(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
+      convex: 1.52.0(@clerk/clerk-react@5.61.12(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
 
-  convex@1.50.0(@clerk/clerk-react@5.61.12(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1):
+  convex@1.52.0(@clerk/clerk-react@5.61.12(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1):
     dependencies:
       esbuild: 0.27.0
       prettier: 3.8.1
