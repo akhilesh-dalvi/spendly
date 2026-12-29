@@ -4,19 +4,14 @@ import { api } from "@spendly/backend/convex/_generated/api";
 import type { Doc, Id } from "@spendly/backend/convex/_generated/dataModel";
 import { useMutation, useQuery } from "convex/react";
 import { format, parseISO } from "date-fns";
-import {
-	CircleAlert,
-	Info,
-	LoaderCircle,
-	Pencil,
-	Plus,
-	Save,
-} from "lucide-react";
+import { CircleAlert, Info, Pencil, Plus, Save } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { AccountTypeEditorDialog } from "@/components/account-type-editor-dialog";
 import { AccountTypeIcon } from "@/components/account-type-icon";
+import { BalanceInput } from "@/components/balance-input";
+import { SubmitButton } from "@/components/submit-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -36,29 +31,22 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import { getAccountActionErrorMessage } from "@/lib/accounts";
-import { getCurrencySymbol } from "@/lib/currencies";
+import {
+	flipIfOwed,
+	formatAccountMoney,
+	getAccountActionErrorMessage,
+} from "@/lib/accounts";
 import { reportError } from "@/lib/report-error";
 
 const getLocalToday = () => format(new Date(), "yyyy-MM-dd");
 
-const getBalanceInputClassName = (symbol: string) =>
-	symbol.length > 1 ? "pl-11 tabular-nums" : "pl-7 tabular-nums";
-
-function getOpeningEntryErrors(balance: number, date: string) {
-	let openingDateError: string | undefined;
-	if (!date) {
-		openingDateError = "Enter an opening date.";
-	} else if (date > getLocalToday()) {
-		openingDateError = "Choose today or an earlier date.";
-	}
-	return {
-		balanceError: Number.isFinite(balance)
-			? undefined
-			: "Enter a valid opening balance.",
-		openingDateError,
-	};
-}
+const getOpeningEntryErrors = (balance: number, date: string) => ({
+	balanceError: Number.isFinite(balance)
+		? undefined
+		: "Enter a valid opening balance.",
+	openingDateError:
+		date > getLocalToday() ? "Choose today or an earlier date." : undefined,
+});
 
 interface AccountFormDefaults {
 	accountTypeId: Id<"account_types">;
@@ -196,13 +184,50 @@ function AccountTypeField({
 	);
 }
 
+function OpeningBalanceField({
+	currency,
+	error,
+	isOwed,
+	onChange,
+	value,
+}: {
+	currency: string;
+	error?: string;
+	isOwed: boolean;
+	onChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
+	value: string;
+}) {
+	const balance = flipIfOwed(Number(value), isOwed);
+	return (
+		<Field data-invalid={Boolean(error)}>
+			<FieldLabel htmlFor="starting-balance">
+				{isOwed ? "Amount owed" : "Opening balance"} ({currency})
+			</FieldLabel>
+			<BalanceInput
+				aria-describedby="starting-balance-description"
+				aria-invalid={Boolean(error)}
+				currency={currency}
+				id="starting-balance"
+				onChange={onChange}
+				value={value}
+			/>
+			<FieldDescription id="starting-balance-description">
+				{isOwed && balance !== 0
+					? `Shows as ${formatAccountMoney(balance, currency)} in your accounts.`
+					: "You can't edit this later, only adjust the balance."}
+			</FieldDescription>
+			<FieldError>{error}</FieldError>
+		</Field>
+	);
+}
+
 function OpeningDateField({
 	error,
 	onChange,
 	value,
 }: {
 	error?: string;
-	onChange: (date: Date | undefined) => void;
+	onChange: (date: Date) => void;
 	value: string;
 }) {
 	return (
@@ -211,15 +236,14 @@ function OpeningDateField({
 			<DatePicker
 				aria-describedby="opening-date-description"
 				aria-invalid={Boolean(error)}
-				date={value ? parseISO(value) : undefined}
+				date={parseISO(value)}
 				id="opening-date"
 				label="Opening date"
 				maxDate={new Date()}
 				onDateChange={onChange}
 			/>
 			<FieldDescription id="opening-date-description">
-				Pick an earlier date if the balance is from another day. This dates only
-				the opening balance entry.
+				The day this balance is from.
 			</FieldDescription>
 			<FieldError>{error}</FieldError>
 		</Field>
@@ -242,7 +266,7 @@ export function AccountForm({
 	const [accountTypeId, setAccountTypeId] = useState<
 		Id<"account_types"> | undefined
 	>(undefined);
-	const [startingBalance, setStartingBalance] = useState("0");
+	const [startingBalance, setStartingBalance] = useState("");
 	const [openingDate, setOpeningDate] = useState(getLocalToday);
 	const [nameError, setNameError] = useState<string>();
 	const [accountTypeError, setAccountTypeError] = useState<string>();
@@ -293,8 +317,8 @@ export function AccountForm({
 			setStartingBalance(event.target.value),
 		[]
 	);
-	const changeOpeningDate = useCallback((date: Date | undefined) => {
-		setOpeningDate(date ? format(date, "yyyy-MM-dd") : "");
+	const changeOpeningDate = useCallback((date: Date) => {
+		setOpeningDate(format(date, "yyyy-MM-dd"));
 		setOpeningDateError(undefined);
 	}, []);
 	const selectType = useCallback((id: Id<"account_types">) => {
@@ -311,13 +335,17 @@ export function AccountForm({
 		[selectType]
 	);
 
+	const isOwed = selectedAccountType?.balanceNature === "liability";
+	const openingBalance = flipIfOwed(Number(startingBalance), isOwed);
+
 	const saveOperation = isEditing ? "update" : "create";
 
 	const handleSubmit = useCallback(
 		async (event: React.FormEvent<HTMLFormElement>) => {
 			event.preventDefault();
+			// It can be open over another form, which must not be saved with it.
+			event.stopPropagation();
 			const normalizedName = name.trim();
-			const parsedBalance = Number(startingBalance);
 			const nextNameError = normalizedName
 				? undefined
 				: "Enter an account name.";
@@ -327,7 +355,7 @@ export function AccountForm({
 			const {
 				balanceError: nextBalanceError,
 				openingDateError: nextOpeningDateError,
-			} = isEditing ? {} : getOpeningEntryErrors(parsedBalance, openingDate);
+			} = isEditing ? {} : getOpeningEntryErrors(openingBalance, openingDate);
 
 			setNameError(nextNameError);
 			setAccountTypeError(nextAccountTypeError);
@@ -359,7 +387,7 @@ export function AccountForm({
 					accountTypeId: resolvedAccountTypeId,
 					date: openingDate,
 					name: normalizedName,
-					startingBalance: parsedBalance,
+					startingBalance: openingBalance,
 				});
 				if (!account) {
 					throw new Error("Account could not be loaded after creation");
@@ -383,7 +411,7 @@ export function AccountForm({
 		},
 		[
 			name,
-			startingBalance,
+			openingBalance,
 			openingDate,
 			resolvedAccountTypeId,
 			isEditing,
@@ -397,7 +425,7 @@ export function AccountForm({
 
 	return (
 		<>
-			<form className="flex flex-col gap-8" onSubmit={handleSubmit}>
+			<form className="flex flex-col gap-6" onSubmit={handleSubmit}>
 				<FieldGroup>
 					<Field data-invalid={Boolean(nameError)}>
 						<FieldLabel htmlFor="account-name">Account name</FieldLabel>
@@ -409,9 +437,6 @@ export function AccountForm({
 							placeholder="Everyday checking"
 							value={name}
 						/>
-						<FieldDescription>
-							Use the name you recognize from your bank or wallet.
-						</FieldDescription>
 						<FieldError>{nameError}</FieldError>
 					</Field>
 
@@ -429,43 +454,20 @@ export function AccountForm({
 					/>
 
 					{isEditing ? null : (
-						<Field data-invalid={Boolean(balanceError)}>
-							<FieldLabel htmlFor="starting-balance">
-								Opening balance ({defaultCurrency})
-							</FieldLabel>
-							<div className="relative">
-								<span
-									aria-hidden="true"
-									className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-foreground text-sm"
-								>
-									{getCurrencySymbol(defaultCurrency)}
-								</span>
-								<Input
-									aria-invalid={Boolean(balanceError)}
-									className={getBalanceInputClassName(
-										getCurrencySymbol(defaultCurrency)
-									)}
-									id="starting-balance"
-									inputMode="decimal"
-									onChange={changeBalance}
-									step="0.01"
-									type="number"
-									value={startingBalance}
-								/>
-							</div>
-							<FieldDescription>
-								Zero and negative balances are supported. This opening snapshot
-								cannot be edited later.
-							</FieldDescription>
-							<FieldError>{balanceError}</FieldError>
-						</Field>
-					)}
-					{isEditing ? null : (
-						<OpeningDateField
-							error={openingDateError}
-							onChange={changeOpeningDate}
-							value={openingDate}
-						/>
+						<>
+							<OpeningBalanceField
+								currency={defaultCurrency}
+								error={balanceError}
+								isOwed={isOwed}
+								onChange={changeBalance}
+								value={startingBalance}
+							/>
+							<OpeningDateField
+								error={openingDateError}
+								onChange={changeOpeningDate}
+								value={openingDate}
+							/>
+						</>
 					)}
 				</FieldGroup>
 
@@ -508,24 +510,17 @@ export function AccountForm({
 					</Alert>
 				) : null}
 
-				<div className="flex justify-end">
-					<Button
-						disabled={
-							isSubmitting ||
-							accountTypes === undefined ||
-							!resolvedAccountTypeId ||
-							(!isEditing && hasNoActiveAccountTypes)
-						}
-						type="submit"
-					>
-						{isSubmitting ? (
-							<LoaderCircle className="animate-spin" data-icon="inline-start" />
-						) : (
-							<Save data-icon="inline-start" />
-						)}
-						{isEditing ? "Save changes" : "Create account"}
-					</Button>
-				</div>
+				<SubmitButton
+					busyLabel={isEditing ? "Saving..." : "Creating..."}
+					icon={isEditing ? Save : Plus}
+					isDisabled={
+						accountTypes === undefined ||
+						!resolvedAccountTypeId ||
+						(!isEditing && hasNoActiveAccountTypes)
+					}
+					isSubmitting={isSubmitting}
+					label={isEditing ? "Save changes" : "Create account"}
+				/>
 			</form>
 
 			<AccountTypeEditorDialog

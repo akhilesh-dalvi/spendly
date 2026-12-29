@@ -94,7 +94,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("AccountForm", () => {
-	it("requires a non-whitespace name and creates an account with a negative opening balance", async () => {
+	it("requires a non-whitespace name and opens a debt below zero", async () => {
 		const user = userEvent.setup();
 		const onSuccess = vi.fn();
 		render(<AccountForm defaultCurrency="INR" onSuccess={onSuccess} />);
@@ -114,8 +114,11 @@ describe("AccountForm", () => {
 		).not.toBeInTheDocument();
 		await user.click(screen.getByRole("option", { name: "Credit" }));
 		expect(screen.getByText(LIABILITY_DESCRIPTION)).toBeVisible();
-		await user.clear(screen.getByLabelText("Opening balance (INR)"));
-		await user.type(screen.getByLabelText("Opening balance (INR)"), "-120.50");
+		// Typed as on a statement; money owed is kept as less than zero.
+		await user.type(screen.getByLabelText("Amount owed (INR)"), "120.50");
+		expect(
+			screen.getByLabelText("Amount owed (INR)")
+		).toHaveAccessibleDescription("Shows as -₹120.50 in your accounts.");
 		await user.click(screen.getByRole("button", { name: OPENING_DATE }));
 		await user.click(screen.getByRole("button", { name: PREVIOUS_DAY }));
 		await user.keyboard("{Escape}");
@@ -130,7 +133,7 @@ describe("AccountForm", () => {
 		expect(mocks.success).toHaveBeenCalledWith("Account created");
 	});
 
-	it("disables future days and requires a selection if the opening date is cleared", async () => {
+	it("disables future days, and keeps the opening date when it is picked again", async () => {
 		const user = userEvent.setup();
 		render(
 			<AccountForm
@@ -146,11 +149,14 @@ describe("AccountForm", () => {
 		await user.click(
 			within(screen.getByRole("grid")).getByRole("button", { name: TODAY_DAY })
 		);
-		await user.keyboard("{Escape}");
+		expect(screen.queryByRole("grid")).toBeNull();
+		expect(trigger).toHaveAccessibleName(TODAY_DAY);
 		await user.click(screen.getByRole("button", { name: "Create account" }));
-		expect(trigger).toHaveAttribute("aria-invalid", "true");
-		expect(screen.getByText("Enter an opening date.")).toBeVisible();
-		expect(mocks.create).not.toHaveBeenCalled();
+		await waitFor(() =>
+			expect(mocks.create).toHaveBeenCalledWith(
+				expect.objectContaining({ date: TODAY })
+			)
+		);
 	});
 
 	it("disables loading and unavailable types, provides management navigation and validates forced submission", async () => {
@@ -238,9 +244,7 @@ describe("AccountForm", () => {
 		render(<AccountForm defaultCurrency="USD" onSuccess={vi.fn()} />);
 		await user.type(screen.getByLabelText("Account name"), "Cash");
 		await user.click(screen.getByRole("button", { name: "Create account" }));
-		expect(
-			screen.getByRole("button", { name: "Create account" })
-		).toBeDisabled();
+		expect(screen.getByRole("button", { name: "Creating..." })).toBeDisabled();
 		expect(mocks.create).toHaveBeenCalledWith({
 			accountTypeId: checking._id,
 			date: TODAY,
