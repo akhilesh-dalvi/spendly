@@ -267,6 +267,65 @@ describe("web account queries and ledger", () => {
 		).toEqual(transactions.map((transaction) => transaction._id));
 	});
 
+	it("names the other account of each transfer, following renames and archiving", async () => {
+		const { owner, accountType } = await setup();
+		const createAccount = (name: string) =>
+			owner.mutation(api.accounts.create, {
+				accountTypeId: accountType._id,
+				name,
+				startingBalance: 100,
+			});
+		const wallet = await createAccount("Wallet");
+		const savings = await createAccount("Savings");
+		await owner.mutation(api.accounts.transfer, {
+			amount: 10,
+			fromAccountId: wallet._id,
+			note: "Emergency fund",
+			toAccountId: savings._id,
+		});
+		await owner.mutation(api.accounts.update, {
+			accountId: savings._id,
+			name: "Rainy day",
+		});
+		await owner.mutation(api.accounts.archive, {
+			accountId: savings._id,
+			isArchived: true,
+		});
+		const readOthers = async (accountId: typeof wallet._id) => {
+			const [web, cli] = await Promise.all([
+				owner.query(api.accounts.listTransactionsPaginated, {
+					accountId,
+					paginationOpts: { cursor: null, numItems: 10 },
+				}),
+				owner.query(api.cli.v1.accounts.listTransactions, { accountId }),
+			]);
+			return {
+				cli: cli.items.map((entry) => [entry.type, entry.otherAccount]),
+				web: web.page.map((entry) => [entry.type, entry.otherAccount]),
+			};
+		};
+		expect(await readOthers(wallet._id)).toEqual({
+			cli: [
+				["transfer_out", { id: savings._id, name: "Rainy day" }],
+				["opening_balance", undefined],
+			],
+			web: [
+				["transfer_out", { _id: savings._id, name: "Rainy day" }],
+				["opening_balance", undefined],
+			],
+		});
+		expect(await readOthers(savings._id)).toEqual({
+			cli: [
+				["transfer_in", { id: wallet._id, name: "Wallet" }],
+				["opening_balance", undefined],
+			],
+			web: [
+				["transfer_in", { _id: wallet._id, name: "Wallet" }],
+				["opening_balance", undefined],
+			],
+		});
+	});
+
 	it("rejects invalid limits and foreign ledger reads, and transfers in the preferred currency", async () => {
 		const { owner, stranger, accountType } = await setup();
 		const usd = await owner.mutation(api.accounts.create, {
