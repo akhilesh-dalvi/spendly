@@ -20,8 +20,7 @@ import { toast } from "sonner";
 import { BudgetSummary } from "@/components/budget-summary";
 import { CategoryForm } from "@/components/category-form";
 import { ExpenseForm } from "@/components/expense-form";
-import { ExpenseLimitNotice } from "@/components/expense-limit-notice";
-import { ExpenseTable } from "@/components/expense-table";
+import { ExpenseList } from "@/components/expense-list";
 import { Loader } from "@/components/loader";
 import { StatusBadge } from "@/components/status-badge";
 import {
@@ -50,10 +49,8 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
-import { SearchInput } from "@/components/ui/search-input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCurrency } from "@/hooks/use-currency";
-import { useSavedSearch } from "@/hooks/use-saved-search";
 
 interface HistoricalSpent {
 	amount: number;
@@ -305,8 +302,7 @@ function CategoryTransactions({
 	categoryName: string;
 	expenses: CategoryExpenses;
 }) {
-	const [search, setSearch] = useSavedSearch(`category:${categoryId}`);
-	const clearSearch = useCallback(() => setSearch(""), [setSearch]);
+	const scope = useMemo(() => ({ categoryId }), [categoryId]);
 	const [isAdding, setIsAdding] = useState(false);
 	const finishAdding = useCallback(() => setIsAdding(false), []);
 	return (
@@ -331,23 +327,11 @@ function CategoryTransactions({
 					</DialogContent>
 				</Dialog>
 			</div>
-			<ExpenseLimitNotice count={expenses.length}>
-				Showing up to 500 of the most recently added expenses. Amounts spent and
-				left cover these expenses only.
-			</ExpenseLimitNotice>
 			{expenses.length > 0 ? (
-				<ExpenseTable
-					expenses={expenses}
-					onClearSearch={clearSearch}
-					search={search}
-					showCategory={false}
-					toolbar={
-						<SearchInput
-							onValueChange={setSearch}
-							placeholder="Search transactions..."
-							value={search}
-						/>
-					}
+				<ExpenseList
+					limitNotice="Showing up to 500 of the most recently added expenses. Amounts spent and left cover these expenses only."
+					path={`/categories/${categoryId}`}
+					scope={scope}
 				/>
 			) : (
 				<EmptyState

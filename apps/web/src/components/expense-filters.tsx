@@ -53,6 +53,12 @@ export interface ExpenseFilterOptions {
 	tags: NamedOption[];
 }
 
+/** What a list is limited to already, so there is nothing to choose. */
+export interface ExpenseScope {
+	categoryId?: Id<"categories">;
+	cycleId?: Id<"expense_cycles">;
+}
+
 type ChangeFilters = (change: Partial<ExpenseFilterValues>) => void;
 
 interface FilterProps<TOption, TValue> {
@@ -256,11 +262,13 @@ export function ExpenseFilters({
 	onChange,
 	onClear,
 	options,
+	scope,
 	values,
 }: {
 	onChange: ChangeFilters;
 	onClear: () => void;
 	options: ExpenseFilterOptions;
+	scope: ExpenseScope;
 	values: ExpenseFilterValues;
 }) {
 	const isFiltered = [
@@ -273,17 +281,22 @@ export function ExpenseFilters({
 	].some(Boolean);
 	return (
 		<>
-			<CycleFilter
-				onChange={onChange}
-				options={options.cycles}
-				value={values.cycleId}
-			/>
-			<CategoryFilter
-				hasCycle={values.cycleId !== ""}
-				onChange={onChange}
-				options={options.categories}
-				value={values.categoryId}
-			/>
+			{/* A category belongs to one cycle, so it settles both. */}
+			{scope.cycleId || scope.categoryId ? null : (
+				<CycleFilter
+					onChange={onChange}
+					options={options.cycles}
+					value={values.cycleId}
+				/>
+			)}
+			{scope.categoryId ? null : (
+				<CategoryFilter
+					hasCycle={Boolean(scope.cycleId ?? values.cycleId)}
+					onChange={onChange}
+					options={options.categories}
+					value={values.categoryId}
+				/>
+			)}
 			<DateFilter onChange={onChange} value={values} />
 			<AccountFilter
 				onChange={onChange}
