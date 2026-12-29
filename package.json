@@ -52,8 +52,8 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
-    "@modelcontextprotocol/client": "2.4.0",
-    "@modelcontextprotocol/server": "2.4.0",
+    "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "@spendly/config": "workspace:*",
     "knip": "6.57.0",
     "lefthook": "2.3.3",
