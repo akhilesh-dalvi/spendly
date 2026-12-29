@@ -401,6 +401,7 @@ describe("AccountDetailPage", () => {
 
 	it("shows the ledger in order, naming entries without a note by their type", async () => {
 		const user = userEvent.setup();
+		queryValues({ ...account, currentBalance: 65 });
 		mocks.paginated.mockReturnValue({
 			loadMore: mocks.loadMore,
 			results,
@@ -477,6 +478,7 @@ describe("AccountDetailPage", () => {
 	it("lists the ledger on phones without a sort menu", async () => {
 		vi.stubGlobal("innerWidth", 390);
 		try {
+			queryValues({ ...account, currentBalance: 65 });
 			mocks.paginated.mockReturnValue({
 				loadMore: mocks.loadMore,
 				results,
@@ -595,15 +597,31 @@ describe("AccountDetailPage", () => {
 		}
 	);
 
-	it("stresses no balance when a later entry was added for an earlier day", async () => {
+	it("adds balances up by date when an entry was added later for an earlier day", async () => {
 		queryValues({ ...account, currentBalance: 60 });
-		showLedger([
-			results[0],
-			{ ...results[1], _id: "backdated", amount: -5, balanceAfter: 60 },
-			results[2],
+		const backdated = {
+			...results[1],
+			_id: "backdated",
+			amount: -5,
+			balanceAfter: 60,
+			note: "Parking",
+		};
+		showLedger([results[0], backdated, results[1], results[2]]);
+		const { unmount } = await renderPage();
+		expect(entries()).toEqual([
+			"1Jan 3, 2026Transfer outTransfer out-$5.00$60.00",
+			"2Jan 2, 2026ParkingExpense-$5.00$65.00",
+			"3Jan 2, 2026GroceriesExpense-$10.00$70.00",
+			"4Jan 1, 2026Opening balanceOpening balance+$80.00$80.00",
 		]);
-		await renderPage();
+		expect(screen.getAllByText("$60.00").at(-1)).toHaveClass("font-semibold");
 		expect(screen.getByText("$65.00")).not.toHaveClass("font-semibold");
+		unmount();
+		await renderPage("?type=expense");
+		expect(entries()).toEqual([
+			expect.stringContaining("$65.00"),
+			expect.stringContaining("$70.00"),
+		]);
 	});
 
 	it("offers a way back when nothing matches", async () => {
