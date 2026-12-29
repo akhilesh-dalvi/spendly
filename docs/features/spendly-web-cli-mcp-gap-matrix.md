@@ -58,7 +58,7 @@ Deferred: 49 · —: 51.** These count affected feature rows, not unique tasks;
 summary gap/release rows are not added again. Validation is still required after
 code changes; the nine 🧪 rows are specifically validation-only work.
 
-**Original P1 sequence: 21/23 locally complete — F001 (`0aa6ec2`), F002 (`b43a3da`), F003 (`af9bf56`), F004 (read-only scope), F005 (read-only browsing), F008 (read-only comparison), F023 (read-only filtered totals), F027 (known-currency creation verification), F028 (known-currency edit verification), F039 (known-currency deletion verification), F040 (recorded expense provenance verification), F050 (known-currency cycle-plan copy/override verification), F052 (individual copied-plan clearing verification), F058 (cycle category details verification), F060 (category budget metrics verification), F079 (read-only account detail verification), F082 (recorded account and ledger provenance), F083 (known-currency account creation verification), F084 (chosen opening date and CLI timezone fix), F088 (known-currency reconciliation, approval disclosure and CLI timezone fix), F089 (known-currency transfers, approval disclosure and CLI timezone fix); 2 remaining.**
+**Original P1 sequence: 22/23 locally complete — F001 (`0aa6ec2`), F002 (`b43a3da`), F003 (`af9bf56`), F004 (read-only scope), F005 (read-only browsing), F008 (read-only comparison), F023 (read-only filtered totals), F027 (known-currency creation verification), F028 (known-currency edit verification), F039 (known-currency deletion verification), F040 (recorded expense provenance verification), F050 (known-currency cycle-plan copy/override verification), F052 (individual copied-plan clearing verification), F058 (cycle category details verification), F060 (category budget metrics verification), F079 (read-only account detail verification), F082 (recorded account and ledger provenance), F083 (known-currency account creation verification), F084 (chosen opening date and CLI timezone fix), F088 (known-currency reconciliation, approval disclosure and CLI timezone fix), F089 (known-currency transfers, approval disclosure and CLI timezone fix), F109 (preferred-currency disclosure); 1 remaining.**
 A **✅ Local complete** marker means the agreed feature slice is implemented,
 reviewed and committed. It does not complete shared gaps such as G01 or claim
 rollout, unrestricted legacy-data compatibility, or actual-host acceptance.
@@ -68,7 +68,7 @@ sequentially. Any item-specific thread must reuse that existing P1 checkout,
 not create another worktree. Explain the next user flow first, wait for approval
 before implementation, and commit only the current item's changes when asked.
 Update the local-completion markers without treating host validation as complete.
-Next in the original sequence: **P1 22/23 — F109**.
+Next in the original sequence: **P1 23/23 — F149**.
 
 Historical Web/CLI deferrals remain documented. These are proposed planning
 decisions, not permission to implement, deploy, publish or change live records.
@@ -80,9 +80,10 @@ decisions, not permission to implement, deploy, publish or change live records.
   reviewed compatibility path for existing accounts/history and compatible
   evidence on new writes. Never infer historical currency from today's preference
   or silently convert it.
-- [ ] **G02: Make currency-change effects truthful everywhere.** Update the
-  behavior/disclosure for native labels, future defaults and preserved recorded
-  amounts consistently.
+- [ ] **G02: Make currency-change effects truthful everywhere.** F109 fixes the
+  local MCP preference disclosure for native labels, future defaults and
+  preserved recorded amounts. Actual-host acceptance is not yet verified;
+  existing-money interoperability remains G01.
 - [ ] **G06: Finish revision/provenance coverage.** Update remaining native writers;
   retain raw snapshot checks and refuse stale cross-surface overwrites.
 - [ ] **G11: Add the missing Web/CLI timezone setting.** Expose the shared stored
@@ -181,7 +182,7 @@ operational rollout. Existing implemented capabilities are not tasks to rebuild.
 | ID | Work | Gap / difference | Web | CLI | MCP / work remaining |
 | --- | --- | --- | --- | --- | --- |
 | G01 | P1 | Recorded money / existing-data interoperability | Preferred currency labels existing values without conversion. | Same preferred-label model; native accounts do not store per-account currency. | Requires recorded account/expense/plan/ledger units. Existing accounts/history can be unknown or block money operations/reports. Reconcile the product contract and historical evidence without guessing units, converting implicitly, or weakening validation. |
-| G02 | P1 | Currency-change disclosure | Existing displays follow the shared preference. | Existing displays follow the shared preference. | Notice says future defaults only. Recorded MCP data is not rewritten, but changing the shared preference still changes Web/CLI labels. Disclosure/behavior must explain both effects. |
+| G02 | P1 | Currency-change disclosure | Native confirmation explains the new label without conversion. | Native preview explains the new label without conversion. | F109 locally verifies that MCP explains native label changes, future defaults and unchanged recorded units before commit and in status. Actual-host acceptance is open; no G01 money compatibility change. |
 | G03 | P2 | Broad expense text search | Searches displayed fields within loaded/capped results. | Native search matches date, description, category and account names. | Native query matches notes only; other fields require selectors/additional discovery rather than equivalent text search. |
 | G04 | P2 | Atomic new tags + expense save | Inline tag creation saves immediately, separately from the expense. | Guided new-tag drafts save with the expense. | Tag creation and expense creation/edit are separate operations; failed/abandoned expense can leave the tag. Web also lacks the CLI atomic guarantee. |
 | G05 | P3 | Atomic multi-category creation | Several category drafts can save together. | One category per command. | One category per preparation; multi-operation commit permits partial success. Repeating calls does not supply the Web atomic guarantee. |
@@ -378,7 +379,7 @@ G01/G06 where stored evidence or metadata is absent.
 | ID | Work | Feature | Web | CLI | MCP | Gap / equivalence note |
 | --- | --- | --- | --- | --- | --- | --- |
 | F108 | — | Read preferred currency | ✅ | ✅ | Code | Context/preferences expose the saved currency. Sources P. |
-| F109 | P1 | Change preferred currency | ✅ | ✅ | Partial | Writes the shared preference, but MCP's future-default notice does not describe Web/CLI historical label changes. G02. Sources P/U. |
+| F109 | P1 · ✅ local scope | Change preferred currency | ✅ | ✅ | Code† | MCP preparation and saved-status notices explain that Web/CLI can show the same amounts with the new label without converting them. [SDK/HTTP coverage](../../packages/backend/convex/mcp/report-http.test.ts) verifies INR → USD readback, unchanged recorded INR and unknown units, a new unassigned expense using USD, stale-preparation refusal, and full/compact same-ID recovery. No migration or change to native financial behavior. All 2,054 backend tests, backend types, 21 focused Web/CLI tests and scoped lint passed; repository lint still blocks `check:pr`. G01, actual-host acceptance and rollout stay open. Sources P/U. |
 | F110 | Deferred | Choose Light/Dark/System web theme | ✅ | ❌ | N/A | Web theme preference; host theme is not an MCP financial permission. |
 
 ### Onboarding

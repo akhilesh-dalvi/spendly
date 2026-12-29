@@ -4,12 +4,16 @@ import { z } from "zod";
 import { commitIndividually } from "./batches";
 import { safeErrorCode } from "./errors";
 import {
+	PREFERENCE_CURRENCY_DISCLOSURE,
 	type PreferenceInput,
 	preferenceBatchInputSchema,
 	preferenceOperationIdSchema,
 	preferenceReceiptSchema,
 	preferenceStatusReceiptSchema,
 	preparePreferencesSchema,
+	presentedPreferenceReceiptSchema,
+	presentedPreferenceStatusSchema,
+	presentPreferenceReceipt,
 } from "./preferenceContracts";
 import {
 	categoryReportInputSchema,
@@ -189,16 +193,17 @@ export function registerPreferenceTools(
 		"spendly_prepare_preferences",
 		{
 			annotations: { ...writeAnnotations, idempotentHint: false },
-			description:
-				"Prepare an explicit supported currency and/or IANA timezone preference change with the current preferencesRevision. Requires ordinary create/edit scope, not high-impact consent. Omitted fields remain unchanged; timezone:null explicitly clears the saved timezone so relative dates must ask again. Review the resolved proposal before commit, within preparedExpiresAt (ten minutes); expiresAt is the separate thirty-day receipt-retention deadline. Currency changes affect future defaults ONLY: no conversion, account-unit relabeling, expense/plan snapshot rewriting or ledger/history migration occurs. Timezone changes do not move recorded dates. Unchanged legacy fields retain their exact stored values. No account/default/name/email/onboarding changes. Preparation allocates a server-issued ID without changing preferences; uncertain commits must use SAME-ID status/retry rather than replacement preparation.",
+			description: `Prepare an explicit supported currency and/or IANA timezone preference change with the current preferencesRevision. Requires ordinary create/edit scope, not high-impact consent. Omitted fields remain unchanged; timezone:null explicitly clears the saved timezone so relative dates must ask again. Review the resolved proposal before commit, within preparedExpiresAt (ten minutes); expiresAt is the separate thirty-day receipt-retention deadline. For a currency change, show the user the exact change and its effects before committing. ${PREFERENCE_CURRENCY_DISCLOSURE} Timezone changes do not move recorded dates. Unchanged legacy fields retain their exact stored values. No account/default/name/email/onboarding changes. Preparation allocates a server-issued ID without changing preferences; uncertain commits must use SAME-ID status/retry rather than replacement preparation.`,
 			inputSchema: preparePreferencesSchema,
-			outputSchema: preferenceReceiptSchema,
+			outputSchema: presentedPreferenceReceiptSchema,
 			title: "Prepare approved currency/timezone preferences",
 		},
 		async (input) => {
 			try {
 				return result(
-					preferenceReceiptSchema.parse(await backend.prepare(input))
+					presentPreferenceReceipt(
+						preferenceReceiptSchema.parse(await backend.prepare(input))
+					)
 				);
 			} catch (error) {
 				return failure(error, helpUrl);
@@ -238,16 +243,18 @@ export function registerPreferenceTools(
 		{
 			annotations: readonlyAnnotations,
 			description:
-				"Read your saved preference proposal and immutable result after lost responses or reconnect, including current read-only access. Never retries or creates an operation. Invalid/oversized legacy proposal detail may be explicitly omitted while validated outcome metadata remains available. Receipts last 30 days; missing/expired does not prove no write occurred. This namespace is separate from the original timezone-only foundation tool.",
+				"Read your saved preference proposal and original outcome after lost responses or reconnect, including current read-only access. Use the returned notice to explain the effects, and read fresh context for the current preference. Never retries or creates an operation. Invalid/oversized legacy proposal detail may be explicitly omitted while validated outcome metadata remains available. Receipts last 30 days; missing/expired does not prove no write occurred. This namespace is separate from the original timezone-only foundation tool.",
 			inputSchema: z.strictObject({ operationId: preferenceOperationIdSchema }),
-			outputSchema: preferenceStatusReceiptSchema,
+			outputSchema: presentedPreferenceStatusSchema,
 			title: "Recover preference operation receipt",
 		},
 		async ({ operationId }) => {
 			try {
 				return result(
-					preferenceStatusReceiptSchema.parse(
-						await backend.receipt(operationId)
+					presentPreferenceReceipt(
+						preferenceStatusReceiptSchema.parse(
+							await backend.receipt(operationId)
+						)
 					)
 				);
 			} catch (error) {

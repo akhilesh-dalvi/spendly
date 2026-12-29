@@ -11,13 +11,18 @@ import type { Id } from "../_generated/dataModel";
 import { forEachSequential } from "../lib/async";
 import schema from "../schema";
 import { modules } from "../test.setup";
+import { accountLedgerPageSchema } from "./accountReadContracts";
 import { categoryDetailSchema } from "./categoryReadContracts";
 import type { CycleMoneyReview } from "./cycleMoneyReviewContracts";
-import { expensePageSchema } from "./expenseReadContracts";
+import { expenseDetailSchema, expensePageSchema } from "./expenseReadContracts";
+import {
+	expenseWriteBatchResultSchema,
+	expenseWriteReceiptSchema,
+} from "./expenseWriteContracts";
 import { sha256 } from "./oauth";
 import {
-	preferenceReceiptSchema,
-	preferenceStatusReceiptSchema,
+	presentedPreferenceReceiptSchema,
+	presentedPreferenceStatusSchema,
 } from "./preferenceContracts";
 import {
 	categoryReportSchema,
@@ -30,7 +35,11 @@ import {
 const RESOURCE = "https://some.convex.site/mcp";
 afterEach(() => vi.unstubAllEnvs());
 // Local real SDK/facade/private functions with synthetic identities, not actual host acceptance.
-const fixture = async (reports = true, preferences = true) => {
+const fixture = async (
+	reports = true,
+	preferences = true,
+	currency = "USD"
+) => {
 	vi.stubEnv("SPENDLY_MCP_RESOURCE_URL", RESOURCE);
 	vi.stubEnv("SPENDLY_WEB_URL", "https://spendly.test");
 	for (const phase of [
@@ -53,7 +62,7 @@ const fixture = async (reports = true, preferences = true) => {
 		const userId = await ctx.db.insert("users", {
 			clerkId: "report-sdk-owner",
 			createdAt: Date.now(),
-			currency: "USD",
+			currency,
 			email: "fixture@example.test",
 			timezone: "UTC",
 		});
@@ -113,7 +122,7 @@ const fixture = async (reports = true, preferences = true) => {
 			isHidden: true,
 			name: "Food",
 			order: 0,
-			planCurrencySnapshot: "USD",
+			planCurrencySnapshot: currency,
 			plannedAmount: 0.1,
 			userId,
 		});
@@ -122,7 +131,7 @@ const fixture = async (reports = true, preferences = true) => {
 			cycleId,
 			name: " food ",
 			order: 1,
-			planCurrencySnapshot: "USD",
+			planCurrencySnapshot: currency,
 			plannedAmount: 0,
 			userId,
 		});
@@ -138,7 +147,7 @@ const fixture = async (reports = true, preferences = true) => {
 			cycleId: nextCycleId,
 			name: "Food",
 			order: 0,
-			planCurrencySnapshot: "USD",
+			planCurrencySnapshot: currency,
 			plannedAmount: 0.5,
 			userId,
 		});
@@ -153,7 +162,7 @@ const fixture = async (reports = true, preferences = true) => {
 			amount: 0.2,
 			categoryId,
 			createdAt: Date.now(),
-			currencySnapshot: "USD",
+			currencySnapshot: currency,
 			cycleId,
 			date: "2026-01-10",
 			spentOn: "Lunch",
@@ -162,7 +171,7 @@ const fixture = async (reports = true, preferences = true) => {
 		await ctx.db.insert("expenses", {
 			amount: 0.1,
 			createdAt: Date.now(),
-			currencySnapshot: "USD",
+			currencySnapshot: currency,
 			cycleId,
 			date: "2026-01-11",
 			userId,
@@ -171,7 +180,7 @@ const fixture = async (reports = true, preferences = true) => {
 			amount: 0.1,
 			categoryId: duplicateCategoryId,
 			createdAt: Date.now(),
-			currencySnapshot: "USD",
+			currencySnapshot: currency,
 			date: "2026-01-12",
 			userId,
 		});
@@ -179,7 +188,7 @@ const fixture = async (reports = true, preferences = true) => {
 			amount: 0.3,
 			categoryId: nextCategoryId,
 			createdAt: Date.now(),
-			currencySnapshot: "USD",
+			currencySnapshot: currency,
 			cycleId: nextCycleId,
 			date: "2026-02-10",
 			userId,
@@ -187,7 +196,7 @@ const fixture = async (reports = true, preferences = true) => {
 		await ctx.db.insert("expenses", {
 			amount: 0.1,
 			createdAt: Date.now(),
-			currencySnapshot: "USD",
+			currencySnapshot: currency,
 			cycleId: nextCycleId,
 			date: "2026-02-11",
 			userId,
@@ -203,7 +212,7 @@ const fixture = async (reports = true, preferences = true) => {
 		const accountId = await ctx.db.insert("accounts", {
 			accountTypeId,
 			createdAt: Date.now(),
-			currency: "USD",
+			currency,
 			currentBalance: 2,
 			name: "Cash",
 			startingBalance: 2,
@@ -214,12 +223,13 @@ const fixture = async (reports = true, preferences = true) => {
 			amount: 2,
 			balanceAfter: 2,
 			createdAt: Date.now(),
-			currencySnapshot: "USD",
+			currencySnapshot: currency,
 			date: "2026-01-01",
 			type: "opening_balance",
 			userId,
 		});
 		return {
+			accountId,
 			categoryId,
 			cycleId,
 			duplicateCategoryId,
@@ -255,16 +265,21 @@ const fixture = async (reports = true, preferences = true) => {
 			ledger: await ctx.db.query("account_transactions").collect(),
 			plans: await ctx.db.query("categories").collect(),
 		}));
-	return { t, ...ids, connect, money };
+	const owner = t.withIdentity({ subject: "report-sdk-owner" });
+	return { t, ...ids, connect, money, owner };
 };
+const callStructured = async (
+	client: Client,
+	name: string,
+	args: Record<string, unknown>
+) => (await client.callTool({ arguments: args, name })).structuredContent;
 const prepare = async (client: Client, input: Record<string, unknown>) =>
-	preferenceReceiptSchema.parse(
-		(
-			await client.callTool({
-				arguments: input,
-				name: "spendly_prepare_preferences",
-			})
-		).structuredContent
+	presentedPreferenceReceiptSchema.parse(
+		await callStructured(client, "spendly_prepare_preferences", input)
+	);
+const preferenceStatus = async (client: Client, operationId: string) =>
+	presentedPreferenceStatusSchema.parse(
+		await callStructured(client, "spendly_preferences_status", { operationId })
 	);
 const summaries = z.strictObject({
 	results: z.array(
@@ -1439,7 +1454,7 @@ describe("Phase 9 report and preference SDK integration", () => {
 			await client.close();
 		}
 	});
-	it("changes future defaults only, clears timezone explicitly and recovers original preference results", async () => {
+	it("discloses native label changes before saving and on recovery without changing recorded money", async () => {
 		const f = await fixture();
 		const client = await f.connect("write");
 		try {
@@ -1449,6 +1464,21 @@ describe("Phase 9 report and preference SDK integration", () => {
 				expectedRevision: 1,
 				timezone: null,
 			});
+			const { notice } = proposed.proposal;
+			const labelChange =
+				"Web and CLI can show existing amounts with the new label";
+			expect(notice).toContain(labelChange);
+			expect(notice).toContain("No amounts are converted or recalculated");
+			expect(notice).toContain("unknown currencies stay unknown");
+			expect(client.getInstructions()).toContain(labelChange);
+			expect(client.getInstructions()).toContain(
+				"Before committing a currency change"
+			);
+			const { tools } = await client.listTools();
+			expect(
+				tools.find((tool) => tool.name === "spendly_prepare_preferences")
+					?.description
+			).toContain(labelChange);
 			const saved = await commit(client, proposed.operationId);
 			expect(saved).toMatchObject({ state: "committed" });
 			expect(await f.money()).toEqual(before);
@@ -1488,8 +1518,15 @@ describe("Phase 9 report and preference SDK integration", () => {
 				expectedRevision: 2,
 				timezone: "Europe/Paris",
 			});
-			await f.t.run(async (ctx) => {
-				await ctx.db.patch(f.userId, { currency: "JPY" });
+			const nextCurrency = { currency: "JPY" } as const;
+			const preview = await f.owner.query(
+				api.cli.v1.settings.previewCurrency,
+				nextCurrency
+			);
+			await f.owner.mutation(api.cli.v1.settings.setCurrency, {
+				...nextCurrency,
+				expectedEditSnapshot: preview.editSnapshot,
+				idempotencyKey: "newer-currency-choice",
 			});
 			expect(await commit(client, stale.operationId)).toMatchObject({
 				errorCode: "REVISION_CONFLICT",
@@ -1498,18 +1535,22 @@ describe("Phase 9 report and preference SDK integration", () => {
 			expect(await commit(client, proposed.operationId)).toEqual(saved);
 			const reader = await f.connect("read");
 			try {
-				const recovered = preferenceStatusReceiptSchema.parse(
-					(
-						await reader.callTool({
-							arguments: { operationId: proposed.operationId },
-							name: "spendly_preferences_status",
-						})
-					).structuredContent
-				);
-				expect(recovered.result).toMatchObject({ changed: true, revision: 2 });
+				const recovered = await preferenceStatus(reader, proposed.operationId);
+				expect(recovered.result).toMatchObject({
+					changed: true,
+					notice,
+					revision: 2,
+				});
 				expect(
-					preferenceReceiptSchema.parse(recovered).proposal.after
-				).toMatchObject({ currency: "EUR", timezone: null });
+					await callStructured(reader, "spendly_context", {})
+				).toMatchObject({
+					currency: "JPY",
+					preferencesRevision: 2,
+					timezone: null,
+				});
+				const { proposal } = presentedPreferenceReceiptSchema.parse(recovered);
+				expect(proposal).toEqual(proposed.proposal);
+				expect(proposal.after).toEqual({ currency: "EUR", timezone: null });
 				await expect(
 					reader.callTool({
 						arguments: { currency: "USD", expectedRevision: 2 },
@@ -1522,6 +1563,210 @@ describe("Phase 9 report and preference SDK integration", () => {
 			expect(await f.money()).toEqual(before);
 		} finally {
 			await client.close();
+		}
+	});
+});
+
+describe("F109 preferred currency across surfaces", () => {
+	it("changes Web and CLI labels from INR to USD while preserving recorded and unknown MCP money", async () => {
+		const f = await fixture(true, true, "INR");
+		const unknownId = await f.t.run(async ({ db }) =>
+			db.insert("expenses", {
+				amount: 0.125,
+				createdAt: Date.now(),
+				date: "2026-01-15",
+				userId: f.userId,
+			})
+		);
+		const client = await f.connect("write");
+		try {
+			const readNative = () =>
+				Promise.all([
+					f.owner.query(api.accounts.getSummary, {}),
+					f.owner.query(api.cli.v1.accounts.get, { accountId: f.accountId }),
+				]);
+			const before = await f.money();
+			expect(await readNative()).toMatchObject([
+				{ totals: [{ currency: "INR", total: 2 }] },
+				{ currency: "INR", currentBalance: 2, startingBalance: 2 },
+			]);
+			const proposal = await prepare(client, {
+				currency: "USD",
+				expectedRevision: 1,
+			});
+			expect(proposal.proposal).toMatchObject({
+				after: { currency: "USD", timezone: "UTC" },
+				before: { currency: "INR", timezone: "UTC" },
+			});
+			expect(await callStructured(client, "spendly_context", {})).toMatchObject(
+				{
+					currency: "INR",
+					preferencesRevision: 1,
+				}
+			);
+			expect(await commit(client, proposal.operationId)).toMatchObject({
+				state: "committed",
+			});
+			expect(await callStructured(client, "spendly_context", {})).toMatchObject(
+				{
+					currency: "USD",
+					preferencesRevision: 2,
+					timezone: "UTC",
+				}
+			);
+			expect(await readNative()).toMatchObject([
+				{ totals: [{ currency: "USD", total: 2 }] },
+				{ currency: "USD", currentBalance: 2, startingBalance: 2 },
+			]);
+			expect(await f.money()).toEqual(before);
+			const cash = accountLedgerPageSchema.parse(
+				await callStructured(client, "spendly_account_ledger", {
+					accountId: f.accountId,
+				})
+			);
+			expect(cash).toMatchObject({
+				account: { currency: "INR", currentBalance: 2, openingBalance: 2 },
+				entries: [{ amount: 2, balanceAfter: 2, currency: "INR" }],
+			});
+			const cycle = cycleReportSchema.parse(
+				await callStructured(client, "spendly_cycle_report", {
+					cycleId: f.cycleId,
+					referenceDate: "2026-01-15",
+				})
+			);
+			expect(cycle.totals.groups).toMatchObject([
+				{ currency: "INR", planned: 0.1, spent: 0.4 },
+			]);
+			const { expense } = expenseDetailSchema.parse(
+				await callStructured(client, "spendly_get_expense", {
+					expenseId: unknownId,
+				})
+			);
+			expect(expense).toMatchObject({
+				amount: 0.125,
+				currency: null,
+				moneyStatus: "unknown",
+			});
+		} finally {
+			await client.close();
+		}
+	});
+
+	it("uses USD on a fresh unassigned expense, not on the old proposal or a recorded INR account", async () => {
+		const f = await fixture(true, true, "INR");
+		vi.stubEnv("SPENDLY_MCP_EXPENSE_WRITES_ENABLED", "true");
+		const client = await f.connect("write");
+		try {
+			const prepareExpense = async (accountId: string | null) =>
+				expenseWriteReceiptSchema.parse(
+					await callStructured(client, "spendly_prepare_expense_create", {
+						accountId,
+						amount: 1.25,
+						categoryId: null,
+						cycleId: null,
+						date: "2026-01-15",
+					})
+				);
+			const commitExpense = async (operationId: string) =>
+				expenseWriteBatchResultSchema.parse(
+					await callStructured(client, "spendly_commit_expense_operations", {
+						operations: [{ operationId }],
+					})
+				).results[0];
+			const outdated = await prepareExpense(null);
+			expect(outdated.proposal).toMatchObject({
+				currency: "INR",
+				sources: { currency: "user_default" },
+			});
+			const change = await prepare(client, {
+				currency: "USD",
+				expectedRevision: 1,
+			});
+			expect(await commit(client, change.operationId)).toMatchObject({
+				state: "committed",
+			});
+			const prior = await f.money();
+			expect(await commitExpense(outdated.operationId)).toMatchObject({
+				errorCode: "REVISION_CONFLICT",
+				state: "failed",
+			});
+			expect(await f.money()).toEqual(prior);
+			const assigned = await prepareExpense(f.accountId);
+			expect(assigned.proposal).toMatchObject({
+				currency: "INR",
+				sources: { currency: "account" },
+			});
+			const fresh = await prepareExpense(null);
+			expect(fresh.proposal).toMatchObject({
+				currency: "USD",
+				sources: { currency: "user_default" },
+			});
+			const saved = await commitExpense(fresh.operationId);
+			if (saved?.state !== "committed" || !saved.result) {
+				throw new Error("Expected a saved expense");
+			}
+			expect(saved.result.ledgerTransactionId).toBeNull();
+			const { expense } = expenseDetailSchema.parse(
+				await callStructured(client, "spendly_get_expense", {
+					expenseId: saved.result.expenseId,
+				})
+			);
+			expect(expense).toMatchObject({
+				amount: 1.25,
+				currency: "USD",
+				currencySource: "expense_snapshot",
+			});
+		} finally {
+			await client.close();
+		}
+	});
+
+	it("discloses the same effects when a read-only client recovers a compact saved receipt", async () => {
+		const f = await fixture();
+		const writer = await f.connect("write");
+		try {
+			const { operationId, proposal } = await prepare(writer, {
+				currency: "EUR",
+				expectedRevision: 1,
+			});
+			expect(await commit(writer, operationId)).toMatchObject({
+				state: "committed",
+			});
+			const storedNotice = await f.t.run(async ({ db }) => {
+				const stored = await db
+					.query("mcp_preference_operations")
+					.withIndex("by_operationId", (q) => q.eq("operationId", operationId))
+					.unique();
+				if (!stored) {
+					throw new Error("Expected a saved preference operation");
+				}
+				// An old proposal that still fits storage but fails full receipt admission.
+				await db.patch(stored._id, {
+					proposal: { ...stored.proposal, afterRevision: 0 },
+				});
+				return stored.proposal.notice;
+			});
+			// Applying the notice on the wire must not exceed the stored receipt budget.
+			const noticeBytes = (notice: string) =>
+				new TextEncoder().encode(JSON.stringify(notice)).byteLength;
+			expect(noticeBytes(proposal.notice)).toBeLessThanOrEqual(
+				noticeBytes(storedNotice)
+			);
+			const reader = await f.connect("read");
+			try {
+				const recovered = await preferenceStatus(reader, operationId);
+				expect(recovered).toMatchObject({
+					operationId,
+					proposalOmitted: true,
+					result: { changed: true, notice: proposal.notice, revision: 2 },
+					state: "committed",
+				});
+				expect(recovered).not.toHaveProperty("proposal");
+			} finally {
+				await reader.close();
+			}
+		} finally {
+			await writer.close();
 		}
 	});
 });
