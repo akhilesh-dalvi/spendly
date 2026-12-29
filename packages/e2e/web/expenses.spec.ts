@@ -556,7 +556,18 @@ test("changes the date across an exclusive cycle boundary, clears the previous c
 			(entry) => entry._id
 		)
 	).toEqual([expense._id]);
-	expect(await readExpenseFinancialState(user, seed)).toEqual(before);
+	// The charge moves to the new day by adding entries, never by rewriting one.
+	const afterMove = await readExpenseFinancialState(user, seed);
+	expect(afterMove).toMatchObject({
+		savings: before.savings,
+		savingsLedger: before.savingsLedger,
+		wallet: { currentBalance: before.wallet.currentBalance },
+	});
+	expect(afterMove.walletLedger).toEqual([
+		expect.objectContaining({ amount: -25, date: boundary }),
+		expect.objectContaining({ amount: 25, date: seed.date }),
+		...before.walletLedger,
+	]);
 	await page.goto(`/expenses/${expense._id}`);
 	await page.reload();
 	await selectCategory(page, "Uncategorized", "E2E Boundary meals");
@@ -570,7 +581,7 @@ test("changes the date across an exclusive cycle boundary, clears the previous c
 		date: boundary,
 		revision: 3,
 	});
-	expect(await readExpenseFinancialState(user, seed)).toEqual(before);
+	expect(await readExpenseFinancialState(user, seed)).toEqual(afterMove);
 });
 
 test("expense modal links support keyboard validation, Escape, back/forward and reload without writes", async ({
