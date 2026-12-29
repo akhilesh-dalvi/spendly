@@ -14,7 +14,7 @@
   },
   "devDependencies": {
     "@clerk/testing": "1.14.15",
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.66.1",
     "@types/node": "24.19.5",
     "convex": "catalog:",
     "tsx": "4.23.16",
