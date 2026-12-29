@@ -35,11 +35,12 @@ test("creates and edits a cycle and category with persisted planned totals throu
 	}
 	const today = new Date();
 	const month = today.toISOString().slice(0, 7);
-	const lastDay = new Date(
-		Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 0)
-	).getUTCDate();
+	// Stored as the day after, so the month's last day belongs to the cycle.
+	const nextMonth = new Date(
+		Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1)
+	);
 	expect(cycle).toMatchObject({
-		endDate: `${month}-${lastDay}`,
+		endDate: nextMonth.toISOString().slice(0, 10),
 		startDate: `${month}-01`,
 	});
 	await page.goto(`/cycles/${cycle._id}/edit`);

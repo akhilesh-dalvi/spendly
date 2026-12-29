@@ -36,6 +36,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
+import { getCyclePeriod, getLastDay } from "@/lib/cycle-dates";
 
 type AccountsOnboardingStatus = "completed" | "pending" | "skipped" | undefined;
 
@@ -124,13 +125,10 @@ export default function DashboardPage() {
 		if (!allCycles) {
 			return { current: null, past: [], upcoming: [] };
 		}
-		const today = format(new Date(), "yyyy-MM-dd");
 		return {
-			current:
-				allCycles.find((c) => today >= c.startDate && today <= c.endDate) ||
-				null,
-			past: allCycles.filter((c) => c.endDate < today),
-			upcoming: allCycles.filter((c) => c.startDate > today),
+			current: allCycles.find((c) => getCyclePeriod(c) === "current") ?? null,
+			past: allCycles.filter((c) => getCyclePeriod(c) === "past"),
+			upcoming: allCycles.filter((c) => getCyclePeriod(c) === "upcoming"),
 		};
 	}, [allCycles]);
 
@@ -314,7 +312,7 @@ export default function DashboardPage() {
 					<div className="hidden h-8 w-px bg-border sm:block" />
 					<p className="text-muted-foreground text-sm">
 						{format(parseISO(activeCycle.startDate), "MMMM d")} –{" "}
-						{format(parseISO(activeCycle.endDate), "MMMM d, yyyy")}
+						{format(getLastDay(activeCycle.endDate), "MMMM d, yyyy")}
 					</p>
 				</div>
 				<ButtonGroup>

@@ -18,6 +18,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DatePickerWithRange } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { getLastDay } from "@/lib/cycle-dates";
+import { exclusiveEndDate } from "@/lib/date-range";
 import { reportError } from "@/lib/report-error";
 import { cn } from "@/lib/utils";
 
@@ -113,7 +115,7 @@ export default function OnboardingCyclePage() {
 			setName(onboardingState.cycle.name);
 			setDateRange({
 				from: parseISO(onboardingState.cycle.startDate),
-				to: parseISO(onboardingState.cycle.endDate),
+				to: getLastDay(onboardingState.cycle.endDate),
 			});
 			setPreset("custom");
 		}
@@ -169,7 +171,7 @@ export default function OnboardingCyclePage() {
 		try {
 			const cycleId = await saveCycle({
 				cycleId: onboardingState?.cycle?._id,
-				endDate: format(dateRange.to, "yyyy-MM-dd"),
+				endDate: exclusiveEndDate(format(dateRange.to, "yyyy-MM-dd")),
 				name: normalizedName,
 				startDate: format(dateRange.from, "yyyy-MM-dd"),
 			});

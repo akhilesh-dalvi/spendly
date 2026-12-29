@@ -78,7 +78,7 @@ describe("CycleCard", () => {
 		expect(
 			screen.getByRole("heading", { name: "July budget" })
 		).toBeInTheDocument();
-		expect(screen.getByText("Jul 1 – Aug 1, 2026")).toBeInTheDocument();
+		expect(screen.getByText("Jul 1 – Jul 31, 2026")).toBeInTheDocument();
 		expect(screen.getByText("History")).toBeInTheDocument();
 		expect(screen.getByText("$25.00")).toBeInTheDocument();
 		expect(screen.getByText("$100.00")).toBeInTheDocument();

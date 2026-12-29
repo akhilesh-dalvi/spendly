@@ -18,6 +18,7 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "@/components/ui/popover";
+import { getLastDay } from "@/lib/cycle-dates";
 import { cn } from "@/lib/utils";
 
 interface CycleOption {
@@ -51,7 +52,7 @@ function CycleSelectionOption({
 			className={cn(isDisabled && "cursor-not-allowed opacity-50")}
 			disabled={isDisabled}
 			onSelect={toggle}
-			value={`${cycle.name} ${cycle.startDate} ${cycle.endDate}`}
+			value={`${cycle.name} ${cycle.startDate} ${format(getLastDay(cycle.endDate), "yyyy-MM-dd")}`}
 		>
 			<div className="flex min-w-0 flex-1 items-center gap-3">
 				<div className="flex h-4 w-4 items-center justify-center">
@@ -65,7 +66,7 @@ function CycleSelectionOption({
 					<p className="truncate font-medium text-sm">{cycle.name}</p>
 					<p className="text-muted-foreground text-xs">
 						{format(parseISO(cycle.startDate), "MMM d, yyyy")} -{" "}
-						{format(parseISO(cycle.endDate), "MMM d, yyyy")}
+						{format(getLastDay(cycle.endDate), "MMM d, yyyy")}
 					</p>
 				</div>
 			</div>

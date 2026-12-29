@@ -45,7 +45,7 @@ vi.mock("convex/react", () => ({
 
 const options = ["January", "February", "March", "April", "May", "June"].map(
 	(name, index) => ({
-		endDate: "2026-01-31",
+		endDate: "2026-02-01",
 		id: `cycle${index + 1}`,
 		name,
 		startDate: "2026-01-01",
@@ -61,7 +61,7 @@ const rows: CompareCycleRow[] = [
 		],
 		cycleId: "cycle1" as Id<"expense_cycles">,
 		cycleName: "January",
-		endDate: "2026-01-31",
+		endDate: "2026-02-01",
 		startDate: "2026-01-01",
 		totalPlanned: 100,
 		totalSpent: 150,
@@ -70,7 +70,7 @@ const rows: CompareCycleRow[] = [
 		categoryBreakdown: [{ categoryName: "Transport", planned: 0, spent: 20 }],
 		cycleId: "cycle2" as Id<"expense_cycles">,
 		cycleName: "February",
-		endDate: "2026-02-28",
+		endDate: "2026-03-01",
 		startDate: "2026-02-01",
 		totalPlanned: 0,
 		totalSpent: 20,

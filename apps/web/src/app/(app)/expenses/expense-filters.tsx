@@ -1,7 +1,6 @@
 "use client";
 
 import type { Id } from "@spendly/backend/convex/_generated/dataModel";
-import { format } from "date-fns";
 import { CalendarDays, Shapes, Tag, Wallet } from "lucide-react";
 import { useCallback } from "react";
 import { DateFilter } from "@/components/date-filter";
@@ -21,6 +20,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SelectGroup, SelectItem, SelectLabel } from "@/components/ui/select";
 import { ToolbarButton } from "@/components/ui/toolbar-button";
+import { getCyclePeriod } from "@/lib/cycle-dates";
 import type { FilterDateRange } from "@/lib/date-range";
 
 export const UNASSIGNED_ACCOUNT = "unassigned";
@@ -66,10 +66,7 @@ function CycleFilter({
 	options: cycles,
 	value,
 }: FilterProps<CycleFilterOption[], string>) {
-	const today = format(new Date(), "yyyy-MM-dd");
-	const current = cycles.find(
-		(cycle) => today >= cycle.startDate && today <= cycle.endDate
-	);
+	const current = cycles.find((cycle) => getCyclePeriod(cycle) === "current");
 	const change = useCallback(
 		// Categories belong to a cycle, so they cannot outlast it.
 		(cycleId: string) => onChange({ categoryId: "", cycleId }),
@@ -88,11 +85,11 @@ function CycleFilter({
 			<OptionGroup label="Current" options={current ? [current] : []} />
 			<OptionGroup
 				label="Upcoming"
-				options={cycles.filter((cycle) => cycle.startDate > today)}
+				options={cycles.filter((cycle) => getCyclePeriod(cycle) === "upcoming")}
 			/>
 			<OptionGroup
 				label="History"
-				options={cycles.filter((cycle) => cycle.endDate < today)}
+				options={cycles.filter((cycle) => getCyclePeriod(cycle) === "past")}
 			/>
 		</SelectFilter>
 	);

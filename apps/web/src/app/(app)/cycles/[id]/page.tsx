@@ -46,6 +46,7 @@ import {
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCurrency } from "@/hooks/use-currency";
+import { getLastDay } from "@/lib/cycle-dates";
 import { cn } from "@/lib/utils";
 
 interface CycleStatsSummary {
@@ -223,7 +224,7 @@ function CycleHeader({
 					<h1 className="font-bold text-3xl tracking-tight">{cycleName}</h1>
 					<p className="text-muted-foreground text-sm">
 						{format(parseISO(startDate), "MMMM d")} –{" "}
-						{format(parseISO(endDate), "MMMM d, yyyy")}
+						{format(getLastDay(endDate), "MMMM d, yyyy")}
 					</p>
 				</div>
 			</div>

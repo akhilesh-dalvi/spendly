@@ -154,7 +154,7 @@ describe("CycleForm", () => {
 				categoryPlannedOverrides: undefined,
 				copyCategoryIds: undefined,
 				copyFromCycleId: undefined,
-				endDate: "2026-07-31",
+				endDate: "2026-08-01",
 				includePlannedAmounts: true,
 				name: "July 2026",
 				startDate: "2026-07-01",
@@ -204,7 +204,7 @@ describe("CycleForm", () => {
 		await waitFor(() =>
 			expect(mocks.create).toHaveBeenCalledWith(
 				expect.objectContaining({
-					endDate: "2026-08-20",
+					endDate: "2026-08-21",
 					name: "August 2026",
 					startDate: "2026-08-05",
 				})
@@ -660,7 +660,7 @@ describe("CycleForm", () => {
 			<CycleForm
 				cycleId={sourceId}
 				defaultValues={{
-					endDate: "2026-06-20",
+					endDate: "2026-06-21",
 					name: "Pay period",
 					startDate: "2026-06-01",
 				}}
@@ -689,7 +689,7 @@ describe("CycleForm", () => {
 		);
 		await waitFor(() =>
 			expect(mocks.update).toHaveBeenCalledWith({
-				endDate: "2026-07-18",
+				endDate: "2026-07-19",
 				id: sourceId,
 				name: "Pay period",
 				startDate: "2026-07-05",
@@ -698,6 +698,33 @@ describe("CycleForm", () => {
 		expect(mocks.create).not.toHaveBeenCalled();
 		expect(mocks.success).toHaveBeenCalledWith("Cycle updated successfully");
 		expect(onSuccess).toHaveBeenCalledWith(sourceId);
+	});
+
+	it("shows the last day of a saved cycle and saves the same dates back", async () => {
+		render(
+			<CycleForm
+				cycleId={sourceId}
+				defaultValues={{
+					endDate: "2026-07-01",
+					name: "June",
+					startDate: "2026-06-01",
+				}}
+			/>
+		);
+		expect(
+			screen.getByRole("button", { name: "Jun 01, 2026 - Jun 30, 2026" })
+		).toBeVisible();
+		await userEvent
+			.setup()
+			.click(screen.getByRole("button", { name: "Save Changes" }));
+		await waitFor(() =>
+			expect(mocks.update).toHaveBeenCalledWith({
+				endDate: "2026-07-01",
+				id: sourceId,
+				name: "June",
+				startDate: "2026-06-01",
+			})
+		);
 	});
 
 	it.each([new Error("ConvexError: Overlapping cycles"), "offline"])(

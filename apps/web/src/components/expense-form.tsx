@@ -4,7 +4,13 @@ import { api } from "@spendly/backend/convex/_generated/api";
 import type { Id } from "@spendly/backend/convex/_generated/dataModel";
 import { useForm, useStore } from "@tanstack/react-form";
 import { useMutation, useQuery } from "convex/react";
-import { differenceInDays, format, formatDistanceToNow } from "date-fns";
+import {
+	differenceInCalendarDays,
+	differenceInDays,
+	format,
+	formatDistanceToNow,
+	parseISO,
+} from "date-fns";
 import {
 	AlertCircle,
 	Check,
@@ -55,6 +61,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { useCurrency } from "@/hooks/use-currency";
 import { getCurrencySymbol } from "@/lib/currencies";
+import { getCyclePeriod, getLastDay } from "@/lib/cycle-dates";
 import { reportError } from "@/lib/report-error";
 
 const expenseSchema = z.object({
@@ -1407,11 +1414,12 @@ function CyclePreview({
 		return null;
 	}
 
-	const startDate = new Date(cycle.startDate);
-	const endDate = new Date(cycle.endDate);
-	const today = new Date();
-	const daysRemaining = differenceInDays(endDate, today);
-	const isActive = today >= startDate && today < endDate;
+	// The end date is the day after the cycle, so today counts as a day left.
+	const daysRemaining = differenceInCalendarDays(
+		parseISO(cycle.endDate),
+		new Date()
+	);
+	const isActive = getCyclePeriod(cycle) === "current";
 
 	return (
 		<div className="flex items-start gap-2 rounded-lg border bg-muted/50 p-3 text-sm">
@@ -1429,7 +1437,8 @@ function CyclePreview({
 					)}
 				</div>
 				<p className="text-muted-foreground text-xs">
-					{format(startDate, "MMM d")} – {format(endDate, "MMM d, yyyy")}
+					{format(parseISO(cycle.startDate), "MMM d")} –{" "}
+					{format(getLastDay(cycle.endDate), "MMM d, yyyy")}
 					{isActive && daysRemaining > 0 && (
 						<span className="ml-2">• {daysRemaining} days remaining</span>
 					)}

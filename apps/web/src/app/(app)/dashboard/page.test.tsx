@@ -63,17 +63,17 @@ vi.mock("recharts", async (importOriginal) => ({
 const cycles = [
 	{
 		_id: "future",
-		endDate: "2026-07-31",
+		endDate: "2026-08-01",
 		name: "July",
 		startDate: "2026-07-01",
 	},
 	{
 		_id: "current",
-		endDate: "2026-06-30",
+		endDate: "2026-07-01",
 		name: "June",
 		startDate: "2026-06-01",
 	},
-	{ _id: "past", endDate: "2026-05-31", name: "May", startDate: "2026-05-01" },
+	{ _id: "past", endDate: "2026-06-01", name: "May", startDate: "2026-05-01" },
 ];
 const accountSummary = {
 	accounts: [{ accountTypeName: "Bank", isDefault: true, name: "Checking" }],
@@ -350,7 +350,7 @@ describe("dashboard page", () => {
 		expect(screen.getByRole("button", { name: "June" })).toBeVisible();
 		expect(service.create).toHaveBeenCalledWith(
 			expect.objectContaining({
-				endDate: "2026-06-30",
+				endDate: "2026-07-01",
 				name: "June 2026",
 				startDate: "2026-06-01",
 			})

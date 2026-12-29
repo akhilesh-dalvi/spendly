@@ -123,7 +123,7 @@ vi.mock("@/components/ui/date-picker", () => ({
 
 const cycle = {
 	_id: "cycle",
-	endDate: "2026-09-30",
+	endDate: "2026-10-01",
 	name: "My cycle",
 	startDate: "2026-09-01",
 };
@@ -228,7 +228,7 @@ describe("onboarding cycle", () => {
 			await waitFor(() =>
 				expect(state.saveCycle).toHaveBeenCalledWith({
 					cycleId: undefined,
-					endDate: "2026-09-30",
+					endDate: "2026-10-01",
 					name: "September",
 					startDate: "2026-09-01",
 				})

@@ -3,7 +3,7 @@
 import { api } from "@spendly/backend/convex/_generated/api";
 import type { Doc } from "@spendly/backend/convex/_generated/dataModel";
 import { useQuery } from "convex/react";
-import { differenceInDays, format, parseISO } from "date-fns";
+import { format, parseISO } from "date-fns";
 import {
 	Calendar,
 	ChevronLeft,
@@ -28,6 +28,7 @@ import { Loader } from "@/components/loader";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useCurrency } from "@/hooks/use-currency";
+import { getCyclePeriod, getLastDay } from "@/lib/cycle-dates";
 
 type CycleStatus = "current" | "upcoming" | "past";
 
@@ -85,7 +86,7 @@ function CyclesSummaryBar({
 							</h3>
 							<p className="mt-1 text-muted-foreground text-sm">
 								{format(parseISO(currentCycle.startDate), "MMMM d")} –{" "}
-								{format(parseISO(currentCycle.endDate), "MMMM d, yyyy")}
+								{format(getLastDay(currentCycle.endDate), "MMMM d, yyyy")}
 							</p>
 						</>
 					) : (
@@ -327,16 +328,10 @@ export default function CyclesPage() {
 			};
 		}
 
-		const today = format(new Date(), "yyyy-MM-dd");
-		const withStatus: CycleWithStatus[] = allCycles.map((cycle) => {
-			if (today >= cycle.startDate && today <= cycle.endDate) {
-				return { cycle, status: "current" };
-			}
-			if (cycle.startDate > today) {
-				return { cycle, status: "upcoming" };
-			}
-			return { cycle, status: "past" };
-		});
+		const withStatus: CycleWithStatus[] = allCycles.map((cycle) => ({
+			cycle,
+			status: getCyclePeriod(cycle),
+		}));
 
 		const current =
 			withStatus.find((item) => item.status === "current") ?? null;
@@ -399,21 +394,8 @@ export default function CyclesPage() {
 	let cycleDaysValue: number | string = "-";
 	let cycleDaysLabel = "Cycle Status";
 	if (groupedCycles.current) {
-		const today = new Date();
-		const start = parseISO(groupedCycles.current.startDate);
-		const end = parseISO(groupedCycles.current.endDate);
-		const isFuture = today < start;
-		const isPast = today > end;
-		if (isFuture) {
-			cycleDaysLabel = "Starts In";
-			cycleDaysValue = differenceInDays(start, today);
-		} else if (isPast) {
-			cycleDaysLabel = "Cycle Status";
-			cycleDaysValue = "Ended";
-		} else {
-			cycleDaysLabel = "Days Left";
-			cycleDaysValue = activeCycleSummary?.daysRemaining ?? 0;
-		}
+		cycleDaysLabel = "Days Left";
+		cycleDaysValue = activeCycleSummary?.daysRemaining ?? 0;
 	}
 	let summaryContent = (
 		<CyclesSummaryBar

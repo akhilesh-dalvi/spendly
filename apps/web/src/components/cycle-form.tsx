@@ -32,6 +32,8 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { useCurrency } from "@/hooks/use-currency";
+import { getLastDay } from "@/lib/cycle-dates";
+import { exclusiveEndDate } from "@/lib/date-range";
 
 const cycleSchema = z.object({
 	categoryPlannedOverrides: z
@@ -44,6 +46,7 @@ const cycleSchema = z.object({
 		.optional(),
 	copyCategoryIds: z.array(z.string()).optional(),
 	copyFromCycleId: z.string().optional(),
+	/** The last day, as picked; it is saved as the day after. */
 	endDate: z.string(),
 	includePlannedAmounts: z.boolean().optional(),
 	name: z.string().min(1, "Name is required"),
@@ -57,6 +60,7 @@ interface CycleFormProps {
 	defaultValues?: Partial<{
 		name: string;
 		startDate: string;
+		/** As stored: the day after the last one. */
 		endDate: string;
 	}>;
 	onSuccess?: (cycleId: string) => void;
@@ -235,7 +239,7 @@ export function CycleForm({
 			? parseISO(defaultValues.startDate)
 			: startOfMonth(new Date()),
 		to: defaultValues?.endDate
-			? parseISO(defaultValues.endDate)
+			? getLastDay(defaultValues.endDate)
 			: endOfMonth(new Date()),
 	});
 
@@ -244,8 +248,12 @@ export function CycleForm({
 			categoryPlannedOverrides: [],
 			copyCategoryIds: [],
 			copyFromCycleId: "",
-			endDate:
-				defaultValues?.endDate ?? format(endOfMonth(new Date()), "yyyy-MM-dd"),
+			endDate: format(
+				defaultValues?.endDate
+					? getLastDay(defaultValues.endDate)
+					: endOfMonth(new Date()),
+				"yyyy-MM-dd"
+			),
 			includePlannedAmounts: true,
 			name: defaultValues?.name ?? format(new Date(), "MMMM yyyy"),
 			startDate:
@@ -282,7 +290,7 @@ export function CycleForm({
 		currentCycleId: Id<"expense_cycles">
 	) => {
 		await updateCycle({
-			endDate: value.endDate,
+			endDate: exclusiveEndDate(value.endDate),
 			id: currentCycleId,
 			name: value.name,
 			startDate: value.startDate,
@@ -306,7 +314,7 @@ export function CycleForm({
 				: undefined,
 			copyCategoryIds,
 			copyFromCycleId: copyFromCycleId || undefined,
-			endDate: value.endDate,
+			endDate: exclusiveEndDate(value.endDate),
 			includePlannedAmounts: value.includePlannedAmounts,
 			name: value.name,
 			startDate: value.startDate,

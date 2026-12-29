@@ -9,6 +9,7 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { useCurrency } from "@/hooks/use-currency";
+import { getLastDay } from "@/lib/cycle-dates";
 import { cn } from "@/lib/utils";
 
 interface CycleCardProps {
@@ -36,7 +37,7 @@ export function CycleCard({
 	});
 
 	const startDate = parseISO(cycle.startDate);
-	const endDate = parseISO(cycle.endDate);
+	const lastDay = getLastDay(cycle.endDate);
 	let statusLabel = "History";
 	if (status === "current" || variant === "current") {
 		statusLabel = "Active";
@@ -88,7 +89,7 @@ export function CycleCard({
 								<Calendar className="h-3.5 w-3.5 opacity-70" />
 								<span>
 									{format(startDate, "MMM d")} –{" "}
-									{format(endDate, "MMM d, yyyy")}
+									{format(lastDay, "MMM d, yyyy")}
 								</span>
 							</div>
 						</div>
