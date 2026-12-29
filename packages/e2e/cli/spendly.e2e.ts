@@ -1376,14 +1376,26 @@ describe("live CLI subprocess contract", () => {
 					accountId: seed.accountId,
 				})
 			).items
-		).toEqual([result.data.fromTransaction, ...beforeFrom.items]);
+		).toEqual([
+			{
+				...result.data.fromTransaction,
+				otherAccount: { id: to.id, name: to.name },
+			},
+			...beforeFrom.items,
+		]);
 		expect(
 			(
 				await user.query(api.cli.v1.accounts.listTransactions, {
 					accountId: seed.destinationId,
 				})
 			).items
-		).toEqual([result.data.toTransaction, ...beforeTo.items]);
+		).toEqual([
+			{
+				...result.data.toTransaction,
+				otherAccount: { id: from.id, name: from.name },
+			},
+			...beforeTo.items,
+		]);
 	});
 
 	it("adjusts to an absolute negative balance with a warning and one persisted adjustment", async () => {

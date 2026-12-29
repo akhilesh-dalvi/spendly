@@ -24,6 +24,7 @@ import {
 import { executeIdempotentMutation } from "../../domain/idempotency";
 import { balanceBefore, withBalancesByDate } from "../../domain/ledgerBalances";
 import { INITIAL_REVISION } from "../../domain/revisions";
+import { getOtherAccounts } from "../../domain/transferAccounts";
 import { getCurrentUser, validateAccountOwnership } from "../../helpers";
 import { forEachSequential } from "../../lib/async";
 import { withCliErrors } from "./errors";
@@ -203,17 +204,29 @@ export const listTransactions = query({
 						await getBalanceByDate(ctx, account, first._id)
 					)
 				: [];
+			const otherAccounts = await getOtherAccounts(ctx, transactions);
 			return {
 				hasMore: !page.isDone,
-				items: args.withSource
-					? transactions.map((transaction) => ({
-							...presentTransaction(transaction),
-							actionSource:
-								transaction.source === undefined
-									? null
-									: { basis: "recorded" as const, origin: transaction.source },
-						}))
-					: transactions.map(presentTransaction),
+				items: transactions.map((transaction) => {
+					const other = otherAccounts.get(transaction._id);
+					return {
+						...presentTransaction(transaction),
+						...(other
+							? { otherAccount: { id: other._id, name: other.name } }
+							: {}),
+						...(args.withSource
+							? {
+									actionSource:
+										transaction.source === undefined
+											? null
+											: {
+													basis: "recorded" as const,
+													origin: transaction.source,
+												},
+								}
+							: {}),
+					};
+				}),
 				nextCursor: page.isDone ? null : page.continueCursor,
 			};
 		}),
@@ -230,6 +243,10 @@ export const listTransactions = query({
 							origin: actionSourceValidator,
 						})
 					)
+				),
+				/** The account on the other side of a transfer. */
+				otherAccount: v.optional(
+					v.object({ id: v.id("accounts"), name: v.string() })
 				),
 			})
 		),

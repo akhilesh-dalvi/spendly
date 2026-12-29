@@ -25,6 +25,7 @@ import {
 	withoutStoredAccountCurrency,
 } from "./domain/accountOperations";
 import { actionSourceValidator } from "./domain/actionSource";
+import { getOtherAccounts } from "./domain/transferAccounts";
 import { getCurrentUser, validateAccountOwnership } from "./helpers";
 
 const accountTransactionValidator = v.object({
@@ -47,6 +48,13 @@ const accountTransactionValidator = v.object({
 		v.literal("transfer_out")
 	),
 	userId: v.id("users"),
+});
+
+const activityEntryValidator = accountTransactionValidator.extend({
+	/** The account on the other side of a transfer. */
+	otherAccount: v.optional(
+		v.object({ _id: v.id("accounts"), name: v.string() })
+	),
 });
 
 const accountDocumentFields = {
@@ -408,11 +416,22 @@ export const listTransactionsPaginated = query({
 	handler: async (ctx, args) => {
 		const user = await getCurrentUser(ctx);
 		await validateAccountOwnership(ctx, args.accountId, user._id);
-		return await ctx.db
+		const result = await ctx.db
 			.query("account_transactions")
 			.withIndex("by_accountId_date", (q) => q.eq("accountId", args.accountId))
 			.order("desc")
 			.paginate(args.paginationOpts);
+		const otherAccounts = await getOtherAccounts(ctx, result.page);
+		return {
+			...result,
+			page: result.page.map((entry) => {
+				const other = otherAccounts.get(entry._id);
+				return {
+					...entry,
+					otherAccount: other && { _id: other._id, name: other.name },
+				};
+			}),
+		};
 	},
-	returns: paginationResultValidator(accountTransactionValidator),
+	returns: paginationResultValidator(activityEntryValidator),
 });
