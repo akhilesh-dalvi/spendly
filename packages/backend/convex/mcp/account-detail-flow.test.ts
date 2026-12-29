@@ -507,6 +507,99 @@ describe("read-only account detail over MCP HTTP", () => {
 		}
 	);
 
+	it("uses the account revision for direct edits and the snapshot for linked type edits", async () => {
+		const f = await fixture();
+		const accountId = await recordCash(f);
+		const before = await accountState(f);
+		await f.withClient(async (client) => {
+			const rename = (expectedRevision: number) =>
+				call(client, "spendly_prepare_account_operation", {
+					accountId,
+					expectedRevision,
+					name: "Household cash",
+					operation: "update_account",
+				});
+			const commit = async (operationId: string) =>
+				accountWriteBatchResultSchema.parse(
+					(
+						await call(client, "spendly_commit_account_operations", {
+							operationIds: [operationId],
+						})
+					).structuredContent
+				).results[0];
+			const initial = await getAccount(client, accountId);
+			expect(initial.revision).toBe(1);
+			const stale = accountWriteReceiptSchema.parse(
+				(await rename(initial.revision)).structuredContent
+			);
+			const native = await f.native.mutation(api.cli.v1.accounts.update, {
+				accountId,
+				expectedRevision: initial.revision,
+				idempotencyKey: "revision-account-cli",
+				name: "Family cash",
+			});
+			expect(native.revision).toBe(2);
+			expect(await rename(initial.revision)).toMatchObject({
+				isError: true,
+				structuredContent: { code: "REVISION_CONFLICT" },
+			});
+			expect(await commit(stale.operationId)).toMatchObject({
+				errorCode: "REVISION_CONFLICT",
+				result: null,
+				state: "failed",
+			});
+
+			const current = await getAccount(client, accountId);
+			expect(current).toMatchObject({ name: "Family cash", revision: 2 });
+			const linked = accountWriteReceiptSchema.parse(
+				(await rename(current.revision)).structuredContent
+			);
+			await f.native.mutation(api.accountTypes.update, {
+				accountTypeId: f.wallet._id,
+				name: "Physical cash",
+			});
+			const afterTypeEdit = await getAccount(client, accountId);
+			expect(afterTypeEdit).toEqual({
+				...current,
+				accountType: { ...current.accountType, name: "Physical cash" },
+			});
+			expect(await commit(linked.operationId)).toMatchObject({
+				errorCode: "REVISION_CONFLICT",
+				result: null,
+				state: "failed",
+			});
+			expect(await getAccount(client, accountId)).toEqual(afterTypeEdit);
+
+			const fresh = accountWriteReceiptSchema.parse(
+				(await rename(afterTypeEdit.revision)).structuredContent
+			);
+			expect(fresh.proposal).toMatchObject({
+				after: { name: "Household cash", revision: 3 },
+				before: { name: "Family cash", revision: 2 },
+			});
+			expect(await commit(fresh.operationId)).toMatchObject({
+				result: { changed: true, revision: 3 },
+				state: "committed",
+			});
+			expect(await getAccount(client, accountId)).toMatchObject({
+				accountType: afterTypeEdit.accountType,
+				createdSource: "mcp",
+				currency: "INR",
+				lastModifiedSource: "mcp",
+				name: "Household cash",
+				revision: 3,
+			});
+		}, WRITE);
+		expect(await f.native.query(api.accounts.get, { accountId })).toMatchObject(
+			{
+				currentBalance: 800,
+				name: "Household cash",
+				revision: 3,
+			}
+		);
+		expect((await accountState(f)).ledger).toEqual(before.ledger);
+	});
+
 	it.each([undefined, "XYZ"])(
 		"leaves signed native money unlabelled with stored currency %s",
 		async (storedCurrency) => {

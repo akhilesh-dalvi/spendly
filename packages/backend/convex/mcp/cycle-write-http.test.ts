@@ -4,8 +4,10 @@ import {
 } from "@modelcontextprotocol/client";
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../_generated/api";
 import schema from "../schema";
 import { modules } from "../test.setup";
+import { cycleDetailSchema } from "./cycleContracts";
 import {
 	cycleWriteBatchSchema,
 	cycleWriteReceiptSchema,
@@ -13,6 +15,7 @@ import {
 import { sha256 } from "./oauth";
 
 const RESOURCE = "https://some.convex.site/mcp";
+const OWNER = "cycle-write-fixture";
 afterEach(() => vi.unstubAllEnvs());
 const fixture = async (enabled = true) => {
 	vi.stubEnv("SPENDLY_MCP_RESOURCE_URL", RESOURCE);
@@ -23,7 +26,7 @@ const fixture = async (enabled = true) => {
 	const tokens = { read: "b".repeat(43), write: "a".repeat(43) };
 	const ids = await t.run(async (ctx) => {
 		const userId = await ctx.db.insert("users", {
-			clerkId: "cycle-write-fixture",
+			clerkId: OWNER,
 			createdAt: Date.now(),
 			email: "fixture@example.test",
 		});
@@ -33,7 +36,7 @@ const fixture = async (enabled = true) => {
 			name: "Fixture",
 			redirectUris: ["https://client.test/callback"],
 		});
-		for (const role of ["write", "read"] as const) {
+		const grant = async (role: "write" | "read") => {
 			const scopes =
 				role === "write"
 					? ["spendly:read" as const, "spendly:write" as const]
@@ -55,7 +58,9 @@ const fixture = async (enabled = true) => {
 				scopes,
 				tokenHash: await sha256(tokens[role]),
 			});
-		}
+		};
+		await grant("write");
+		await grant("read");
 		const cycleId = await ctx.db.insert("expense_cycles", {
 			createdAt: Date.now(),
 			endDate: "2026-11-01",
@@ -145,7 +150,7 @@ describe("Phase 2 actual SDK/local HTTP contracts", () => {
 		const client = await f.connect("write");
 		const read = await f.connect("read");
 		try {
-			const tools = (await client.listTools()).tools;
+			const { tools } = await client.listTools();
 			expect(
 				tools.find((tool) => tool.name === "spendly_prepare_cycle_create")
 					?.annotations
@@ -225,6 +230,91 @@ describe("Phase 2 actual SDK/local HTTP contracts", () => {
 		} finally {
 			await client.close();
 			await read.close();
+		}
+	});
+	it("rereads a legacy cycle after a native edit and keeps the original MCP result on replay", async () => {
+		const f = await fixture();
+		const owner = f.t.withIdentity({ subject: OWNER });
+		const client = await f.connect("write");
+		try {
+			const input = { cycleId: f.cycleId };
+			const read = async () =>
+				cycleDetailSchema.parse(
+					(
+						await client.callTool({
+							arguments: { ...input, date: "2026-10-09" },
+							name: "spendly_get_cycle",
+						})
+					).structuredContent
+				).cycle;
+			const rename = async (name: string, expectedRevision: number) =>
+				cycleWriteReceiptSchema.parse(
+					(
+						await client.callTool({
+							arguments: { ...input, expectedRevision, name },
+							name: "spendly_prepare_cycle_rename",
+						})
+					).structuredContent
+				);
+			const commit = async (operationId: string) =>
+				cycleWriteBatchSchema.parse(
+					(
+						await client.callTool({
+							arguments: { operationIds: [operationId] },
+							name: "spendly_commit_cycle_operations",
+						})
+					).structuredContent
+				).results[0];
+			const initial = await read();
+			expect(initial).toMatchObject({ name: "October", revision: null });
+			const cli = await owner.query(api.cli.v1.cycles.get, input);
+			expect(cli.revision).toBe(1);
+			const noop = await rename(initial.name, cli.revision);
+			expect(await commit(noop.operationId)).toMatchObject({
+				noOp: true,
+				state: "committed",
+			});
+			expect(await read()).toEqual(initial);
+
+			const stale = await rename("Fall budget", cli.revision);
+			await owner.mutation(api.cycles.update, {
+				id: f.cycleId,
+				name: "October groceries",
+			});
+			expect(await commit(stale.operationId)).toMatchObject({
+				errorCode: "REVISION_CONFLICT",
+				result: null,
+				state: "failed",
+			});
+			const current = await read();
+			expect(current).toMatchObject({ name: "October groceries", revision: 2 });
+			if (current.revision === null) {
+				throw new Error("Expected a recorded revision after the Web edit");
+			}
+			const fresh = await rename("Fall groceries", current.revision);
+			expect(fresh.expectedRevision).toBe(2);
+			const accepted = await commit(fresh.operationId);
+			expect(accepted).toMatchObject({
+				result: { name: "Fall groceries", revision: 3 },
+				state: "committed",
+			});
+			const reread = await owner.query(api.cli.v1.cycles.get, input);
+			expect(reread).toMatchObject({ name: "Fall groceries", revision: 3 });
+			await owner.mutation(api.cli.v1.cycles.update, {
+				...input,
+				expectedRevision: reread.revision,
+				idempotencyKey: "revision-cycle-cli",
+				name: "Reviewed groceries",
+			});
+			expect(await commit(fresh.operationId)).toEqual(accepted);
+			expect(await read()).toMatchObject({
+				endDate: initial.endDate,
+				name: "Reviewed groceries",
+				revision: 4,
+				startDate: initial.startDate,
+			});
+		} finally {
+			await client.close();
 		}
 	});
 	it("renames and changes dates using revisions without implicit expense/category migration", async () => {

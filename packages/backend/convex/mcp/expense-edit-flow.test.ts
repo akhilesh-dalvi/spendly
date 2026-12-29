@@ -471,6 +471,104 @@ describe("F028 combined correction and interrupted-response recovery", () => {
 	);
 });
 
+it("distinguishes a stale CLI expense write from replay of an accepted CLI request", async () => {
+	const f = await fixture();
+	const owner = f.t.withIdentity({ subject: "edit-flow-owner" });
+	const { _id: expenseId } = await owner.mutation(api.expenses.create, {
+		accountId: f.accountId,
+		amount: 100,
+		date: "2026-03-16",
+		spentOn: "Hardware",
+	});
+	const client = await f.sdk();
+	try {
+		const read = async () => {
+			const { expense } = expenseDetailSchema.parse(
+				(
+					await client.callTool({
+						arguments: { expenseId },
+						name: "spendly_get_expense",
+					})
+				).structuredContent
+			);
+			if (expense.revision === null) {
+				throw new Error("Expected a stored revision for the new expense");
+			}
+			return { ...expense, revision: expense.revision };
+		};
+		const initial = await read();
+		expect(initial.revision).toBe(1);
+		const cliRequest = {
+			amount: 125,
+			expectedRevision: initial.revision,
+			expenseId,
+			idempotencyKey: "revision-expense-cli",
+		};
+		const mcpEdit = expenseEditReceiptSchema.parse(
+			(
+				await client.callTool({
+					arguments: {
+						expectedRevision: initial.revision,
+						expenseId,
+						note: "Hardware supplies",
+					},
+					name: "spendly_prepare_expense_edit",
+				})
+			).structuredContent
+		);
+		expect(
+			(await commitWithSdk(client, mcpEdit.operationId)).results[0]
+		).toMatchObject({
+			state: "committed",
+		});
+		const current = await read();
+		expect(current).toMatchObject({ note: "Hardware supplies", revision: 2 });
+		const before = await f.snapshot();
+		const update = (request: typeof cliRequest) =>
+			owner.mutation(api.cli.v1.expenses.update, request);
+		await expect(update(cliRequest)).rejects.toThrow(
+			"EXPENSE_REVISION_CONFLICT"
+		);
+		expect(await read()).toEqual(current);
+		expect(await f.snapshot()).toEqual(before);
+
+		const fresh = {
+			...cliRequest,
+			expectedRevision: current.revision,
+			idempotencyKey: "reviewed-expense-cli",
+		};
+		const accepted = await update(fresh);
+		expect(accepted).toMatchObject({ amount: 125, revision: 3 });
+		await owner.mutation(api.expenses.update, {
+			id: expenseId,
+			spentOn: "Reviewed supplies",
+		});
+		const latest = await read();
+		expect(latest).toMatchObject({
+			amount: 125,
+			currency: "INR",
+			note: "Reviewed supplies",
+			revision: 4,
+		});
+		const after = await f.snapshot();
+		expect(after.ledger.slice(0, before.ledger.length)).toEqual(before.ledger);
+		expect(after.ledger.slice(before.ledger.length)).toMatchObject([
+			{ amount: -25, balanceAfter: 525, currencySnapshot: "INR", expenseId },
+		]);
+		await expect(update(fresh)).resolves.toEqual(accepted);
+		await expect(
+			update({ ...fresh, expectedRevision: latest.revision })
+		).rejects.toThrow("IDEMPOTENCY_CONFLICT");
+		await expect(
+			update({ ...fresh, idempotencyKey: "another-expense-intent" })
+		).rejects.toThrow("EXPENSE_REVISION_CONFLICT");
+		expect(await read()).toEqual(latest);
+		expect(await f.snapshot()).toEqual(after);
+	} finally {
+		await client.close();
+	}
+});
+
 describe("F028 native writers invalidate previews without losing compatible history", () => {
 	it.each([
 		["web", "note"],
