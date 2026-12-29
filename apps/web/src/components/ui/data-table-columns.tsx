@@ -10,6 +10,7 @@ import {
 	ArrowRight,
 	ArrowRightToLine,
 	ArrowUp,
+	ChevronDown,
 	ChevronsUpDown,
 	Columns3,
 	EyeOff,
@@ -322,7 +323,8 @@ export function ColumnHeader<TData>({
 	const { header, icon: ColumnIcon } = getColumnOptions(column);
 	const sorted = column.getIsSorted();
 	const canSort = column.getCanSort();
-	const StateIcon = sorted ? SORT_ICONS[sorted] : ChevronsUpDown;
+	const IdleIcon = canSort ? ChevronsUpDown : ChevronDown;
+	const StateIcon = sorted ? SORT_ICONS[sorted] : IdleIcon;
 	const ariaSort = sorted ? ARIA_SORT[sorted] : "none";
 	const hide = useCallback(() => layout.toggle(column.id), [column, layout]);
 
