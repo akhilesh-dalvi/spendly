@@ -624,6 +624,63 @@ describe("AccountDetailPage", () => {
 		]);
 	});
 
+	const transfers = [
+		{
+			...results[0],
+			note: "Emergency fund",
+			otherAccount: { _id: "account-2", name: "Savings" },
+		},
+		{
+			...results[0],
+			_id: "transfer-in",
+			amount: 5,
+			otherAccount: { _id: "account-3", name: "Wallet" },
+			type: "transfer_in",
+		},
+		results[2],
+	];
+
+	it("names the other account of a transfer and opens it", async () => {
+		const user = userEvent.setup();
+		queryValues({ ...account, currentBalance: 80 });
+		showLedger(transfers);
+		await renderPage();
+		expect(entries()).toEqual([
+			"1Jan 3, 2026Emergency fund · to SavingsTransfer out-$5.00$80.00",
+			"2Jan 3, 2026Transfer from WalletTransfer in+$5.00$85.00",
+			"3Jan 1, 2026Opening balanceOpening balance+$80.00$80.00",
+		]);
+		await user.click(
+			screen.getByRole("button", {
+				name: "Open Emergency fund · to Savings, Jan 3, 2026",
+			})
+		);
+		expect(mocks.push).toHaveBeenLastCalledWith("/accounts/account-2");
+		await user.click(screen.getByText("Transfer from Wallet"));
+		expect(mocks.push).toHaveBeenLastCalledWith("/accounts/account-3");
+		expect(mocks.queryOnce).not.toHaveBeenCalled();
+		await user.type(searchBox(), "savings");
+		expect(entries()).toEqual([expect.stringContaining("Emergency fund")]);
+	});
+
+	it("names the other account under a transfer's note on phones", async () => {
+		vi.stubGlobal("innerWidth", 390);
+		try {
+			queryValues({ ...account, currentBalance: 80 });
+			showLedger(transfers);
+			await renderPage();
+			expect(
+				screen.getAllByRole("listitem").map((item) => item.textContent)
+			).toEqual([
+				"Emergency fund-$5.00to Savings · Jan 3, 2026$80.00 balanceOpen Emergency fund · to Savings, Jan 3, 2026",
+				"Transfer from Wallet+$5.00Jan 3, 2026$85.00 balanceOpen Transfer from Wallet, Jan 3, 2026",
+				"Opening balance+$80.00Jan 1, 2026$80.00 balance",
+			]);
+		} finally {
+			vi.stubGlobal("innerWidth", 1024);
+		}
+	});
+
 	it("offers a way back when nothing matches", async () => {
 		const user = userEvent.setup();
 		showLedger();
