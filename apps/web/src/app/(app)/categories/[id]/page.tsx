@@ -484,7 +484,6 @@ export default function CategoryDetailPage({
 				</div>
 
 				<BudgetSummary
-					color={typeColor}
 					format={format}
 					planned={category.plannedAmount ?? 0}
 					spent={totalSpent}

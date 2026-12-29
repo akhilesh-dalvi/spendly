@@ -3,15 +3,12 @@ import { cn } from "@/lib/utils";
 
 /** How much of a plan is spent, beside the name of what it is for. */
 export function BudgetSummary({
-	color,
 	format,
 	isPlanOnly = false,
 	note,
 	planned,
 	spent,
 }: {
-	/** Tints the bar until the plan is used up. */
-	color?: string | null;
 	format: (value: number) => string;
 	/** Leaves out what is spent, as long as nothing can be. */
 	isPlanOnly?: boolean;
@@ -43,18 +40,13 @@ export function BudgetSummary({
 				<>
 					<Progress
 						aria-label="Budget used"
-						className={cn(
-							"bg-current/20 text-primary *:data-[slot=progress-indicator]:bg-current",
-							isOver && "text-destructive"
-						)}
-						style={color && !isOver ? { color } : undefined}
 						value={Math.min(percentage, 100)}
 					/>
 					<p className="flex flex-wrap justify-between gap-x-3 text-muted-foreground text-sm tabular-nums">
 						<span>
 							{percentage}% of {format(planned)} planned
 						</span>
-						<span className={cn(isOver && "text-destructive")}>
+						<span className={cn(isOver && "text-foreground")}>
 							{format(Math.abs(planned - spent))} {isOver ? "over" : "left"}
 						</span>
 					</p>

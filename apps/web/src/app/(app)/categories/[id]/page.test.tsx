@@ -210,12 +210,12 @@ describe("category detail and transaction columns", () => {
 	});
 
 	it.each([
-		{ color: "rgb(18, 52, 86)", left: "$60.00 left", spent: 40, used: 40 },
-		{ color: "rgb(18, 52, 86)", left: "$0.00 left", spent: 100, used: 100 },
-		{ color: "", left: "$25.00 over", spent: 125, used: 125 },
+		{ left: "$60.00 left", spent: 40, used: 40 },
+		{ left: "$0.00 left", spent: 100, used: 100 },
+		{ left: "$25.00 over", spent: 125, used: 125 },
 	])(
 		"shows $spent spent of a 100 budget as $left",
-		async ({ color, left, spent, used }) => {
+		async ({ left, spent, used }) => {
 			fixtures.set(getFunctionName(api.expenses.list), [
 				{ ...expenses[0], amount: spent },
 			]);
@@ -224,8 +224,8 @@ describe("category detail and transaction columns", () => {
 			expect(screen.getByText(`${used}% of $100.00 planned`)).toBeVisible();
 			const bar = screen.getByRole("progressbar", { name: "Budget used" });
 			expect(bar).toHaveAttribute("aria-valuenow", `${Math.min(used, 100)}`);
-			// Over budget, the warning colour replaces the type's own.
-			expect(bar.style.color).toBe(color);
+			// The same bar as a cycle's, whatever the type and however much is spent.
+			expect(bar).not.toHaveAttribute("style");
 		}
 	);
 
