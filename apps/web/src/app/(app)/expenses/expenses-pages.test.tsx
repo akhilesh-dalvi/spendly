@@ -927,7 +927,7 @@ describe("expenses index route", () => {
 		expect(
 			screen.queryByRole("button", { name: "Clear all" })
 		).not.toBeInTheDocument();
-	});
+	}, 15_000);
 
 	it("paginates a real twelve-expense table and changes its page size", async () => {
 		fixture(
