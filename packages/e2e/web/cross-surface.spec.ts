@@ -6,8 +6,6 @@ import { test } from "../src/playwright-fixtures";
 import { seedUser } from "../src/users";
 
 const NOTE_LABEL = /Note/u;
-const TRANSFER_OUT_LABEL = /^Transfer out · /u;
-const TRANSFER_IN_LABEL = /^Transfer in · /u;
 const success = z.object({ data: z.unknown(), schemaVersion: z.literal(1) });
 const expenseResult = success.extend({
 	data: z.object({
@@ -445,12 +443,12 @@ test("CLI transfer appears in Web balances and history without creating an expen
 	await expect(
 		page.getByText("CLI-to-Web reserve transfer", { exact: true })
 	).toBeVisible();
-	await expect(page.getByText(TRANSFER_OUT_LABEL)).toBeVisible();
-	await expect(page.getByText("-$125.00", { exact: true })).toBeVisible();
+	const ledgerRow = page
+		.getByRole("row")
+		.filter({ hasText: "CLI-to-Web reserve transfer" });
+	await expect(ledgerRow).toContainText("Transfer out-$125.00$875.00");
 	await page.reload();
-	await expect(
-		page.getByText("$875.00 balance", { exact: true })
-	).toBeVisible();
+	await expect(ledgerRow).toContainText("Transfer out-$125.00$875.00");
 	await page.goto(`/accounts/${seed.destinationId}`);
 	await expect(
 		page
@@ -461,8 +459,7 @@ test("CLI transfer appears in Web balances and history without creating an expen
 	await expect(
 		page.getByText("CLI-to-Web reserve transfer", { exact: true })
 	).toBeVisible();
-	await expect(page.getByText(TRANSFER_IN_LABEL)).toBeVisible();
-	await expect(page.getByText("+$125.00", { exact: true })).toBeVisible();
+	await expect(ledgerRow).toContainText("Transfer in+$125.00$325.00");
 	const outgoing = await user.query(api.accounts.listTransactions, {
 		accountId: seed.accountId,
 	});

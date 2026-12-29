@@ -81,15 +81,19 @@ interface DataTableProps<TData> {
 	/** A way out when nothing matches, such as clearing the search. */
 	emptyAction?: ReactNode;
 	emptyMessage?: string;
-	/** Names a row for assistive technology, as in "Edit Groceries". */
-	getLabel: (row: TData) => string;
+	/** Names a row that opens for assistive technology, as in "Edit Groceries". */
+	getLabel?: (row: TData) => string;
 	getRowId: (row: TData) => string;
 	/** Identifies the table when remembering its column layout. */
 	id: string;
+	/** Off for data that loads in parts: shows every row it has so far. */
+	isPaged?: boolean;
 	/** Names the rows in the summary, e.g. "4 expenses". */
 	noun: { one: string; other: string };
-	/** Opens the editor for a row, which also holds its delete action. */
-	onOpen: (row: TData) => void;
+	/** Opens a row, such as its editor. Without it rows are read-only. */
+	onOpen?: (row: TData) => void;
+	/** What opening a row does, for assistive technology. */
+	openLabel?: "Edit" | "Open";
 	paginationResetKey?: string;
 	/** Takes the place of the rows, such as while they load. */
 	placeholder?: ReactNode;
@@ -107,7 +111,8 @@ function canSearchColumn<TData>(column: Column<TData>) {
 interface RowProps<TData> {
 	children: ReactNode;
 	getLabel: (row: TData) => string;
-	onOpen: (row: TData) => void;
+	onOpen?: (row: TData) => void;
+	openLabel: string;
 	row: TData;
 }
 
@@ -116,40 +121,62 @@ function BodyRow<TData>({
 	getLabel,
 	number,
 	onOpen,
+	openLabel,
 	row,
 }: RowProps<TData> & { number: number }) {
-	const open = useCallback(() => onOpen(row), [onOpen, row]);
+	const open = useCallback(() => onOpen?.(row), [onOpen, row]);
 	return (
 		<TableRow
-			className="h-11 cursor-pointer has-[button:focus-visible]:bg-muted/50"
-			onClick={open}
+			className={cn(
+				"h-11",
+				onOpen && "cursor-pointer has-[button:focus-visible]:bg-muted/50"
+			)}
+			onClick={onOpen ? open : undefined}
 		>
 			<TableCell className={cn(GRID_CELL, NUMBER_CELL)}>
-				{/* Opens the row from the keyboard; its click bubbles to the row. */}
-				<Button
-					aria-label={`Edit ${getLabel(row)}`}
-					className="h-8 w-full px-0 font-normal text-muted-foreground hover:bg-transparent hover:text-muted-foreground dark:hover:bg-transparent"
-					variant="ghost"
-				>
-					{number}
-				</Button>
+				{onOpen ? (
+					// Opens the row from the keyboard; its click bubbles to the row.
+					<Button
+						aria-label={`${openLabel} ${getLabel(row)}`}
+						className="h-8 w-full px-0 font-normal text-muted-foreground hover:bg-transparent hover:text-muted-foreground dark:hover:bg-transparent"
+						variant="ghost"
+					>
+						{number}
+					</Button>
+				) : (
+					number
+				)}
 			</TableCell>
 			{children}
 		</TableRow>
 	);
 }
 
-function ListRow<TData>({ children, getLabel, onOpen, row }: RowProps<TData>) {
-	const open = useCallback(() => onOpen(row), [onOpen, row]);
+function ListRow<TData>({
+	children,
+	getLabel,
+	onOpen,
+	openLabel,
+	row,
+}: RowProps<TData>) {
+	const open = useCallback(() => onOpen?.(row), [onOpen, row]);
 	return (
 		<Item
-			className="relative min-h-12 cursor-pointer flex-nowrap rounded-none border-0 py-2.5 active:bg-muted/50 has-[button:focus-visible]:bg-muted/50"
-			onClick={open}
+			className={cn(
+				"relative min-h-12 flex-nowrap rounded-none border-0 py-2.5",
+				onOpen &&
+					"cursor-pointer active:bg-muted/50 has-[button:focus-visible]:bg-muted/50"
+			)}
+			onClick={onOpen ? open : undefined}
 			size="sm"
 		>
 			{children}
-			{/* Opens the row from the keyboard; its click bubbles to the row. */}
-			<Button className="sr-only">Edit {getLabel(row)}</Button>
+			{onOpen ? (
+				// Opens the row from the keyboard; its click bubbles to the row.
+				<Button className="sr-only">
+					{openLabel} {getLabel(row)}
+				</Button>
+			) : null}
 		</Item>
 	);
 }
@@ -161,6 +188,7 @@ function DesktopTable<TData>({
 	getLabel,
 	layout,
 	onOpen,
+	openLabel,
 	summary,
 	table,
 }: {
@@ -169,7 +197,8 @@ function DesktopTable<TData>({
 	emptyMessage: string;
 	getLabel: (row: TData) => string;
 	layout: TableLayoutControls;
-	onOpen: (row: TData) => void;
+	onOpen?: (row: TData) => void;
+	openLabel: string;
 	summary: string;
 	table: TableInstance<TData>;
 }) {
@@ -233,6 +262,7 @@ function DesktopTable<TData>({
 							key={row.id}
 							number={pageIndex * pageSize + index + 1}
 							onOpen={onOpen}
+							openLabel={openLabel}
 							row={row.original}
 						>
 							{row.getVisibleCells().map((cell) => (
@@ -337,6 +367,9 @@ function CompactSort<TData>({
 				value: `${column.id}:${direction}`,
 			}))
 		);
+	if (options.length === 0) {
+		return null;
+	}
 	const value = active
 		? `${active.id}:${active.desc ? "desc" : "asc"}`
 		: DEFAULT_SORT;
@@ -377,6 +410,7 @@ function CompactList<TData>({
 	emptyMessage,
 	getLabel,
 	onOpen,
+	openLabel,
 	renderItem,
 	summary,
 	table,
@@ -384,7 +418,8 @@ function CompactList<TData>({
 	emptyAction: ReactNode;
 	emptyMessage: string;
 	getLabel: (row: TData) => string;
-	onOpen: (row: TData) => void;
+	onOpen?: (row: TData) => void;
+	openLabel: string;
 	renderItem: (row: TData) => ReactNode;
 	summary: string;
 	table: TableInstance<TData>;
@@ -408,7 +443,12 @@ function CompactList<TData>({
 			<ItemGroup className="divide-y">
 				{rows.map((row) => (
 					<li key={row.id}>
-						<ListRow getLabel={getLabel} onOpen={onOpen} row={row.original}>
+						<ListRow
+							getLabel={getLabel}
+							onOpen={onOpen}
+							openLabel={openLabel}
+							row={row.original}
+						>
 							{renderItem(row.original)}
 						</ListRow>
 					</li>
@@ -496,11 +536,13 @@ export function DataTable<TData>({
 	defaultSort,
 	emptyAction,
 	emptyMessage = "No results.",
-	getLabel,
+	getLabel = String,
 	getRowId,
 	id,
+	isPaged = true,
 	noun,
 	onOpen,
+	openLabel = "Edit",
 	paginationResetKey,
 	placeholder,
 	renderItem,
@@ -527,7 +569,11 @@ export function DataTable<TData>({
 		getRowId,
 		getSortedRowModel: getSortedRowModel(),
 		globalFilterFn: "includesString",
-		initialState: { pagination: { pageSize: DEFAULT_PAGE_SIZE } },
+		initialState: {
+			pagination: {
+				pageSize: isPaged ? DEFAULT_PAGE_SIZE : Number.MAX_SAFE_INTEGER,
+			},
+		},
 		onSortingChange: layout.setSorting,
 		state: {
 			globalFilter: search.trim(),
@@ -562,6 +608,7 @@ export function DataTable<TData>({
 			emptyMessage={emptyMessage}
 			getLabel={getLabel}
 			onOpen={onOpen}
+			openLabel={openLabel}
 			renderItem={renderItem}
 			summary={summary}
 			table={table}
@@ -574,13 +621,16 @@ export function DataTable<TData>({
 			getLabel={getLabel}
 			layout={layout}
 			onOpen={onOpen}
+			openLabel={openLabel}
 			summary={summary}
 			table={table}
 		/>
 	);
 	// Also counts pages, so a smaller page size never strands the later rows.
 	const needsPagination =
-		!placeholder && (count > DEFAULT_PAGE_SIZE || table.getPageCount() > 1);
+		isPaged &&
+		!placeholder &&
+		(count > DEFAULT_PAGE_SIZE || table.getPageCount() > 1);
 
 	return (
 		<div className="flex flex-col gap-4" ref={ref}>

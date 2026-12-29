@@ -93,6 +93,16 @@ const openEditor = async (
 	await user.click(screen.getByRole("button", { name: `Edit ${name}` }));
 	return screen.getByRole("dialog", { name: "Edit account type" });
 };
+const pick = async (
+	user: ReturnType<typeof userEvent.setup>,
+	group: "status" | "usage",
+	name: string
+) =>
+	await user.click(
+		within(
+			screen.getByRole("radiogroup", { name: `Filter by ${group}` })
+		).getByRole("radio", { name })
+	);
 const row = (name: string) => {
 	const match = screen.getByText(name).closest("tr");
 	if (!match) {
@@ -145,7 +155,7 @@ describe("AccountTypesPage", () => {
 		const { rerender } = render(<AccountTypesPage />);
 		expect(screen.getByText("2 types")).toBeVisible();
 		expect(row("Bank")).toHaveTextContent("Asset");
-		expect(row("Bank")).not.toHaveTextContent("Archived");
+		expect(row("Bank")).toHaveTextContent("Active");
 		expect(row("Debt")).toHaveTextContent("Liability");
 		expect(row("Debt")).toHaveTextContent("Archived");
 		expect(row("Bank")).not.toHaveTextContent("accounts");
@@ -156,7 +166,14 @@ describe("AccountTypesPage", () => {
 		rerender(<AccountTypesPage />);
 		expect(remove).toBeDisabled();
 		await user.keyboard("{Escape}");
-		expect(screen.getAllByText("1 account")).toHaveLength(2);
+		expect(
+			screen
+				.getAllByRole("link", { name: "1 account" })
+				.map((link) => link.getAttribute("href"))
+		).toEqual([
+			"/accounts?type=type-bank&status=all",
+			"/accounts?type=type-debt&status=all",
+		]);
 		queryValues([bank, debt], {
 			accountCount: 100,
 			canDelete: false,
@@ -166,7 +183,7 @@ describe("AccountTypesPage", () => {
 		expect(screen.getAllByText("100+ accounts")).toHaveLength(2);
 	});
 
-	it("filters by usage and finds types by name, balance or archived state", async () => {
+	it("filters by status and usage together, with counts for what is left", async () => {
 		const user = userEvent.setup();
 		mocks.query.mockImplementation(
 			(
@@ -183,24 +200,44 @@ describe("AccountTypesPage", () => {
 		render(<AccountTypesPage />);
 		const names = () =>
 			screen
-				.getAllByRole("button", { name: EDIT_BUTTON })
+				.queryAllByRole("button", { name: EDIT_BUTTON })
 				.map((button) => button.getAttribute("aria-label"));
-		await user.click(screen.getByRole("radio", { name: "In use 1" }));
-		expect(names()).toEqual(["Edit Bank"]);
-		await user.click(screen.getByRole("radio", { name: "Unused 2" }));
+		const all = screen.getByRole("button", { name: "All 3" });
+		expect(names()).toHaveLength(3);
+		expect(all).toHaveAttribute("aria-pressed", "true");
+
+		await pick(user, "usage", "Unused 2");
 		expect(names()).toEqual(["Edit Debt", "Edit Travel"]);
-		const search = screen.getByPlaceholderText("Search types...");
-		await user.type(search, "archived");
+		expect(all).toHaveAttribute("aria-pressed", "false");
+		await pick(user, "status", "Archived 1");
 		expect(names()).toEqual(["Edit Debt"]);
-		await user.clear(search);
-		await user.type(search, "LIABILITY");
+		// Pressing a picked option again lets go of only that one.
+		await pick(user, "usage", "Unused 1");
 		expect(names()).toEqual(["Edit Debt"]);
-		await user.type(search, "x");
+		await pick(user, "usage", "In use 0");
+		expect(names()).toEqual([]);
 		await user.click(screen.getByRole("button", { name: "Clear filters" }));
 		expect(names()).toHaveLength(3);
+		await pick(user, "status", "Active 2");
+		expect(names()).toEqual(["Edit Bank", "Edit Travel"]);
+		await user.click(all);
+		expect(names()).toHaveLength(3);
+		expect(all).toHaveAttribute("aria-pressed", "true");
+
+		await user.type(
+			screen.getByPlaceholderText("Search types..."),
+			"LIABILITY"
+		);
+		expect(names()).toEqual(["Edit Debt"]);
+		await user.clear(screen.getByPlaceholderText("Search types..."));
 		await user.click(screen.getByRole("button", { name: "Usage" }));
 		await user.click(screen.getByRole("menuitemradio", { name: "Most used" }));
 		expect(names()[0]).toBe("Edit Bank");
+		await user.click(screen.getByRole("button", { name: "Status" }));
+		await user.click(
+			screen.getByRole("menuitemradio", { name: "Archived first" })
+		);
+		expect(names()[0]).toBe("Edit Debt");
 	});
 
 	it.each([

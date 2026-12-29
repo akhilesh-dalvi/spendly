@@ -132,7 +132,12 @@ test("creates an expense through the UI and persists it and the wallet balance a
 		(await user.query(api.accounts.get, { accountId })).currentBalance
 	).toBe(981.25);
 	await page.goto(`/accounts/${accountId}`);
-	await expect(page.getByText("$981.25", { exact: true })).toBeVisible();
+	await expect(
+		page
+			.getByText("Current", { exact: true })
+			.locator("..")
+			.getByText("$981.25", { exact: true })
+	).toBeVisible();
 });
 
 test("saves a cycle-free expense from the Add Expense modal on a short viewport", async ({

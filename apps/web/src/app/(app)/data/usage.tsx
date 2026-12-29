@@ -2,9 +2,8 @@
 
 import type { Route } from "next";
 import Link from "next/link";
-import { useCallback } from "react";
+import { CountFilter } from "@/components/count-filter";
 import { Button } from "@/components/ui/button";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 const FILTERS = [
 	{ label: "All", value: "all" },
@@ -22,50 +21,33 @@ export function matchesUsage(filter: UsageFilterValue, usageCount: number) {
 }
 
 export function UsageFilter({
+	hasAll = true,
 	items,
 	onValueChange,
 	value,
 }: {
+	/** Off beside a shared "All"; pressing the picked usage then clears it. */
+	hasAll?: boolean;
 	/** Everything there is, so each count ignores the current search. */
 	items: { usageCount: number }[];
 	onValueChange: (value: UsageFilterValue) => void;
 	value: UsageFilterValue;
 }) {
-	const change = useCallback(
-		(next: string) => {
-			// Pressing the active option reports an empty value; keep it selected.
-			const filter = FILTERS.find((option) => option.value === next);
-			if (filter) {
-				onValueChange(filter.value);
-			}
-		},
-		[onValueChange]
-	);
 	return (
-		<ToggleGroup
-			aria-label="Filter by usage"
-			onValueChange={change}
-			spacing={1}
-			type="single"
+		<CountFilter
+			clearedValue={hasAll ? undefined : "all"}
+			label="Filter by usage"
+			onValueChange={onValueChange}
+			options={FILTERS.filter(
+				({ value: option }) => hasAll || option !== "all"
+			).map((filter) => ({
+				...filter,
+				count: items.filter((item) =>
+					matchesUsage(filter.value, item.usageCount)
+				).length,
+			}))}
 			value={value}
-		>
-			{FILTERS.map((filter) => (
-				<ToggleGroupItem
-					className="font-normal text-muted-foreground"
-					key={filter.value}
-					value={filter.value}
-				>
-					{filter.label}{" "}
-					<span className="tabular-nums opacity-60">
-						{
-							items.filter((item) =>
-								matchesUsage(filter.value, item.usageCount)
-							).length
-						}
-					</span>
-				</ToggleGroupItem>
-			))}
-		</ToggleGroup>
+		/>
 	);
 }
 
