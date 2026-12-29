@@ -3,7 +3,7 @@ import { api } from "../src/backend-api";
 import { test } from "../src/playwright-fixtures";
 import { seedUser } from "../src/users";
 
-const CYCLE_DETAIL_URL = /\/cycles\/[^/]+$/u;
+const CYCLE_DETAIL_URL = /\/cycles\/(?!new$)[^/]+$/u;
 const DASHBOARD_URL = /\/dashboard$/u;
 const FEATURES_URL = /\/features$/u;
 const DOCS_URL = /\/docs\/cli$/u;

@@ -523,6 +523,19 @@ describe("new and edit cycle dialogs", () => {
 });
 
 describe("new and edit cycle routes", () => {
+	it("keeps a typed name when the cycles load and other dates are suggested", async () => {
+		fixture(api.cycles.list, undefined);
+		const { rerender } = render(<NewCyclePage />);
+		const user = userEvent.setup();
+		const name = () => screen.getByLabelText("Cycle name");
+		expect(name()).toHaveValue("July 2026");
+		await user.clear(name());
+		await user.type(name(), "Goa trip");
+		fixture(api.cycles.list, [current]);
+		rerender(<NewCyclePage />);
+		expect(name()).toHaveValue("Goa trip");
+	});
+
 	it.each(["back", "list"] as const)(
 		"abandons a copy-none draft through %s navigation without saving",
 		async (navigation) => {
