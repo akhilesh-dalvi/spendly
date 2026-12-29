@@ -375,7 +375,7 @@ export const ColorPickerFormat = ({
 						key={RGB_CHANNEL_KEYS[index]}
 						readOnly
 						type="text"
-						value={value ?? 0}
+						value={value}
 					/>
 				))}
 				<PercentageInput value={Math.round(alpha)} />
@@ -425,7 +425,7 @@ export const ColorPickerFormat = ({
 						key={HSL_CHANNEL_KEYS[index]}
 						readOnly
 						type="text"
-						value={value ?? 0}
+						value={value}
 					/>
 				))}
 				<PercentageInput value={Math.round(alpha)} />

@@ -115,6 +115,9 @@ function CategoryRowFields({
 }: CategoryRowFieldsProps) {
 	const { currency, format: formatCurrency } = useCurrency();
 	const currencySymbol = getCurrencySymbol(currency);
+	const iconId = useId();
+	const nameId = useId();
+	const typeId = useId();
 	const plannedAmountId = useId();
 	const update = useCallback(
 		(updates: Partial<ReturnType<typeof createCategoryRow>>) =>
@@ -180,14 +183,19 @@ function CategoryRowFields({
 
 			<div className="flex gap-4">
 				<div className="space-y-2">
-					<Label>Icon</Label>
-					<EmojiPicker onChange={changeIcon} value={category.icon} />
+					<Label htmlFor={iconId}>Icon</Label>
+					<EmojiPicker
+						id={iconId}
+						onChange={changeIcon}
+						value={category.icon}
+					/>
 				</div>
 
 				<div className="flex-1 space-y-2">
-					<Label>Name</Label>
+					<Label htmlFor={nameId}>Name</Label>
 					<Input
 						autoFocus={autoFocus}
+						id={nameId}
 						onChange={changeName}
 						placeholder="Category name"
 						value={category.name}
@@ -202,7 +210,7 @@ function CategoryRowFields({
 			</div>
 
 			<div className="space-y-2">
-				<Label>Type</Label>
+				<Label htmlFor={typeId}>Type</Label>
 				<CategoryTypeModal
 					existingTypeNames={categoryTypes?.map((t) => t.name)}
 					onOpenChange={changeTypeDialog}
@@ -213,7 +221,7 @@ function CategoryRowFields({
 					onValueChange={selectType}
 					value={category.categoryTypeId || "none"}
 				>
-					<SelectTrigger className="w-full">
+					<SelectTrigger className="w-full" id={typeId}>
 						<SelectValue placeholder="Select type" />
 					</SelectTrigger>
 					<SelectContent className="max-h-[200px] overflow-y-auto">
@@ -527,7 +535,7 @@ export function CategoryForm({
 							<>
 								{!isEditing &&
 									previousCycleCategories &&
-									previousCycleCategories.filter(
+									previousCycleCategories.some(
 										(cat) =>
 											!categories.some(
 												(c) =>
@@ -535,11 +543,11 @@ export function CategoryForm({
 													c.name.trim().toLowerCase() ===
 														cat.name.trim().toLowerCase()
 											)
-									).length > 0 && (
+									) && (
 										<div className="space-y-3">
-											<Label className="font-medium text-muted-foreground text-xs">
+											<p className="flex select-none items-center gap-2 font-medium text-muted-foreground text-xs">
 												Suggestions from previous cycle
-											</Label>
+											</p>
 											<div className="flex flex-wrap gap-2">
 												{previousCycleCategories
 													.filter(

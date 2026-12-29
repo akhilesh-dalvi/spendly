@@ -1380,7 +1380,6 @@ export const createSpendlyOperations = (
 				error.code === "NETWORK_ERROR"
 			) {
 				if (name === "analytics.withdraw") {
-					// biome-ignore lint/style/useErrorCause: CliError receives the cause through its existing structured options.
 					throw new CliError(
 						"NETWORK_ERROR",
 						"Withdrawal outcome is uncertain; check analytics status or repeat analytics withdraw",

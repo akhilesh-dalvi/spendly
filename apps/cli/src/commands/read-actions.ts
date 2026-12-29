@@ -513,13 +513,7 @@ const resolveActiveFilterLabels = async (
 };
 
 type ExpenseListPromptField =
-	| "account"
-	| "category"
-	| "cycle"
-	| "from"
-	| "limit"
-	| "tags"
-	| "to";
+	"account" | "category" | "cycle" | "from" | "limit" | "tags" | "to";
 
 interface ExpenseListPromptContext {
 	context: BackendCommandContext;

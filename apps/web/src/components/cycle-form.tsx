@@ -476,19 +476,21 @@ export function CycleForm({
 				</form.Field>
 
 				<div className="space-y-2">
-					<Label>Date range</Label>
+					<p className="flex select-none items-center gap-2 font-medium text-sm leading-none">
+						Date range
+					</p>
 					<DatePickerWithRange date={dateRange} onDateChange={setDateRange} />
 				</div>
 
 				{!isEditing && allCycles && allCycles.length > 0 && (
 					<div className="space-y-4 rounded-lg border bg-muted/30 p-4">
 						<div className="space-y-2">
-							<Label>Copy from previous cycle</Label>
+							<Label htmlFor="copy-from-cycle">Copy from previous cycle</Label>
 							<Select
 								onValueChange={handleCopySourceChange}
 								value={copyFromCycleId || "none"}
 							>
-								<SelectTrigger>
+								<SelectTrigger id="copy-from-cycle">
 									<SelectValue placeholder="Choose a cycle to copy" />
 								</SelectTrigger>
 								<SelectContent>

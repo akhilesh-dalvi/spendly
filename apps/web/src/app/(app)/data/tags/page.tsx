@@ -142,9 +142,9 @@ function TagFormFields({
 
 			{suggestions.length > 0 && onSuggestionClick && (
 				<div className="space-y-2">
-					<Label className="font-bold text-[10px] text-muted-foreground/60 uppercase tracking-widest">
+					<p className="flex select-none items-center gap-2 font-bold text-[10px] text-muted-foreground/60 uppercase tracking-widest">
 						Suggestions
-					</Label>
+					</p>
 					<div className="flex flex-wrap gap-2">
 						{suggestions.map((suggestion) => (
 							<SuggestionButton

@@ -1,11 +1,10 @@
 import { type Command, Option } from "commander";
+import type { CliRuntime } from "../runtime.js";
 
 const collectOption = (value: string, previous: string[]): string[] => [
 	...previous,
 	value,
 ];
-
-import type { CliRuntime } from "../runtime.js";
 
 export const registerCycleCommands = (
 	cycles: Command,

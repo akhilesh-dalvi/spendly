@@ -11,12 +11,7 @@ import { PromptCancelledError } from "./types.js";
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/u;
 
 type PromptState =
-	| "active"
-	| "cancel"
-	| "error"
-	| "initial"
-	| "submit"
-	| "validating";
+	"active" | "cancel" | "error" | "initial" | "submit" | "validating";
 
 const toLocalDate = (value: string): Date | undefined => {
 	const match = DATE_PATTERN.exec(value);

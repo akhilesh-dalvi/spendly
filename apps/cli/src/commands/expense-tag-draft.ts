@@ -53,9 +53,10 @@ export const promptExpenseTags = async (options: {
 	)) {
 		const selectedSet = new Set(selected);
 		tagIds = tags.filter((tag) => selectedSet.has(tag.id)).map((tag) => tag.id);
-		newTagNames = newTagNames.filter((_, index) =>
+		const keptNames = newTagNames.filter((_, index) =>
 			selectedSet.has(pendingTag(index))
 		);
+		newTagNames = keptNames;
 		if (!selectedSet.has(ADD_TAG)) {
 			return { newTagNames, tagIds };
 		}
@@ -68,7 +69,7 @@ export const promptExpenseTags = async (options: {
 					}
 					if (
 						raw.trim() &&
-						newTagNames.some((pending) => matchKey(pending) === matchKey(raw))
+						keptNames.some((pending) => matchKey(pending) === matchKey(raw))
 					) {
 						return "That tag is already staged";
 					}

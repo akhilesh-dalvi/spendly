@@ -594,7 +594,9 @@ export function ExpenseForm({
 				<form.Field name="date">
 					{(field) => (
 						<div className="space-y-2">
-							<Label>Date</Label>
+							<p className="flex select-none items-center gap-2 font-medium text-sm leading-none">
+								Date
+							</p>
 							<DatePicker date={field.state.value} onDateChange={changeDate} />
 							<CyclePreview cycle={cycle} />
 							{cycle === null && <MissingCycleNotice isEditing={isEditing} />}

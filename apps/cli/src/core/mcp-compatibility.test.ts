@@ -1,3 +1,4 @@
+// biome-ignore-all lint/correctness/noUndeclaredDependencies: The workspace root owns the MCP SDK so the published CLI manifest stays free of it.
 import { PassThrough } from "node:stream";
 import {
 	Client,
@@ -157,7 +158,7 @@ class CapturingStdioClientTransport implements Transport {
 	private readonly handleData = (chunk: Buffer): void => {
 		this.stdout += chunk.toString("utf8");
 		this.buffer.append(chunk);
-		for (;;) {
+		while (true) {
 			const message = this.buffer.readMessage();
 			if (!message) {
 				break;
