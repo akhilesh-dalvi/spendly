@@ -278,11 +278,19 @@ publicTest(
 			exact: true,
 			name: "Open Menu",
 		});
-		await openMenu.focus();
-		await openMenu.press("Enter");
-		await expect(
-			page.getByRole("button", { exact: true, name: "Close Menu" })
-		).toHaveAttribute("aria-expanded", "true");
+		const closeMenu = page.getByRole("button", {
+			exact: true,
+			name: "Close Menu",
+		});
+		// The server-rendered button is visible before React handles its key presses.
+		await expect(async () => {
+			if (await openMenu.isVisible()) {
+				await openMenu.press("Enter", { timeout: 1000 });
+			}
+			await expect(closeMenu).toHaveAttribute("aria-expanded", "true", {
+				timeout: 1000,
+			});
+		}).toPass({ timeout: 15_000 });
 		await page.keyboard.press("Escape");
 		await expect(openMenu).toHaveAttribute("aria-expanded", "false");
 		await openMenu.press("Enter");
