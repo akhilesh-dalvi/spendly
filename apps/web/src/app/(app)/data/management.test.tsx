@@ -43,6 +43,7 @@ const resources = [
 		createError: "Failed to create tag",
 		createSuccess: "Tag created successfully",
 		deleteError: "Failed to delete tag",
+		deleteWarning: '"Travel" is on 1 expense.',
 		editError: "Failed to update tag",
 		empty: "No tags found",
 		heading: "Tags",
@@ -60,6 +61,7 @@ const resources = [
 		createError: "Failed to create category type",
 		createSuccess: "Category type created successfully",
 		deleteError: "Failed to delete category type",
+		deleteWarning: '"Travel" is used by 1 category.',
 		editError: "Failed to update category type",
 		empty: "No category types found",
 		heading: "Category Types",
@@ -73,6 +75,7 @@ const resources = [
 		suggestion: "Savings",
 	},
 ] as const;
+const BADGE_TEXT = "[data-slot=badge], [data-slot=badge] > span";
 const records = [
 	{
 		_id: "first",
@@ -124,12 +127,17 @@ for (const resource of resources) {
 				.setup()
 				.type(screen.getByPlaceholderText(resource.search), "not present");
 			expect(screen.getByText(resource.noMatch)).toBeVisible();
+			await userEvent
+				.setup()
+				.click(screen.getByRole("button", { name: "Clear filters" }));
+			expect(screen.getByText("Travel")).toBeVisible();
+			expect(screen.getByPlaceholderText(resource.search)).toHaveValue("");
 		});
 
 		it("filters usage and case-insensitive search without changing overall totals", async () => {
 			const user = userEvent.setup();
 			render(<resource.Page />);
-			await user.click(screen.getByRole("button", { name: "In use" }));
+			await user.click(screen.getByRole("radio", { name: "In use 2" }));
 			expect(
 				within(screen.getByRole("table")).queryByText("Unused")
 			).not.toBeInTheDocument();
@@ -141,22 +149,24 @@ for (const resource of resources) {
 				within(screen.getByRole("table")).queryByText("Recurring")
 			).not.toBeInTheDocument();
 			await user.clear(screen.getByPlaceholderText(resource.search));
-			await user.click(screen.getByRole("button", { name: "All" }));
-			expect(
-				within(screen.getByRole("table")).getByText("Unused", {
-					selector: "[data-slot=badge]",
-				})
-			).toBeVisible();
-			const toggleBothDirections = async (name: string) => {
-				await user.click(screen.getByRole("button", { name }));
-				await user.click(screen.getByRole("button", { name }));
-			};
-			await toggleBothDirections(resource.nameLabel);
-			await toggleBothDirections("Usage");
-			await toggleBothDirections("Created");
+			await user.click(screen.getByRole("radio", { name: "Unused 1" }));
 			expect(
 				within(screen.getByRole("table")).getAllByRole("row")
-			).toHaveLength(4);
+			).toHaveLength(3);
+			await user.click(screen.getByRole("radio", { name: "All 3" }));
+			expect(
+				within(screen.getByRole("table")).getByText("Unused", {
+					selector: BADGE_TEXT,
+				})
+			).toBeVisible();
+			await user.click(screen.getByRole("button", { name: "Usage" }));
+			await user.click(
+				screen.getByRole("menuitemradio", { name: "Most used" })
+			);
+			expect(screen.getAllByRole("row")[1]).toHaveTextContent("Recurring");
+			expect(
+				within(screen.getByRole("table")).getAllByRole("row")
+			).toHaveLength(5);
 		});
 
 		it("requires a non-blank name, applies suggestions, and resets a dismissed creation form", async () => {
@@ -187,7 +197,9 @@ for (const resource of resources) {
 			await user.click(
 				screen.getByRole("button", { name: resource.newButton })
 			);
-			expect(screen.getByLabelText(resource.nameLabel)).toHaveValue("");
+			expect(
+				screen.getByLabelText(resource.nameLabel, { selector: "input" })
+			).toHaveValue("");
 		});
 
 		it("creates a trimmed name with the selected color and closes the dialog only on success", async () => {
@@ -197,7 +209,7 @@ for (const resource of resources) {
 				screen.getByRole("button", { name: resource.newButton })
 			);
 			await user.type(
-				screen.getByLabelText(resource.nameLabel),
+				screen.getByLabelText(resource.nameLabel, { selector: "input" }),
 				"  New item  "
 			);
 			if (resource.label === "types") {
@@ -233,7 +245,10 @@ for (const resource of resources) {
 				await user.click(
 					screen.getByRole("button", { name: resource.newButton })
 				);
-				await user.type(screen.getByLabelText(resource.nameLabel), "New item");
+				await user.type(
+					screen.getByLabelText(resource.nameLabel, { selector: "input" }),
+					"New item"
+				);
 				await user.click(
 					screen.getByRole("button", { name: resource.createButton })
 				);
@@ -244,9 +259,9 @@ for (const resource of resources) {
 							: resource.createError
 					)
 				);
-				expect(screen.getByLabelText(resource.nameLabel)).toHaveValue(
-					"New item"
-				);
+				expect(
+					screen.getByLabelText(resource.nameLabel, { selector: "input" })
+				).toHaveValue("New item");
 				expect(
 					screen.getByRole("button", { name: resource.createButton })
 				).toBeEnabled();
@@ -262,14 +277,15 @@ for (const resource of resources) {
 				const user = userEvent.setup();
 				render(<resource.Page />);
 				const row = within(screen.getByRole("table"))
-					.getByText("Unused", { selector: "[data-slot=badge]" })
+					.getByText("Unused", { selector: BADGE_TEXT })
 					.closest("tr");
 				if (!row) {
 					throw new Error("Expected item row");
 				}
-				await user.click(within(row).getByRole("button"));
-				await user.click(screen.getByRole("menuitem", { name: "Edit" }));
-				const input = screen.getByLabelText(resource.nameLabel);
+				await user.click(row);
+				const input = screen.getByLabelText(resource.nameLabel, {
+					selector: "input",
+				});
 				await user.clear(input);
 				expect(
 					screen.getByRole("button", { name: "Save Changes" })
@@ -315,18 +331,17 @@ for (const resource of resources) {
 				if (!row) {
 					throw new Error("Expected item row");
 				}
-				await user.click(within(row).getByRole("button"));
-				await user.click(screen.getByRole("menuitem", { name: "Delete" }));
-				if (resource.label === "types") {
-					expect(screen.getByRole("alertdialog")).toHaveTextContent(
-						"used by 1 category"
-					);
-					await user.click(
-						within(screen.getByRole("alertdialog")).getByRole("button", {
-							name: "Delete",
-						})
-					);
-				}
+				await user.click(row);
+				const editor = screen.getByRole("dialog");
+				await user.click(
+					within(editor).getByRole("button", { name: "Delete" })
+				);
+				const dialog = screen.getByRole("alertdialog");
+				expect(dialog).toHaveTextContent(resource.deleteWarning);
+				expect(state.remove).not.toHaveBeenCalled();
+				await user.click(
+					within(dialog).getByRole("button", { name: "Delete" })
+				);
 				await waitFor(() =>
 					expect(state.remove).toHaveBeenCalledWith({
 						[resource.idKey]: "first",
@@ -334,10 +349,26 @@ for (const resource of resources) {
 				);
 				if (failure) {
 					expect(state.error).toHaveBeenCalledWith(resource.deleteError);
+					expect(screen.getByRole("dialog")).toBeVisible();
 				} else {
 					expect(state.success).toHaveBeenCalled();
+					expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 				}
 			}
 		);
 	});
 }
+
+describe("tag expenses", () => {
+	it("links a used tag to its expenses without opening the editor", async () => {
+		const user = userEvent.setup();
+		render(<TagsPage />);
+		const link = screen.getByRole("link", { name: "1 expense" });
+		expect(link).toHaveAttribute("href", "/expenses?tag=first");
+		await user.click(link);
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole("link", { name: "0 expenses" })
+		).not.toBeInTheDocument();
+	});
+});

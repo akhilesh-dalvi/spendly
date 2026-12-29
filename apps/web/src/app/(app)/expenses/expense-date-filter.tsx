@@ -1,7 +1,7 @@
 "use client";
 
 import { format, parseISO } from "date-fns";
-import { CalendarIcon } from "lucide-react";
+import { CalendarRange } from "lucide-react";
 import {
 	type ChangeEvent,
 	type FormEvent,
@@ -26,6 +26,7 @@ import {
 	PopoverTrigger,
 } from "@/components/ui/popover";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { ToolbarButton } from "@/components/ui/toolbar-button";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
 	type ExpenseDateRange,
@@ -47,6 +48,7 @@ export function ExpenseDateFilter({ onApply, value }: ExpenseDateFilterProps) {
 	const [selectedPreset, setSelectedPreset] = useState("");
 	const id = useId();
 	const isMobile = useIsMobile();
+	const isActive = Boolean(value.from || value.through);
 	const error = expenseDateRangeError(draft);
 	const from = isExpenseFilterDate(draft.from)
 		? parseISO(draft.from)
@@ -124,20 +126,23 @@ export function ExpenseDateFilter({ onApply, value }: ExpenseDateFilterProps) {
 	return (
 		<Popover onOpenChange={changeOpen} open={open}>
 			<PopoverTrigger asChild>
-				<Button
+				<ToolbarButton
+					active={isActive}
 					aria-label="Date range"
-					className="h-10 max-w-full"
+					className="max-w-full"
 					type="button"
-					variant="outline"
 				>
-					<CalendarIcon data-icon="inline-start" />
-					<span className="truncate">{expenseDateRangeLabel(value)}</span>
-				</Button>
+					<CalendarRange data-icon="inline-start" />
+					<span className="truncate">
+						{isActive ? expenseDateRangeLabel(value) : "Date"}
+					</span>
+				</ToolbarButton>
 			</PopoverTrigger>
 			<PopoverContent
 				align="start"
 				aria-label="Expense date range"
 				className="max-h-[var(--radix-popover-content-available-height)] w-auto max-w-[calc(100vw-2rem)] overflow-auto"
+				collisionPadding={16}
 			>
 				<form className="flex flex-col gap-3" onSubmit={apply}>
 					<div className="flex flex-col gap-2">

@@ -1,35 +1,44 @@
 "use client";
+// TanStack Table mutates one stable `table` object, so React Compiler would
+// cache the components below and miss sorting, search and paging updates.
+"use no memo";
 
 import {
-	type ColumnDef,
-	type ColumnFiltersState,
+	type Column,
+	type ColumnSort,
 	flexRender,
 	getCoreRowModel,
 	getFilteredRowModel,
 	getPaginationRowModel,
 	getSortedRowModel,
-	type Row,
-	type SortingState,
+	type Table as TableInstance,
 	useReactTable,
 } from "@tanstack/react-table";
-import { Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
-import {
-	AlertDialog,
-	AlertDialogAction,
-	AlertDialogCancel,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
-	AlertDialogTitle,
-	AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
+import { ArrowUpDown } from "lucide-react";
+import { type ReactNode, useCallback, useEffect } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import {
+	ColumnHeader,
+	ColumnsMenu,
+	type DataTableColumn,
+	GRID_CELL,
+	getColumnOptions,
+	getSortLabel,
+	LayoutHistory,
+} from "@/components/ui/data-table-columns";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuRadioGroup,
+	DropdownMenuRadioItem,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Item, ItemGroup } from "@/components/ui/item";
 import {
 	Select,
 	SelectContent,
+	SelectGroup,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
@@ -43,303 +52,421 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
+import { ToolbarButton } from "@/components/ui/toolbar-button";
+import { useAvailableWidth } from "@/hooks/use-available-width";
+import { useFittedHeight } from "@/hooks/use-fitted-height";
+import {
+	type TableLayoutControls,
+	useTableLayout,
+} from "@/hooks/use-table-layout";
+import { distributeWidths } from "@/lib/table-layout";
 import { cn } from "@/lib/utils";
 
-interface ColumnMeta {
-	className?: string;
-	headerClassName?: string;
-}
+const DEFAULT_SORT = "default";
+const DEFAULT_PAGE_SIZE = 10;
+const PAGE_SIZES = [5, 10, 20, 50];
+/** Longer pages scroll inside the table, keeping header and total in view. */
+const MAX_UNBOUNDED_ROWS = 10;
+const NUMBER_COLUMN_WIDTH = 48;
+/** Left and right borders around the table. */
+const FRAME_WIDTH = 2;
+const FILLER_CELL = "border-b p-0";
+const NUMBER_CELL = "px-1 py-0 text-center text-muted-foreground tabular-nums";
 
-interface DataTableProps<TData, TValue> {
-	columns: ColumnDef<TData, TValue>[];
+interface DataTableProps<TData> {
+	columns: DataTableColumn<TData>[];
 	data: TData[];
-	deleteDescription?: string;
-	deleteTitle?: string;
-	externalSearchValue?: string;
-	onExternalSearchChange?: (value: string) => void;
-	onRowClick?: (row: TData) => void;
-	onRowDelete?: (row: TData) => void;
+	/** The order `data` is already in, so its header can show it. */
+	defaultSort?: ColumnSort;
+	/** A way out when nothing matches, such as clearing the search. */
+	emptyAction?: ReactNode;
+	emptyMessage?: string;
+	/** Names a row for assistive technology, as in "Edit Groceries". */
+	getLabel: (row: TData) => string;
+	getRowId: (row: TData) => string;
+	/** Identifies the table when remembering its column layout. */
+	id: string;
+	/** Names the rows in the summary, e.g. "4 expenses". */
+	noun: { one: string; other: string };
+	/** Opens the editor for a row, which also holds its delete action. */
+	onOpen: (row: TData) => void;
 	paginationResetKey?: string;
-	rowClassName?: string | ((row: TData) => string);
-	showFooter?: boolean;
+	/** Takes the place of the rows, such as while they load. */
+	placeholder?: ReactNode;
+	/** Compact layout for one row when space is tight, built from the `Item` parts. */
+	renderItem: (row: TData) => ReactNode;
+	search?: string;
+	/** Search and filters; they share one bar with the table's own controls. */
+	toolbar?: ReactNode;
 }
 
-function stopPropagation(event: React.MouseEvent) {
-	event.stopPropagation();
+function canSearchColumn<TData>(column: Column<TData>) {
+	return column.accessorFn !== undefined;
 }
 
-function DataTableRow<TData>({
+interface RowProps<TData> {
+	children: ReactNode;
+	getLabel: (row: TData) => string;
+	onOpen: (row: TData) => void;
+	row: TData;
+}
+
+function BodyRow<TData>({
+	children,
+	getLabel,
+	number,
+	onOpen,
 	row,
-	onRowClick,
-	rowClassName,
-	onRowDelete,
-	openRowId,
-	setOpenRowId,
-	deleteTitle,
-	deleteDescription,
-}: Pick<
-	DataTableProps<TData, unknown>,
-	"onRowClick" | "rowClassName" | "onRowDelete"
-> & {
-	row: Row<TData>;
-	openRowId: string | null;
-	setOpenRowId: (id: string | null) => void;
-	deleteTitle: string;
-	deleteDescription: string;
-}) {
-	const handleClick = useCallback(() => {
-		if (!openRowId) {
-			onRowClick?.(row.original);
-		}
-	}, [openRowId, onRowClick, row.original]);
-	const handleDelete = useCallback(
-		(event: React.MouseEvent<HTMLButtonElement>) => {
-			event.stopPropagation();
-			onRowDelete?.(row.original);
-		},
-		[onRowDelete, row.original]
-	);
-	const changeOpen = useCallback(
-		(open: boolean) => setOpenRowId(open ? row.id : null),
-		[setOpenRowId, row.id]
-	);
+}: RowProps<TData> & { number: number }) {
+	const open = useCallback(() => onOpen(row), [onOpen, row]);
 	return (
 		<TableRow
-			className={cn(
-				typeof rowClassName === "function"
-					? rowClassName(row.original)
-					: rowClassName,
-				onRowClick && "cursor-pointer"
-			)}
-			data-state={row.getIsSelected() && "selected"}
-			key={row.id}
-			onClick={handleClick}
+			className="h-11 cursor-pointer has-[button:focus-visible]:bg-muted/50"
+			onClick={open}
 		>
-			{row.getVisibleCells().map((cell) => (
-				<TableCell
-					className={cn(getColumnMeta(cell.column.columnDef).className)}
-					key={cell.id}
+			<TableCell className={cn(GRID_CELL, NUMBER_CELL)}>
+				{/* Opens the row from the keyboard; its click bubbles to the row. */}
+				<Button
+					aria-label={`Edit ${getLabel(row)}`}
+					className="h-8 w-full px-0 font-normal text-muted-foreground hover:bg-transparent hover:text-muted-foreground dark:hover:bg-transparent"
+					variant="ghost"
 				>
-					{flexRender(cell.column.columnDef.cell, cell.getContext())}
-				</TableCell>
-			))}
-			{Boolean(onRowDelete) && (
-				<TableCell className="w-[1%] px-4 text-right">
-					<AlertDialog onOpenChange={changeOpen} open={openRowId === row.id}>
-						<AlertDialogTrigger asChild>
-							<Button
-								className="group"
-								onClick={stopPropagation}
-								size="icon-sm"
-								variant="ghost"
-							>
-								<Trash2 className="h-4 w-4 text-muted-foreground transition-colors group-hover:text-destructive" />
-							</Button>
-						</AlertDialogTrigger>
-						<AlertDialogContent>
-							<AlertDialogHeader>
-								<AlertDialogTitle>{deleteTitle}</AlertDialogTitle>
-								<AlertDialogDescription>
-									{deleteDescription}
-								</AlertDialogDescription>
-							</AlertDialogHeader>
-							<AlertDialogFooter>
-								<AlertDialogCancel onClick={stopPropagation}>
-									Cancel
-								</AlertDialogCancel>
-								<AlertDialogAction onClick={handleDelete} variant="destructive">
-									Delete
-								</AlertDialogAction>
-							</AlertDialogFooter>
-						</AlertDialogContent>
-					</AlertDialog>
-				</TableCell>
-			)}
+					{number}
+				</Button>
+			</TableCell>
+			{children}
 		</TableRow>
 	);
 }
 
-export function DataTable<TData, TValue>({
-	columns,
-	data,
-	onRowClick,
-	rowClassName,
-	onRowDelete,
-	deleteTitle = "Delete item?",
-	deleteDescription = "This action cannot be undone. This will permanently remove the item.",
-	showFooter = false,
-	externalSearchValue,
-	onExternalSearchChange,
-	paginationResetKey,
-}: DataTableProps<TData, TValue>) {
-	const [sorting, setSorting] = useState<SortingState>([]);
-	const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
-	const [globalFilter, setGlobalFilter] = useState("");
-	const [pageSize, setPageSize] = useState(10);
-	const [openRowId, setOpenRowId] = useState<string | null>(null);
+function ListRow<TData>({ children, getLabel, onOpen, row }: RowProps<TData>) {
+	const open = useCallback(() => onOpen(row), [onOpen, row]);
+	return (
+		<Item
+			className="relative min-h-12 cursor-pointer flex-nowrap rounded-none border-0 py-2.5 active:bg-muted/50 has-[button:focus-visible]:bg-muted/50"
+			onClick={open}
+			size="sm"
+		>
+			{children}
+			{/* Opens the row from the keyboard; its click bubbles to the row. */}
+			<Button className="sr-only">Edit {getLabel(row)}</Button>
+		</Item>
+	);
+}
 
-	const effectiveGlobalFilter =
-		externalSearchValue === undefined ? globalFilter : externalSearchValue;
+function DesktopTable<TData>({
+	availableWidth,
+	emptyAction,
+	emptyMessage,
+	getLabel,
+	layout,
+	onOpen,
+	summary,
+	table,
+}: {
+	availableWidth: number;
+	emptyAction: ReactNode;
+	emptyMessage: string;
+	getLabel: (row: TData) => string;
+	layout: TableLayoutControls;
+	onOpen: (row: TData) => void;
+	summary: string;
+	table: TableInstance<TData>;
+}) {
+	const columns = table.getVisibleLeafColumns();
+	const { rows } = table.getRowModel();
+	const { pageIndex, pageSize } = table.getState().pagination;
+	const { maxHeight, ref } = useFittedHeight<HTMLDivElement>(
+		rows.length > MAX_UNBOUNDED_ROWS
+	);
+	// Once anything is resized every width is explicit, so nothing else shifts.
+	const isResized = Object.keys(layout.widths).length > 0;
+	const options = columns.map(getColumnOptions);
+	const sizes = isResized
+		? options.map(({ id, width }) => layout.widths[id] ?? width)
+		: distributeWidths(options, availableWidth - NUMBER_COLUMN_WIDTH);
+	const totalWidth = sizes.reduce(
+		(total, size) => total + size,
+		NUMBER_COLUMN_WIDTH
+	);
+	const minWidth = isResized
+		? totalWidth
+		: options.reduce((total, { width }) => total + width, NUMBER_COLUMN_WIDTH);
+	// Percentages absorb a scrollbar; dragged widths stay exact.
+	const toColumnWidth = (size: number) =>
+		isResized ? size : `${(size / totalWidth) * 100}%`;
+	// The count goes in the first column that has no total of its own.
+	const summaryColumn = columns.find((column) => !column.columnDef.footer);
 
-	const table = useReactTable({
-		columns,
-		data,
-		getCoreRowModel: getCoreRowModel(),
-		getFilteredRowModel: getFilteredRowModel(),
-		getPaginationRowModel: getPaginationRowModel(),
-		getSortedRowModel: getSortedRowModel(),
-		initialState: {
-			pagination: {
-				pageSize,
-			},
+	return (
+		// Separate borders give every row the same 44px, edges included.
+		<Table
+			className="table-fixed border-separate border-spacing-0"
+			containerRef={ref}
+			containerStyle={{ maxHeight }}
+			style={{ minWidth }}
+		>
+			<colgroup>
+				<col style={{ width: toColumnWidth(NUMBER_COLUMN_WIDTH) }} />
+				{columns.map((column, index) => (
+					<col key={column.id} style={{ width: toColumnWidth(sizes[index]) }} />
+				))}
+				{/* Takes up the slack, keeping dragged widths exact. */}
+				{isResized ? <col /> : null}
+			</colgroup>
+			<TableHeader className="sticky top-0 z-10 [&>tr>th]:bg-background">
+				<TableRow className="h-11 hover:bg-transparent">
+					<TableHead className={cn(GRID_CELL, NUMBER_CELL)}>#</TableHead>
+					{columns.map((column) => (
+						<ColumnHeader column={column} key={column.id} layout={layout} />
+					))}
+					{isResized ? (
+						<TableHead aria-hidden="true" className={FILLER_CELL} />
+					) : null}
+				</TableRow>
+			</TableHeader>
+			<TableBody className="[&>tr:last-child>td]:border-b-0 [&>tr:last-child]:h-[43px]">
+				{rows.length > 0 ? (
+					rows.map((row, index) => (
+						<BodyRow
+							getLabel={getLabel}
+							key={row.id}
+							number={pageIndex * pageSize + index + 1}
+							onOpen={onOpen}
+							row={row.original}
+						>
+							{row.getVisibleCells().map((cell) => (
+								<TableCell
+									className={cn(
+										GRID_CELL,
+										"overflow-hidden text-ellipsis",
+										getColumnOptions(cell.column).align === "right" &&
+											"text-right"
+									)}
+									key={cell.id}
+								>
+									{flexRender(cell.column.columnDef.cell, cell.getContext())}
+								</TableCell>
+							))}
+							{isResized ? (
+								<TableCell aria-hidden="true" className={FILLER_CELL} />
+							) : null}
+						</BodyRow>
+					))
+				) : (
+					<TableRow>
+						<TableCell
+							className="py-8 text-center text-muted-foreground"
+							colSpan={columns.length + 2}
+						>
+							<div className="flex flex-col items-center gap-3">
+								<p>{emptyMessage}</p>
+								{emptyAction}
+							</div>
+						</TableCell>
+					</TableRow>
+				)}
+			</TableBody>
+			{rows.length > 0 ? (
+				<TableFooter className="sticky bottom-0 z-10 border-t-0 [&>tr>td]:border-t [&>tr>td]:border-b-0 [&>tr>td]:bg-[color-mix(in_oklab,var(--muted)_50%,var(--background))]">
+					{table.getFooterGroups().map((group) => (
+						<TableRow className="h-11 hover:bg-transparent" key={group.id}>
+							<TableCell className={GRID_CELL} />
+							{group.headers.map((header) => (
+								<TableCell
+									className={cn(
+										GRID_CELL,
+										"overflow-hidden text-ellipsis",
+										header.column === summaryColumn &&
+											"font-normal text-muted-foreground",
+										getColumnOptions(header.column).align === "right" &&
+											"text-right"
+									)}
+									key={header.id}
+								>
+									{header.column === summaryColumn
+										? summary
+										: flexRender(
+												header.column.columnDef.footer,
+												header.getContext()
+											)}
+								</TableCell>
+							))}
+							{isResized ? (
+								<TableCell aria-hidden="true" className={FILLER_CELL} />
+							) : null}
+						</TableRow>
+					))}
+				</TableFooter>
+			) : null}
+		</Table>
+	);
+}
+
+/** The list has no column headers, so sorting moves into a menu. */
+function CompactSort<TData>({
+	layout,
+	table,
+}: {
+	layout: TableLayoutControls;
+	table: TableInstance<TData>;
+}) {
+	const [active] = table.getState().sorting;
+	const change = useCallback(
+		(next: string) => {
+			if (next === DEFAULT_SORT) {
+				table.resetSorting(true);
+				return;
+			}
+			const separator = next.lastIndexOf(":");
+			table.setSorting([
+				{
+					desc: next.slice(separator + 1) === "desc",
+					id: next.slice(0, separator),
+				},
+			]);
 		},
-		onColumnFiltersChange: setColumnFilters,
-		onGlobalFilterChange: onExternalSearchChange || setGlobalFilter,
-		onSortingChange: setSorting,
-		state: {
-			columnFilters,
-			globalFilter: effectiveGlobalFilter.trim(),
-			sorting,
-		},
-	});
-
-	useEffect(() => {
-		table.setPageSize(pageSize);
-	}, [pageSize, table]);
-
-	useEffect(() => {
-		if (paginationResetKey !== undefined) {
-			table.resetPageIndex();
-		}
-	}, [paginationResetKey, table]);
-
-	const changeFilter = useCallback(
-		(event: React.ChangeEvent<HTMLInputElement>) =>
-			table.setGlobalFilter(event.target.value),
 		[table]
 	);
+	const options = table
+		.getVisibleLeafColumns()
+		.filter((column) => column.getCanSort())
+		.flatMap((column) =>
+			(["asc", "desc"] as const).map((direction) => ({
+				label: getSortLabel(column, direction),
+				value: `${column.id}:${direction}`,
+			}))
+		);
+	const value = active
+		? `${active.id}:${active.desc ? "desc" : "asc"}`
+		: DEFAULT_SORT;
+	const activeLabel = layout.isDefaultSort
+		? undefined
+		: options.find((option) => option.value === value)?.label;
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger asChild>
+				<ToolbarButton
+					active={Boolean(activeLabel)}
+					aria-label={activeLabel ? `Sort by: ${activeLabel}` : "Sort by"}
+				>
+					<ArrowUpDown data-icon="inline-start" />
+					<span className="max-sm:hidden">{activeLabel ?? "Sort"}</span>
+				</ToolbarButton>
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="end" className="w-48">
+				<DropdownMenuRadioGroup onValueChange={change} value={value}>
+					{layout.defaultSortId ? null : (
+						<DropdownMenuRadioItem value={DEFAULT_SORT}>
+							Default order
+						</DropdownMenuRadioItem>
+					)}
+					{options.map((option) => (
+						<DropdownMenuRadioItem key={option.value} value={option.value}>
+							{option.label}
+						</DropdownMenuRadioItem>
+					))}
+				</DropdownMenuRadioGroup>
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
+
+function CompactList<TData>({
+	emptyAction,
+	emptyMessage,
+	getLabel,
+	onOpen,
+	renderItem,
+	summary,
+	table,
+}: {
+	emptyAction: ReactNode;
+	emptyMessage: string;
+	getLabel: (row: TData) => string;
+	onOpen: (row: TData) => void;
+	renderItem: (row: TData) => ReactNode;
+	summary: string;
+	table: TableInstance<TData>;
+}) {
+	const { rows } = table.getRowModel();
+	if (rows.length === 0) {
+		return (
+			<EmptyState
+				action={emptyAction}
+				className="border-0"
+				title={emptyMessage}
+			/>
+		);
+	}
+	const footers = table
+		.getFooterGroups()
+		.flatMap((group) => group.headers)
+		.filter((header) => header.column.columnDef.footer);
+	return (
+		<>
+			<ItemGroup className="divide-y">
+				{rows.map((row) => (
+					<li key={row.id}>
+						<ListRow getLabel={getLabel} onOpen={onOpen} row={row.original}>
+							{renderItem(row.original)}
+						</ListRow>
+					</li>
+				))}
+			</ItemGroup>
+			{/* Rests on the phone navigation, or the window edge, while scrolling. */}
+			<Item
+				className="sticky bottom-[calc(4rem+1px+env(safe-area-inset-bottom))] justify-between rounded-none border-0 border-border border-t bg-[color-mix(in_oklab,var(--muted)_50%,var(--background))] md:bottom-0"
+				size="sm"
+			>
+				<span className="text-muted-foreground">{summary}</span>
+				{footers.map((header) => (
+					<div className="font-medium" key={header.id}>
+						{flexRender(header.column.columnDef.footer, header.getContext())}
+					</div>
+				))}
+			</Item>
+		</>
+	);
+}
+
+/** Shown once there are more rows than the first page holds. */
+function Pagination<TData>({ table }: { table: TableInstance<TData> }) {
+	const { pageIndex, pageSize } = table.getState().pagination;
+	const pageCount = table.getPageCount();
 	const changePageSize = useCallback(
-		(value: string) => setPageSize(Number(value)),
-		[]
+		(value: string) => table.setPageSize(Number(value)),
+		[table]
 	);
 	const previousPage = useCallback(() => table.previousPage(), [table]);
 	const nextPage = useCallback(() => table.nextPage(), [table]);
-
 	return (
-		<div>
-			{!onExternalSearchChange && (
-				<div className="flex items-center py-4">
-					<Input
-						className="max-w-sm"
-						onChange={changeFilter}
-						placeholder="Filter all columns..."
-						value={globalFilter ?? ""}
-					/>
-				</div>
-			)}
-			<div className="rounded-md border bg-card/30">
-				<Table>
-					<TableHeader>
-						{table.getHeaderGroups().map((headerGroup) => (
-							<TableRow key={headerGroup.id}>
-								{headerGroup.headers.map((header) => (
-									<TableHead
-										className={cn(
-											getColumnMeta(header.column.columnDef).headerClassName
-										)}
-										key={header.id}
-									>
-										{header.isPlaceholder
-											? null
-											: flexRender(
-													header.column.columnDef.header,
-													header.getContext()
-												)}
-									</TableHead>
-								))}
-								{Boolean(onRowDelete) && (
-									<TableHead className="w-[1%] px-4 text-right">
-										Actions
-									</TableHead>
-								)}
-							</TableRow>
-						))}
-					</TableHeader>
-					<TableBody>
-						{table.getRowModel().rows?.length ? (
-							table
-								.getRowModel()
-								.rows.map((row) => (
-									<DataTableRow
-										deleteDescription={deleteDescription}
-										deleteTitle={deleteTitle}
-										key={row.id}
-										onRowClick={onRowClick}
-										onRowDelete={onRowDelete}
-										openRowId={openRowId}
-										row={row}
-										rowClassName={rowClassName}
-										setOpenRowId={setOpenRowId}
-									/>
-								))
-						) : (
-							<TableRow>
-								<TableCell
-									className="h-24 text-center"
-									colSpan={columns.length + (onRowDelete ? 1 : 0)}
-								>
-									No results.
-								</TableCell>
-							</TableRow>
-						)}
-					</TableBody>
-					{Boolean(showFooter) && (
-						<TableFooter className="bg-muted/50">
-							{table.getFooterGroups().map((footerGroup) => (
-								<TableRow key={footerGroup.id}>
-									{footerGroup.headers.map((header) => (
-										<TableCell
-											className={cn(
-												"font-bold text-foreground",
-												getColumnMeta(header.column.columnDef).className
-											)}
-											key={header.id}
-										>
-											{header.isPlaceholder
-												? null
-												: flexRender(
-														header.column.columnDef.footer,
-														header.getContext()
-													)}
-										</TableCell>
-									))}
-									{Boolean(onRowDelete) && <TableCell />}
-								</TableRow>
-							))}
-						</TableFooter>
-					)}
-				</Table>
-			</div>
-			<div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
-				<div className="flex items-center gap-2">
-					<span className="text-muted-foreground text-sm">Rows per page</span>
-					<Select onValueChange={changePageSize} value={String(pageSize)}>
-						<SelectTrigger className="h-8 w-[90px]">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							{[5, 10, 20, 50].map((size) => (
+		<div className="flex flex-wrap items-center justify-between gap-3 whitespace-nowrap">
+			<div className="flex items-center gap-2">
+				<span className="text-muted-foreground text-sm">Rows per page</span>
+				<Select onValueChange={changePageSize} value={String(pageSize)}>
+					<SelectTrigger
+						aria-label="Rows per page"
+						className="w-[90px]"
+						size="sm"
+					>
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectGroup>
+							{PAGE_SIZES.map((size) => (
 								<SelectItem key={size} value={String(size)}>
 									{size}
 								</SelectItem>
 							))}
-						</SelectContent>
-					</Select>
-				</div>
+						</SelectGroup>
+					</SelectContent>
+				</Select>
+			</div>
+			{pageCount > 1 ? (
 				<div className="flex items-center gap-3">
 					<span className="text-muted-foreground text-sm">
-						Page {table.getState().pagination.pageIndex + 1} of{" "}
-						{table.getPageCount()}
+						Page {pageIndex + 1} of {pageCount}
 					</span>
 					<Button
 						disabled={!table.getCanPreviousPage()}
@@ -358,17 +485,129 @@ export function DataTable<TData, TValue>({
 						Next
 					</Button>
 				</div>
-			</div>
+			) : null}
 		</div>
 	);
 }
 
-function getColumnMeta<TData, TValue>(
-	columnDef: ColumnDef<TData, TValue>
-): ColumnMeta {
-	const extendedColumnDef = columnDef as ColumnDef<TData, TValue> & ColumnMeta;
-	return {
-		className: extendedColumnDef.className,
-		headerClassName: extendedColumnDef.headerClassName,
-	};
+export function DataTable<TData>({
+	columns,
+	data,
+	defaultSort,
+	emptyAction,
+	emptyMessage = "No results.",
+	getLabel,
+	getRowId,
+	id,
+	noun,
+	onOpen,
+	paginationResetKey,
+	placeholder,
+	renderItem,
+	search = "",
+	toolbar,
+}: DataTableProps<TData>) {
+	const { ref, width } = useAvailableWidth<HTMLDivElement>();
+	// A sidebar can leave a tablet too little room, so the window size is not
+	// enough to tell. Default widths keep the choice steady while customizing.
+	const tableWidth = columns.reduce(
+		(total, column) => total + column.width,
+		NUMBER_COLUMN_WIDTH + FRAME_WIDTH
+	);
+	const isCompact = width < tableWidth;
+	const layout = useTableLayout(id, columns, defaultSort);
+	const table = useReactTable({
+		columns,
+		data,
+		// The default only searches columns whose first row has a value.
+		getColumnCanGlobalFilter: canSearchColumn,
+		getCoreRowModel: getCoreRowModel(),
+		getFilteredRowModel: getFilteredRowModel(),
+		getPaginationRowModel: getPaginationRowModel(),
+		getRowId,
+		getSortedRowModel: getSortedRowModel(),
+		globalFilterFn: "includesString",
+		initialState: { pagination: { pageSize: DEFAULT_PAGE_SIZE } },
+		onSortingChange: layout.setSorting,
+		state: {
+			globalFilter: search.trim(),
+			sorting: layout.sorting,
+			// The compact list always shows everything, whatever the desktop layout hides.
+			...(isCompact
+				? { columnOrder: [], columnVisibility: {} }
+				: {
+						columnOrder: layout.order,
+						columnVisibility: Object.fromEntries(
+							layout.order.map((columnId) => [
+								columnId,
+								layout.visible.includes(columnId),
+							])
+						),
+					}),
+		},
+	});
+
+	useEffect(() => {
+		if (paginationResetKey !== undefined) {
+			table.resetPageIndex();
+		}
+	}, [paginationResetKey, table]);
+
+	const count = table.getFilteredRowModel().rows.length;
+	const summary = `${count} ${count === 1 ? noun.one : noun.other}`;
+
+	const rows = isCompact ? (
+		<CompactList
+			emptyAction={emptyAction}
+			emptyMessage={emptyMessage}
+			getLabel={getLabel}
+			onOpen={onOpen}
+			renderItem={renderItem}
+			summary={summary}
+			table={table}
+		/>
+	) : (
+		<DesktopTable
+			availableWidth={width - FRAME_WIDTH}
+			emptyAction={emptyAction}
+			emptyMessage={emptyMessage}
+			getLabel={getLabel}
+			layout={layout}
+			onOpen={onOpen}
+			summary={summary}
+			table={table}
+		/>
+	);
+	// Also counts pages, so a smaller page size never strands the later rows.
+	const needsPagination =
+		!placeholder && (count > DEFAULT_PAGE_SIZE || table.getPageCount() > 1);
+
+	return (
+		<div className="flex flex-col gap-4" ref={ref}>
+			{/* `clip` keeps the rounded corners without trapping the sticky total. */}
+			<div className="overflow-clip rounded-md border bg-background">
+				<div className="flex items-start gap-1 border-b p-1.5">
+					{/* Wraps on its own, so the table's controls stay in the corner. */}
+					<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+						{toolbar}
+					</div>
+					<div className="flex shrink-0 items-center gap-1">
+						{isCompact ? (
+							<CompactSort layout={layout} table={table} />
+						) : (
+							<>
+								<LayoutHistory layout={layout} />
+								<ColumnsMenu
+									columns={table.getAllLeafColumns()}
+									layout={layout}
+								/>
+							</>
+						)}
+					</div>
+				</div>
+				{placeholder ?? rows}
+			</div>
+			{needsPagination ? <Pagination table={table} /> : null}
+		</div>
+	);
 }

@@ -203,7 +203,6 @@ test("a tag created by the CLI appears unused in Web", async ({
 		has: page.getByText(name, { exact: true }),
 	});
 	await expect(row.getByText("0 expenses", { exact: true })).toBeVisible();
-	await expect(row.getByText("Unused", { exact: true })).toBeVisible();
 });
 
 test("CLI renames a linked tag in Web without changing its expense links or ledger", async ({
@@ -321,7 +320,7 @@ test("CLI edits a referenced account type and Web shows the new metadata without
 	await expect(
 		page.getByRole("button", {
 			exact: true,
-			name: "Manage Cross-surface reserve",
+			name: "Edit Cross-surface reserve",
 		})
 	).toBeVisible();
 	expect(await user.query(api.accountTypes.get, typeArgs)).toMatchObject({
@@ -497,9 +496,6 @@ test("CLI transfer appears in Web balances and history without creating an expen
 	await expect(
 		page.getByRole("heading", { exact: true, name: "No expenses found" })
 	).toBeVisible();
-	await expect(
-		page.getByText("Loaded total", { exact: true }).locator("..")
-	).toHaveText("Loaded total$0.00");
 });
 
 test("Web default-account change is used by fresh CLI processes unless --without-account overrides it", async ({
@@ -611,8 +607,8 @@ test("Web default-account change is used by fresh CLI processes unless --without
 	).toBeVisible();
 	await page.goto("/expenses");
 	await expect(
-		page.getByText("Loaded total", { exact: true }).locator("..")
-	).toHaveText("Loaded total$30.00");
+		page.getByRole("cell", { exact: true, name: "$30.00" }).last()
+	).toBeVisible();
 	await expect(
 		page
 			.getByRole("row")

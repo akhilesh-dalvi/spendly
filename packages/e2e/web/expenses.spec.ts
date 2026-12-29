@@ -625,10 +625,12 @@ test("expense modal links support keyboard validation, Escape, back/forward and 
 	await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("");
 	await page.goto("/expenses");
 	await page.getByRole("row").filter({ hasText: "E2E navigation" }).click();
-	await expect(
-		page.getByRole("dialog", { exact: true, name: "Edit Expense" })
-	).toBeVisible();
-	await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("12");
+	const editor = page.getByRole("dialog", {
+		exact: true,
+		name: "Edit Expense",
+	});
+	await expect(editor).toBeVisible();
+	await expect(editor.getByLabel("Amount", { exact: true })).toHaveValue("12");
 	await page.reload();
 	await expect(page.getByRole("dialog")).toHaveCount(0);
 	await expect(

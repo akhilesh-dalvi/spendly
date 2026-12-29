@@ -254,7 +254,7 @@ describe("expense date filter", () => {
 		const interaction = userEvent.setup();
 		expect(
 			screen.getByRole("button", { name: "Date range" })
-		).toHaveTextContent("All dates");
+		).toHaveTextContent("Date");
 		await interaction.click(screen.getByRole("button", { name: "Date range" }));
 		expect(screen.getAllByRole("grid")).toHaveLength(2);
 		await interaction.type(screen.getByLabelText("From"), "2026-07-10");
