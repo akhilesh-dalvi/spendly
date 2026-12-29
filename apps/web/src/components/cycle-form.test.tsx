@@ -8,6 +8,7 @@ import {
 	render,
 	screen,
 	waitFor,
+	within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
@@ -208,6 +209,48 @@ describe("CycleForm", () => {
 		expect(screen.getByRole("combobox")).toHaveTextContent(
 			"Copy from June budget"
 		);
+	});
+
+	it("groups the cycles to copy by period, leaving out empty groups", async () => {
+		fixture(api.cycles.list, [
+			{
+				...source,
+				_id: "august" as Id<"expense_cycles">,
+				endDate: "2026-09-01",
+				name: "August budget",
+				startDate: "2026-08-01",
+			},
+			{
+				...source,
+				_id: "july" as Id<"expense_cycles">,
+				endDate: "2026-08-01",
+				name: "July budget",
+				startDate: "2026-07-01",
+			},
+			source,
+		]);
+		const view = render(<CycleForm />);
+		const interaction = userEvent.setup();
+		await interaction.click(screen.getByRole("combobox"));
+		const listed = () =>
+			screen.getAllByRole("group").map((group) => [
+				group.getAttribute("aria-labelledby") &&
+					document.getElementById(group.getAttribute("aria-labelledby") ?? "")
+						?.textContent,
+				...within(group)
+					.getAllByRole("option")
+					.map((option) => option.textContent),
+			]);
+		expect(listed()).toEqual([
+			["Current", "Copy from July budget"],
+			["Past", "Copy from June budget"],
+			["Upcoming", "Copy from August budget"],
+		]);
+		await interaction.keyboard("{Escape}");
+		fixture(api.cycles.list, [source]);
+		view.rerender(<CycleForm />);
+		await interaction.click(screen.getByRole("combobox"));
+		expect(listed()).toEqual([["Past", "Copy from June budget"]]);
 	});
 
 	it("counts what is chosen while the list is open", async () => {

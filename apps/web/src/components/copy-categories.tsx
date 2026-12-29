@@ -16,11 +16,14 @@ import { Label } from "@/components/ui/label";
 import {
 	Select,
 	SelectContent,
+	SelectGroup,
 	SelectItem,
+	SelectLabel,
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
 import { useCurrency } from "@/hooks/use-currency";
+import { getCyclePeriod } from "@/lib/cycle-dates";
 
 type Cycle = Doc<"expense_cycles">;
 type CycleId = Id<"expense_cycles">;
@@ -29,6 +32,12 @@ type Category = FunctionReturnType<typeof api.categories.list>[number];
 type PlannedAmounts = Record<string, number | undefined>;
 
 const NO_SOURCE = "none";
+/** The likeliest to copy first. */
+const PERIODS = [
+	{ label: "Current", period: "current" },
+	{ label: "Past", period: "past" },
+	{ label: "Upcoming", period: "upcoming" },
+] as const;
 
 /** Most cycles repeat the one before, so that is what a new one starts from. */
 const findPreviousCycle = (cycles: Cycle[], startDate: string | undefined) =>
@@ -310,11 +319,21 @@ export function CopyCategories({
 				</SelectTrigger>
 				<SelectContent>
 					<SelectItem value={NO_SOURCE}>Start without categories</SelectItem>
-					{cycles.map((cycle) => (
-						<SelectItem key={cycle._id} value={cycle._id}>
-							Copy from {cycle.name}
-						</SelectItem>
-					))}
+					{PERIODS.map(({ label, period }) => {
+						const options = cycles.filter(
+							(cycle) => getCyclePeriod(cycle) === period
+						);
+						return options.length > 0 ? (
+							<SelectGroup key={period}>
+								<SelectLabel>{label}</SelectLabel>
+								{options.map((cycle) => (
+									<SelectItem key={cycle._id} value={cycle._id}>
+										Copy from {cycle.name}
+									</SelectItem>
+								))}
+							</SelectGroup>
+						) : null;
+					})}
 				</SelectContent>
 			</Select>
 			{copy.sourceId ? <CopiedCategories copy={copy} /> : null}

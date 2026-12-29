@@ -253,7 +253,7 @@ describe("dashboard page", () => {
 		await user.click(screen.getByRole("button", { name: "June" }));
 		expect(screen.getByText("Current")).toBeVisible();
 		expect(screen.getByText("Upcoming")).toBeVisible();
-		expect(screen.getByText("History")).toBeVisible();
+		expect(screen.getByText("Past")).toBeVisible();
 		await user.click(screen.getByRole("menuitem", { name: "July" }));
 		expect(screen.getByRole("button", { name: "July" })).toBeVisible();
 		await user.click(screen.getByRole("button", { name: "July" }));
@@ -271,7 +271,7 @@ describe("dashboard page", () => {
 		render(<DashboardPage />);
 		expect(screen.getByRole("button", { name: "May" })).toBeVisible();
 		await user.click(screen.getByRole("button", { name: "May" }));
-		expect(screen.getByText("History")).toBeVisible();
+		expect(screen.getByText("Past")).toBeVisible();
 		expect(screen.queryByText("Current")).not.toBeInTheDocument();
 		expect(screen.queryByText("Upcoming")).not.toBeInTheDocument();
 	});

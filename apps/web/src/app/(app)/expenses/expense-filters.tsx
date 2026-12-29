@@ -88,7 +88,7 @@ function CycleFilter({
 				options={cycles.filter((cycle) => getCyclePeriod(cycle) === "upcoming")}
 			/>
 			<OptionGroup
-				label="History"
+				label="Past"
 				options={cycles.filter((cycle) => getCyclePeriod(cycle) === "past")}
 			/>
 		</SelectFilter>

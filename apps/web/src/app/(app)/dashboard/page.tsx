@@ -277,7 +277,7 @@ export default function DashboardPage() {
 										{groupedCycles.past.length > 0 && (
 											<>
 												<DropdownMenuLabel className="font-bold text-[10px] text-muted-foreground/60 uppercase tracking-widest">
-													History
+													Past
 												</DropdownMenuLabel>
 												{groupedCycles.past.map((cycle) => (
 													<CycleMenuItem
