@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { NuqsAdapter } from "nuqs/adapters/next/app";
 import { createAppMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = createAppMetadata({
@@ -8,5 +9,5 @@ export const metadata: Metadata = createAppMetadata({
 export default function AccountsLayout({
 	children,
 }: Readonly<{ children: React.ReactNode }>) {
-	return children;
+	return <NuqsAdapter>{children}</NuqsAdapter>;
 }
