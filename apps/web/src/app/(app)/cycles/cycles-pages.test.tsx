@@ -275,16 +275,16 @@ describe("cycles index route", () => {
 			"Jul 1 – Jul 31, 202631 days",
 			"Current",
 			"$100.00",
-			"25%$25.00",
-			"$75.00",
+			"$25.0025%",
+			"$75.0075%",
 		]);
 		expect(getRow("July budget")).toHaveTextContent("July budget22 days left");
 		expect(getRow("June budget")).not.toHaveTextContent("days left");
 		expect(cells("June budget").slice(1)).toEqual([
 			"Past",
 			"$200.00",
-			"150%$300.00",
-			"-$100.00",
+			"$300.00150%",
+			"-$100.00-50%",
 		]);
 		// Without a plan there is nothing left of it, whatever was spent.
 		expect(cells("May budget").slice(2)).toEqual(["-", "$50.00", "-"]);

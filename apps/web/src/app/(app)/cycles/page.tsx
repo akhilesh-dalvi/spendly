@@ -194,6 +194,29 @@ const getUsedShare = ({ period, planned, spent }: CycleRow) =>
 		? undefined
 		: Math.round((spent / planned) * 100);
 
+/** An amount and its share of the plan, which wraps out of sight first. */
+function AmountWithShare({
+	children,
+	share,
+}: {
+	children: ReactNode;
+	share: number | undefined;
+}) {
+	return (
+		<div className="flex h-6 flex-row-reverse flex-wrap items-center gap-x-2 overflow-hidden leading-6">
+			{children}
+			{share === undefined ? null : (
+				<span
+					className="text-muted-foreground text-xs tabular-nums leading-6"
+					title={`${share}% of the plan`}
+				>
+					{share}%
+				</span>
+			)}
+		</div>
+	);
+}
+
 function getColumns(
 	formatMoney: (amount: number) => string
 ): DataTableColumn<CycleRow>[] {
@@ -232,7 +255,7 @@ function getColumns(
 			id: "name",
 			sortingFn: "text",
 			sortLabels: { asc: "Name A–Z", desc: "Name Z–A" },
-			width: 204,
+			width: 200,
 		},
 		{
 			accessorKey: "startDate",
@@ -287,26 +310,15 @@ function getColumns(
 		{
 			accessorKey: "spent",
 			align: "right",
-			cell: ({ row }) => {
-				const share = getUsedShare(row.original);
-				return (
-					<div className="flex items-center justify-end gap-2">
-						{share === undefined ? null : (
-							<span
-								className="text-muted-foreground text-xs tabular-nums"
-								title={`${share}% of the plan`}
-							>
-								{share}%
-							</span>
-						)}
-						{renderAmount(
-							row.original,
-							row.original.spent,
-							getSpentClass(row.original)
-						)}
-					</div>
-				);
-			},
+			cell: ({ row }) => (
+				<AmountWithShare share={getUsedShare(row.original)}>
+					{renderAmount(
+						row.original,
+						row.original.spent,
+						getSpentClass(row.original)
+					)}
+				</AmountWithShare>
+			),
 			footer: ({ table }) => {
 				const { rows } = table.getFilteredRowModel();
 				// A total of only some cycles would look like the real one.
@@ -326,24 +338,31 @@ function getColumns(
 			sortingFn: "basic",
 			sortLabels: { asc: "Lowest spent", desc: "Highest spent" },
 			sortUndefined: "last",
-			width: 152,
+			width: 148,
 		},
 		{
 			accessorKey: "left",
 			align: "right",
-			cell: ({ row }) =>
-				renderAmount(
-					row.original,
-					row.original.left,
-					getLeftClass(row.original)
-				),
+			cell: ({ row }) => {
+				const used = getUsedShare(row.original);
+				return (
+					// Counted down from the share used, so that both add up to 100%.
+					<AmountWithShare share={used === undefined ? undefined : 100 - used}>
+						{renderAmount(
+							row.original,
+							row.original.left,
+							getLeftClass(row.original)
+						)}
+					</AmountWithShare>
+				);
+			},
 			header: "Left",
 			icon: PiggyBank,
 			id: "left",
 			sortingFn: "basic",
 			sortLabels: { asc: "Least left", desc: "Most left" },
 			sortUndefined: "last",
-			width: 112,
+			width: 120,
 		},
 	];
 }
