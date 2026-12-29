@@ -33,6 +33,7 @@ import { useSavedSearch } from "@/hooks/use-saved-search";
 import {
 	type CyclePeriod,
 	formatCycleDates,
+	getCycleLength,
 	getCyclePeriod,
 	getDaysLeft,
 } from "@/lib/cycle-dates";
@@ -144,10 +145,9 @@ function CycleName({ cycle }: { cycle: CycleRow }) {
 	);
 }
 
-function describeDaysLeft(cycle: CycleRow) {
-	const days = getDaysLeft(cycle);
-	return `${days} ${days === 1 ? "day" : "days"} left`;
-}
+const countDays = (days: number) => `${days} ${days === 1 ? "day" : "days"}`;
+const describeDaysLeft = (cycle: CycleRow) =>
+	`${countDays(getDaysLeft(cycle))} left`;
 
 /**
  * Each period answers its own question: what the current cycle still has, what
@@ -228,24 +228,30 @@ function getColumns(
 			id: "name",
 			sortingFn: "text",
 			sortLabels: { asc: "Name A–Z", desc: "Name Z–A" },
-			width: 180,
+			width: 204,
 		},
 		{
 			accessorKey: "startDate",
 			cell: ({ row }) => (
-				<span
-					className="text-muted-foreground"
-					title={formatCycleDates(row.original)}
+				// The length wraps out of sight when the dates need the whole line.
+				<div
+					className="flex h-6 flex-wrap items-center gap-x-2 overflow-hidden text-muted-foreground leading-6"
+					title={`${formatCycleDates(row.original)}, ${countDays(getCycleLength(row.original))}`}
 				>
-					{formatCycleDates(row.original)}
-				</span>
+					<span className="max-w-full truncate">
+						{formatCycleDates(row.original)}
+					</span>
+					<span className="text-xs leading-6">
+						{countDays(getCycleLength(row.original))}
+					</span>
+				</div>
 			),
 			header: "Dates",
 			icon: CalendarRange,
 			id: "dates",
 			sortingFn: "basic",
 			sortLabels: { asc: "Oldest first", desc: "Newest first" },
-			width: 196,
+			width: 216,
 		},
 		{
 			accessorFn: (cycle) => PERIOD_RANKS[cycle.period],
@@ -255,7 +261,7 @@ function getColumns(
 			id: "status",
 			sortingFn: "basic",
 			sortLabels: { asc: "Current first", desc: "Past first" },
-			width: 124,
+			width: 120,
 		},
 		{
 			accessorKey: "planned",
@@ -272,7 +278,7 @@ function getColumns(
 			sortingFn: "basic",
 			sortLabels: { asc: "Lowest planned", desc: "Highest planned" },
 			sortUndefined: "last",
-			width: 132,
+			width: 130,
 		},
 		{
 			accessorKey: "spent",
@@ -316,7 +322,7 @@ function getColumns(
 			sortingFn: "basic",
 			sortLabels: { asc: "Lowest spent", desc: "Highest spent" },
 			sortUndefined: "last",
-			width: 164,
+			width: 152,
 		},
 		{
 			accessorKey: "left",
@@ -333,7 +339,7 @@ function getColumns(
 			sortingFn: "basic",
 			sortLabels: { asc: "Least left", desc: "Most left" },
 			sortUndefined: "last",
-			width: 124,
+			width: 112,
 		},
 	];
 }
@@ -390,10 +396,10 @@ function CyclesTable({ cycles }: { cycles: CycleRow[] }) {
 					</div>
 					<div className="flex items-center justify-between gap-3 text-muted-foreground text-xs">
 						<ItemDescription className="line-clamp-1 text-xs">
-							{formatCycleDates(cycle)}
+							{formatCycleDates(cycle)} ·{" "}
 							{cycle.period === "current"
-								? ` · ${describeDaysLeft(cycle)}`
-								: null}
+								? describeDaysLeft(cycle)
+								: countDays(getCycleLength(cycle))}
 						</ItemDescription>
 						{left === undefined ? null : (
 							<span

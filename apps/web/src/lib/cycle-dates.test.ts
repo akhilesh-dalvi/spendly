@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
 	findOverlap,
 	formatCycleDates,
+	getCycleLength,
 	getCyclePeriod,
 	getDaysLeft,
 	getLastDay,
@@ -35,6 +36,13 @@ describe("cycle dates", () => {
 		[new Date(2027, 0, 5), 0],
 	])("counts the days left on %s as %s", (today, days) => {
 		expect(getDaysLeft(december, today)).toBe(days);
+	});
+
+	it("counts every day of a cycle, its last one included", () => {
+		expect(getCycleLength(december)).toBe(31);
+		expect(
+			getCycleLength({ endDate: "2026-12-02", startDate: "2026-12-01" })
+		).toBe(1);
 	});
 
 	it("writes the year once, unless a cycle spans two", () => {

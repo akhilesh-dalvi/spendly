@@ -265,14 +265,14 @@ describe("cycles index route", () => {
 				.slice(2)
 				.map((cell) => cell.textContent);
 		expect(cells("August budget")).toEqual([
-			"Aug 1 – Aug 31, 2026",
+			"Aug 1 – Aug 31, 202631 days",
 			"Upcoming",
 			"$400.00",
 			"$0.00",
 			"$400.00",
 		]);
 		expect(cells("July budget")).toEqual([
-			"Jul 1 – Jul 31, 2026",
+			"Jul 1 – Jul 31, 202631 days",
 			"Current",
 			"$100.00",
 			"25%$25.00",
@@ -382,6 +382,7 @@ describe("cycles index route", () => {
 		expect(items[1]).toHaveTextContent("$75.00 left");
 		expect(items[2]).toHaveTextContent("$100.00 over");
 		expect(items[2]).not.toHaveTextContent("Past");
+		expect(items[2]).toHaveTextContent("Jun 1 – Jun 30, 2026 · 30 days");
 		expect(items[2]).not.toHaveTextContent("days left");
 		expect(items[3]).not.toHaveTextContent("left");
 	});
