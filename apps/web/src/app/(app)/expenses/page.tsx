@@ -6,7 +6,7 @@ import { useQuery } from "convex/react";
 import type { FunctionArgs } from "convex/server";
 import { Calendar, ChevronLeft, Plus } from "lucide-react";
 import Link from "next/link";
-import { parseAsNativeArrayOf, parseAsString, useQueryStates } from "nuqs";
+import { parseAsNativeArrayOf, parseAsString } from "nuqs";
 import { type ReactNode, Suspense, useCallback, useMemo } from "react";
 import { ExpenseLimitNotice } from "@/components/expense-limit-notice";
 import { ExpenseTable } from "@/components/expense-table";
@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SearchInput } from "@/components/ui/search-input";
 import { useSavedSearch } from "@/hooks/use-saved-search";
+import { defineUrlFilters, useUrlFilters } from "@/hooks/use-url-filters";
 import { dateRangeError, exclusiveEndDate } from "@/lib/date-range";
 import {
 	type AccountFilterOption,
@@ -24,22 +25,24 @@ import {
 	UNCATEGORIZED,
 } from "./expense-filters";
 
-const filterParsers = {
-	accountId: parseAsString.withDefault(""),
-	categoryId: parseAsString.withDefault(""),
-	cycleId: parseAsString.withDefault(""),
-	from: parseAsString.withDefault(""),
-	tagIds: parseAsNativeArrayOf(parseAsString),
-	through: parseAsString.withDefault(""),
-};
-const filterUrlKeys = {
-	accountId: "account",
-	categoryId: "category",
-	cycleId: "cycle",
-	from: "from",
-	tagIds: "tag",
-	through: "to",
-};
+const expenseUrlFilters = defineUrlFilters(
+	{
+		accountId: parseAsString.withDefault(""),
+		categoryId: parseAsString.withDefault(""),
+		cycleId: parseAsString.withDefault(""),
+		from: parseAsString.withDefault(""),
+		tagIds: parseAsNativeArrayOf(parseAsString),
+		through: parseAsString.withDefault(""),
+	},
+	{
+		accountId: "account",
+		categoryId: "category",
+		cycleId: "cycle",
+		from: "from",
+		tagIds: "tag",
+		through: "to",
+	}
+);
 
 interface Filters extends ExpenseFilterValues {
 	includeUncategorized: boolean;
@@ -179,12 +182,10 @@ function EmptyExpenses({
 }
 
 function ExpensesPageContent() {
-	const [urlFilters, setFilters] = useQueryStates(filterParsers, {
-		history: "push",
-		scroll: false,
-		shallow: true,
-		urlKeys: filterUrlKeys,
-	});
+	const [urlFilters, setFilters] = useUrlFilters(
+		"/expenses",
+		expenseUrlFilters
+	);
 	const filters = useMemo(
 		() => ({
 			...urlFilters,

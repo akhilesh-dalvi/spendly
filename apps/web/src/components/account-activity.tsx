@@ -18,8 +18,8 @@ import {
 	StickyNote,
 	Wallet,
 } from "lucide-react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
+import { useRouter } from "next/navigation";
+import { parseAsString, parseAsStringLiteral } from "nuqs";
 import {
 	type ReactNode,
 	useCallback,
@@ -45,6 +45,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { SelectGroup, SelectItem } from "@/components/ui/select";
 import { ToolbarButton } from "@/components/ui/toolbar-button";
 import { useSavedSearch } from "@/hooks/use-saved-search";
+import { defineUrlFilters, useUrlFilters } from "@/hooks/use-url-filters";
 import { formatAccountMoney, formatTransactionType } from "@/lib/accounts";
 import { dateRangeError, type FilterDateRange } from "@/lib/date-range";
 import { reportError } from "@/lib/report-error";
@@ -68,13 +69,14 @@ const TYPE_ICONS = {
 	transfer_in: ArrowDownLeft,
 	transfer_out: ArrowUpRight,
 } as const satisfies Record<AccountTransaction["type"], LucideIcon>;
-const filterParsers = {
-	from: parseAsString.withDefault(""),
-	through: parseAsString.withDefault(""),
-	type: parseAsStringLiteral(TYPES),
-};
-const filterUrlKeys = { from: "from", through: "to", type: "type" };
-const filterKeys = ["from", "through", "type"] as const;
+const urlFilters = defineUrlFilters(
+	{
+		from: parseAsString.withDefault(""),
+		through: parseAsString.withDefault(""),
+		type: parseAsStringLiteral(TYPES),
+	},
+	{ from: "from", through: "to", type: "type" }
+);
 /** How many more entries to load at a time; a search goes through them faster. */
 const LOAD_STEP = 50;
 const SEARCH_STEP = 100;
@@ -168,43 +170,12 @@ function matchesSearch(transaction: AccountTransaction, search: string) {
 		.includes(search.trim().toLowerCase());
 }
 
-/**
- * The filters in the URL. An expense opens over this page at its own address,
- * without them, so they are held until it closes to keep the reader's place.
- */
-function useUrlFilters(accountId: string) {
-	const [urlFilters, setFilters] = useQueryStates(filterParsers, {
-		history: "push",
-		scroll: false,
-		shallow: true,
-		urlKeys: filterUrlKeys,
-	});
-	const isCovered = usePathname() !== `/accounts/${accountId}`;
-	const searchParams = useSearchParams();
-	const [kept, setKept] = useState(urlFilters);
-	const [isHeld, setIsHeld] = useState(false);
-	if (isCovered) {
-		if (!isHeld) {
-			setIsHeld(true);
-		}
-	} else if (isHeld) {
-		// The filters follow the URL a moment late once the page is back.
-		const hasCaughtUp = filterKeys.every(
-			(key) =>
-				(urlFilters[key] ?? "") === (searchParams.get(filterUrlKeys[key]) ?? "")
-		);
-		if (hasCaughtUp) {
-			setIsHeld(false);
-		}
-	} else if (filterKeys.some((key) => kept[key] !== urlFilters[key])) {
-		setKept(urlFilters);
-	}
-	return [isCovered || isHeld ? kept : urlFilters, setFilters] as const;
-}
-
 function useActivityFilters(accountId: string) {
 	const [search, setSearch] = useSavedSearch(`account-activity:${accountId}`);
-	const [{ from, through, type }, setFilters] = useUrlFilters(accountId);
+	const [{ from, through, type }, setFilters] = useUrlFilters(
+		`/accounts/${accountId}`,
+		urlFilters
+	);
 	const changeType = useCallback(
 		(next: string) => {
 			setFilters({ type: TYPES.find((option) => option === next) ?? null });
