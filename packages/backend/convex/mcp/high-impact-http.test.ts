@@ -6,6 +6,8 @@ import { makeFunctionReference } from "convex/server";
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { api } from "../_generated/api";
+import { forEachSequential } from "../lib/async";
 import schema from "../schema";
 import { modules } from "../test.setup";
 import {
@@ -81,34 +83,37 @@ const fixture = async (enabled = true) => {
 			name: "Synthetic connected host",
 			redirectUris: ["https://client.test/callback"],
 		});
-		for (const role of ["read", "write", "high"] as const) {
-			const scopes: Array<
-				"spendly:read" | "spendly:write" | "spendly:high-impact"
-			> = ["spendly:read"];
-			if (role !== "read") {
-				scopes.push("spendly:write");
+		await forEachSequential(
+			["read", "write", "high"] as const,
+			async (role) => {
+				const scopes: Array<
+					"spendly:read" | "spendly:write" | "spendly:high-impact"
+				> = ["spendly:read"];
+				if (role !== "read") {
+					scopes.push("spendly:write");
+				}
+				if (role === "high") {
+					scopes.push("spendly:high-impact");
+				}
+				const connectionId = await ctx.db.insert("mcp_connections", {
+					clientId,
+					createdAt: Date.now(),
+					expiresAt: Date.now() + 600_000,
+					rateCount: 0,
+					rateWindowStart: Date.now(),
+					resource: RESOURCE,
+					scopes,
+					userId,
+				});
+				await ctx.db.insert("mcp_oauth_tokens", {
+					connectionId,
+					expiresAt: Date.now() + 600_000,
+					kind: "access",
+					scopes,
+					tokenHash: await sha256(tokens[role]),
+				});
 			}
-			if (role === "high") {
-				scopes.push("spendly:high-impact");
-			}
-			const connectionId = await ctx.db.insert("mcp_connections", {
-				clientId,
-				createdAt: Date.now(),
-				expiresAt: Date.now() + 600_000,
-				rateCount: 0,
-				rateWindowStart: Date.now(),
-				resource: RESOURCE,
-				scopes,
-				userId,
-			});
-			await ctx.db.insert("mcp_oauth_tokens", {
-				connectionId,
-				expiresAt: Date.now() + 600_000,
-				kind: "access",
-				scopes,
-				tokenHash: await sha256(tokens[role]),
-			});
-		}
+		);
 		const typeId = await ctx.db.insert("account_types", {
 			balanceNature: "asset",
 			createdAt: Date.now(),
@@ -443,7 +448,7 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 		} finally {
 			await high.close();
 		}
-		for (const role of ["read", "write"] as const) {
+		await forEachSequential(["read", "write"] as const, async (role) => {
 			const client = await f.connect(role);
 			try {
 				await expect(
@@ -459,7 +464,7 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 			} finally {
 				await client.close();
 			}
-		}
+		});
 	});
 	it("requires trusted browser identity and exact approval before refund/deletion, then replays once", async () => {
 		const f = await fixture();
@@ -570,7 +575,7 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 					})
 				).isError
 			).toBe(true);
-			for (const input of [
+			const inputs = [
 				{
 					categoryTypeId: f.categoryTypeId,
 					expectedRevision: 1,
@@ -592,13 +597,14 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 					expectedRevision: 1,
 					operation: "delete_cycle",
 				},
-			]) {
+			];
+			await forEachSequential(inputs, async (input) => {
 				const operation = await prepare(client, input);
 				await f.approveOperation(operation.operationId);
 				expect(await commit(client, operation.operationId)).toMatchObject({
 					state: "committed",
 				});
-			}
+			});
 			await f.t.run(async (ctx) => {
 				const expense = await ctx.db.get(f.expenseId);
 				expect(expense).toMatchObject({
@@ -623,7 +629,7 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 		const f = await fixture();
 		const client = await f.connect("high");
 		try {
-			for (const input of [
+			const inputs = [
 				{
 					accountId: f.activeAccountId,
 					expectedRevision: 1,
@@ -648,13 +654,14 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 					isArchived: false,
 					operation: "set_account_type_archived",
 				},
-			]) {
+			];
+			await forEachSequential(inputs, async (input) => {
 				const operation = await prepare(client, input);
 				await f.approveOperation(operation.operationId);
 				expect(await commit(client, operation.operationId)).toMatchObject({
 					state: "committed",
 				});
-			}
+			});
 			await f.t.run(async (ctx) => {
 				expect((await ctx.db.get(f.userId))?.defaultAccountId).toBeUndefined();
 				expect(await ctx.db.get(f.activeAccountId)).toMatchObject({
@@ -671,6 +678,217 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 			await client.close();
 		}
 	});
+	it("records Cash at 1,000 INR with one backdated adjustment and recovers the same receipt", async () => {
+		const f = await fixture();
+		const accountId = await f.t.run(async (ctx) => {
+			const now = Date.now();
+			const cashId = await ctx.db.insert("accounts", {
+				accountTypeId: f.typeId,
+				createdAt: now,
+				currency: "INR",
+				currentBalance: 650,
+				name: "Cash",
+				startingBalance: 1000,
+				userId: f.userId,
+			});
+			const ledgerFields = {
+				accountId: cashId,
+				createdAt: now,
+				currencySnapshot: "INR",
+				source: "mcp" as const,
+				userId: f.userId,
+			};
+			await ctx.db.insert("account_transactions", {
+				...ledgerFields,
+				amount: 1000,
+				balanceAfter: 1000,
+				date: "2026-01-02",
+				type: "opening_balance",
+			});
+			await ctx.db.insert("account_transactions", {
+				...ledgerFields,
+				amount: -350,
+				balanceAfter: 650,
+				date: "2026-01-15",
+				type: "manual_adjustment",
+			});
+			return cashId;
+		});
+		const readLedger = () =>
+			f.web.query(api.accounts.listTransactions, { accountId });
+		const originalLedger = await readLedger();
+		const accountsBefore = await f.web.query(api.accounts.list, {});
+		const client = await f.connect("high");
+		try {
+			const prepared = await prepare(client, {
+				accountId,
+				actualBalance: 1000,
+				date: "2026-01-10",
+				expectedRevision: 1,
+				note: "Counted cash",
+				operation: "reconcile_account",
+			});
+			expect(prepared).toMatchObject({
+				approvalMode: "review",
+				proposal: {
+					balances: [
+						{
+							accountId,
+							after: 1000,
+							before: 650,
+							currency: "INR",
+							delta: 350,
+						},
+					],
+					date: "2026-01-10",
+					note: "Counted cash",
+				},
+				state: "prepared",
+			});
+			const { operationId } = prepared;
+			expect(await commit(client, operationId)).toMatchObject({
+				errorCode: "APPROVAL_REQUIRED",
+			});
+			const view = await f.approveOperation(operationId);
+			expect(view.proposal).toEqual(prepared.proposal);
+			expect(view.proposal.effects.join(" ")).toContain(
+				"A backdated entry adjusts the current balance; it does not reconstruct the balance on that date."
+			);
+			expect(await readLedger()).toEqual(originalLedger);
+
+			const saved = await commit(client, operationId);
+			const receipt = highImpactReceiptSchema.parse(
+				(
+					await client.callTool({
+						arguments: { operationId },
+						name: "spendly_high_impact_operation_status",
+					})
+				).structuredContent
+			);
+			expect(saved).toEqual({
+				errorCode: null,
+				operationId,
+				state: "committed",
+			});
+			expect(receipt).toMatchObject({
+				operationId,
+				proposal: prepared.proposal,
+				result: { changed: true, source: "mcp", transferId: null },
+				state: "committed",
+			});
+			expect(await commit(client, operationId)).toEqual(saved);
+			const ledger = await readLedger();
+			const adjustmentId = receipt.result?.ledgerTransactionIds[0];
+			expect(receipt.result?.ledgerTransactionIds).toHaveLength(1);
+			expect(ledger.find(({ _id }) => _id === adjustmentId)).toMatchObject({
+				amount: 350,
+				balanceAfter: 1000,
+				currencySnapshot: "INR",
+				date: "2026-01-10",
+				note: "Counted cash",
+				source: "mcp",
+				type: "manual_adjustment",
+			});
+			expect(ledger.filter(({ _id }) => _id !== adjustmentId)).toEqual(
+				originalLedger
+			);
+			const accounts = await f.web.query(api.accounts.list, {});
+			expect(accounts.find(({ _id }) => _id === accountId)).toMatchObject({
+				currentBalance: 1000,
+				startingBalance: 1000,
+			});
+			expect(accounts.filter(({ _id }) => _id !== accountId)).toEqual(
+				accountsBefore.filter(({ _id }) => _id !== accountId)
+			);
+			expect(
+				(await f.web.query(api.accounts.getSummary)).accounts.find(
+					({ isDefault }) => isDefault
+				)?._id
+			).toBe(f.activeAccountId);
+		} finally {
+			await client.close();
+		}
+	});
+
+	it.each(["allow", "review", "blocked"] as const)(
+		"honors the saved %s balance permission without a conflicting negative-balance warning",
+		async (balances) => {
+			const f = await fixture();
+			const connection = await f.t.run(async (ctx) => {
+				const rows = await ctx.db.query("mcp_connections").collect();
+				return rows.find((row) => row.scopes.includes("spendly:high-impact"));
+			});
+			if (!connection) {
+				throw new Error("Missing fixture connection");
+			}
+			await f.web.mutation(api.mcp.connections.updatePermissions, {
+				connectionId: connection._id,
+				expectedRevision: 1,
+				permissions: { ...defaultPermissions("full"), balances },
+			});
+			const client = await f.connect("high");
+			try {
+				const response = await client.callTool({
+					arguments: {
+						accountId: f.activeAccountId,
+						actualBalance: -0.1,
+						date: "2026-01-10",
+						expectedRevision: 1,
+						operation: "reconcile_account",
+					},
+					name: "spendly_prepare_high_impact_operation",
+				});
+				if (balances === "blocked") {
+					expect(response.isError).toBe(true);
+					expect(response.structuredContent).toMatchObject({
+						code: "HIGH_IMPACT_PERMISSION_REQUIRED",
+					});
+					return;
+				}
+				const { approvalUrl, receipt } = z
+					.strictObject({
+						approvalUrl: z.string().url().optional(),
+						receipt: highImpactReceiptSchema,
+					})
+					.parse(response.structuredContent);
+				expect(receipt).toMatchObject({
+					approvalMode: balances,
+					proposal: {
+						balances: [
+							{ after: -0.1, before: 0.3, currency: "USD", delta: -0.4 },
+						],
+						note: null,
+						warnings: [
+							{
+								code: "NEGATIVE_BALANCE",
+								message: expect.stringContaining("negative"),
+							},
+						],
+					},
+				});
+				expect(receipt.proposal.warnings[0]?.message).toContain(
+					"saved approval setting"
+				);
+				if (balances === "review") {
+					expect(approvalUrl).toBe(
+						`https://spendly.test/mcp/approve/${receipt.operationId}`
+					);
+					expect(await commit(client, receipt.operationId)).toMatchObject({
+						errorCode: "APPROVAL_REQUIRED",
+					});
+					await f.approveOperation(receipt.operationId);
+				} else {
+					expect(approvalUrl).toBeUndefined();
+				}
+				expect(await commit(client, receipt.operationId)).toMatchObject({
+					state: "committed",
+				});
+			} finally {
+				await client.close();
+			}
+		}
+	);
+
 	it("records exact reconciliation and paired internal transfer only after browser review", async () => {
 		const f = await fixture();
 		const client = await f.connect("high");
@@ -728,6 +946,91 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 			await client.close();
 		}
 	});
+	it.each([
+		{
+			caseName: "compatible Web adjustment",
+			currency: "USD",
+			newBalance: 0.8,
+			source: "web",
+		},
+		{
+			caseName: "inexact Web delta",
+			currency: undefined,
+			newBalance: 0.4,
+			source: "web",
+		},
+		{
+			caseName: "CLI adjustment under a different preference",
+			currency: undefined,
+			newBalance: 0.8,
+			source: "cli",
+		},
+	])(
+		"rejects stale reconciliation after a $caseName without inventing currency evidence",
+		async ({ currency, newBalance, source }) => {
+			const f = await fixture();
+			const client = await f.connect("high");
+			try {
+				const input = {
+					accountId: f.activeAccountId,
+					actualBalance: 0.6,
+					date: "2026-01-10",
+					expectedRevision: 1,
+					operation: "reconcile_account",
+				};
+				const stale = await prepare(client, input);
+				await f.approveOperation(stale.operationId);
+				const adjustment = {
+					accountId: f.activeAccountId,
+					date: "2026-01-11",
+					newBalance,
+				};
+				if (source === "web") {
+					await f.web.mutation(api.accounts.updateBalance, adjustment);
+				} else {
+					await f.web.mutation(api.users.updateCurrency, { currency: "EUR" });
+					await f.web.mutation(api.cli.v1.accounts.adjustBalance, {
+						...adjustment,
+						expectedPreferredCurrency: "EUR",
+						expectedRevision: 1,
+						idempotencyKey: "native-adjustment",
+					});
+				}
+				expect(await commit(client, stale.operationId)).toMatchObject({
+					errorCode: "REVISION_CONFLICT",
+					state: "failed",
+				});
+				if (currency) {
+					const fresh = await prepare(client, {
+						...input,
+						expectedRevision: 2,
+					});
+					expect(fresh.proposal.balances).toMatchObject([
+						{ after: 0.6, before: 0.8, currency: "USD", delta: -0.2 },
+					]);
+				} else {
+					const fresh = await client.callTool({
+						arguments: { ...input, expectedRevision: 2 },
+						name: "spendly_prepare_high_impact_operation",
+					});
+					expect(fresh.isError).toBe(true);
+					expect(fresh.structuredContent).toMatchObject({
+						code: "MONEY_CURRENCY_UNKNOWN",
+					});
+				}
+				const ledger = await f.web.query(api.accounts.listTransactions, {
+					accountId: f.activeAccountId,
+				});
+				expect(ledger).toMatchObject([
+					{ balanceAfter: newBalance, source, type: "manual_adjustment" },
+				]);
+				expect(ledger[0]?.currencySnapshot).toBe(currency);
+			} finally {
+				await client.close();
+			}
+		}
+	);
+
 	it("invalidates changed approved targets and preserves durable denial without effects", async () => {
 		const f = await fixture();
 		const client = await f.connect("high");

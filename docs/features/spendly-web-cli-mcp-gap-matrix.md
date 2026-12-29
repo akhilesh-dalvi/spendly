@@ -58,7 +58,7 @@ Deferred: 49 · —: 51.** These count affected feature rows, not unique tasks;
 summary gap/release rows are not added again. Validation is still required after
 code changes; the nine 🧪 rows are specifically validation-only work.
 
-**Original P1 sequence: 19/23 locally complete — F001 (`0aa6ec2`), F002 (`b43a3da`), F003 (`af9bf56`), F004 (read-only scope), F005 (read-only browsing), F008 (read-only comparison), F023 (read-only filtered totals), F027 (known-currency creation verification), F028 (known-currency edit verification), F039 (known-currency deletion verification), F040 (recorded expense provenance verification), F050 (known-currency cycle-plan copy/override verification), F052 (individual copied-plan clearing verification), F058 (cycle category details verification), F060 (category budget metrics verification), F079 (read-only account detail verification), F082 (recorded account and ledger provenance), F083 (known-currency account creation verification), F084 (chosen opening date and CLI timezone fix); 4 remaining.**
+**Original P1 sequence: 20/23 locally complete — F001 (`0aa6ec2`), F002 (`b43a3da`), F003 (`af9bf56`), F004 (read-only scope), F005 (read-only browsing), F008 (read-only comparison), F023 (read-only filtered totals), F027 (known-currency creation verification), F028 (known-currency edit verification), F039 (known-currency deletion verification), F040 (recorded expense provenance verification), F050 (known-currency cycle-plan copy/override verification), F052 (individual copied-plan clearing verification), F058 (cycle category details verification), F060 (category budget metrics verification), F079 (read-only account detail verification), F082 (recorded account and ledger provenance), F083 (known-currency account creation verification), F084 (chosen opening date and CLI timezone fix), F088 (known-currency reconciliation, approval disclosure and CLI timezone fix); 3 remaining.**
 A **✅ Local complete** marker means the agreed feature slice is implemented,
 reviewed and committed. It does not complete shared gaps such as G01 or claim
 rollout, unrestricted legacy-data compatibility, or actual-host acceptance.
@@ -68,7 +68,7 @@ sequentially. Any item-specific thread must reuse that existing P1 checkout,
 not create another worktree. Explain the next user flow first, wait for approval
 before implementation, and commit only the current item's changes when asked.
 Update the local-completion markers without treating host validation as complete.
-Next in the original sequence: **P1 20/23 — F088**.
+Next in the original sequence: **P1 21/23 — F089**.
 
 Historical Web/CLI deferrals remain documented. These are proposed planning
 decisions, not permission to implement, deploy, publish or change live records.
@@ -342,7 +342,7 @@ G01/G06 where stored evidence or metadata is absent.
 | F085 | — | Edit account name or type | ✅ | ✅ | Code | Account metadata/default and archive/reactivate exist; saved sensitive policies apply where relevant. Sources A/H/P. |
 | F086 | — | Set an active account as default | ✅ | ✅ | Code | Account metadata/default and archive/reactivate exist; saved sensitive policies apply where relevant. Sources A/H/P. |
 | F087 | — | Archive or reactivate an account | ✅ | ✅ | Code | Account metadata/default and archive/reactivate exist; saved sensitive policies apply where relevant. Sources A/H/P. |
-| F088 | P1 | Adjust an account to an actual balance with date and optional note | ✅ | ✅ | Code† | Reconciliation and internal same-currency transfers exist only with sufficient recorded evidence; no bank payments. G01. Sources H. |
+| F088 | P1 · ✅ local scope | Adjust an account to an actual balance with date and optional note | ✅ | ✅ | Code† | CLI honors explicit `--date` without a machine timezone. The Spendly approval view explains that backdating updates the current bookkeeping balance, not the historical balance; negative-balance warnings defer to the saved approval policy. [SDK/HTTP regressions](../../packages/backend/convex/mcp/high-impact-http.test.ts) verify Cash 650 → 1,000 INR with one +350 entry, exact date and note, preserved history/default, same-ID recovery, all three saved balance policies and stale native Web/CLI adjustments. Unknown currency remains blocked; neither the current preference nor a cycle-report review supplies account evidence. No bank payments or change to financial effects or permissions. `pnpm check:cli` (709 tests), 2,044 backend tests, 28 focused Web tests, backend types and scoped lint passed. Remaining repository lint still blocks `check:pr`. G01, actual-host acceptance and rollout remain open. Transfers remain F089. Sources H. |
 | F089 | P1 | Record a transfer with date and optional note | ✅ | ✅ | Code† | Reconciliation and internal same-currency transfers exist only with sufficient recorded evidence; no bank payments. G01. Sources H. |
 | F090 | — | Filter expense history to an account | ✅ | ✅ | Code | Expense account selector is available. Sources E. |
 

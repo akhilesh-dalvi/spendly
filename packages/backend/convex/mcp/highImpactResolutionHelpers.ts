@@ -5,6 +5,7 @@ import {
 	verifyCurrency,
 	verifyMoney,
 } from "../domain/money";
+import { forEachSequential } from "../lib/async";
 import { cycleDateSchema } from "./cycleContracts";
 import { resolveDate } from "./dates";
 import { resolveExpenseEditBalances } from "./expenseEditFinancialHelpers";
@@ -161,9 +162,9 @@ const expenseLinks = async (
 	if (tagIds.length > 20 || new Set(tagIds).size !== tagIds.length) {
 		rejectHighImpact("DATA_INTEGRITY_ERROR");
 	}
-	for (const tagId of tagIds) {
-		await ownedHighImpact(ctx, "tags", tagId, userId, deps);
-	}
+	await forEachSequential(tagIds, (tagId) =>
+		ownedHighImpact(ctx, "tags", tagId, userId, deps)
+	);
 };
 const setBalance = (
 	resolved: Resolution,
@@ -317,7 +318,7 @@ const resolveDeleteCycle = async (
 			.take(1001),
 		deps
 	);
-	for (const category of categories) {
+	await forEachSequential(categories, async (category) => {
 		await categoryLinks(ctx, user._id, category, deps);
 		nextHighImpactRevision(category.revision);
 		// Includes hidden, category-only and inconsistent direct-cycle links. No sampling.
@@ -330,7 +331,7 @@ const resolveDeleteCycle = async (
 			rejectHighImpact("RESOURCE_IN_USE");
 		}
 		addTarget(resolved, "category", category);
-	}
+	});
 	resolved.categories = categories;
 	resolved.proposal.counts.deletedCategories = categories.length;
 	resolved.proposal.effects = [
@@ -363,10 +364,10 @@ const resolveDeleteCategory = async (
 			.take(1001),
 		deps
 	);
-	for (const expense of expenses) {
+	await forEachSequential(expenses, async (expense) => {
 		await expenseLinks(ctx, user._id, expense, deps);
 		nextHighImpactRevision(expense.revision);
-	}
+	});
 	resolved.expenses = expenses;
 	resolved.proposal.counts.affectedExpenses = expenses.length;
 	resolved.proposal.effects = [
@@ -398,10 +399,10 @@ const resolveDeleteCategoryType = async (
 			.take(1001),
 		deps
 	);
-	for (const category of categories) {
+	await forEachSequential(categories, async (category) => {
 		await categoryLinks(ctx, user._id, category, deps);
 		nextHighImpactRevision(category.revision);
-	}
+	});
 	resolved.categories = categories;
 	resolved.proposal.counts.affectedCategories = categories.length;
 	resolved.proposal.effects = [
@@ -431,13 +432,13 @@ const resolveDeleteTag = async (
 			.take(1001),
 		deps
 	);
-	for (const expense of expenses) {
+	await forEachSequential(expenses, async (expense) => {
 		await expenseLinks(ctx, user._id, expense, deps);
 		if (expense.tagIds?.includes(tag._id)) {
 			nextHighImpactRevision(expense.revision);
 			resolved.expenses.push(expense);
 		}
-	}
+	});
 	resolved.proposal.counts.affectedExpenses = resolved.expenses.length;
 	resolved.proposal.effects = [
 		"Delete the tag; detach only this tag from the counted owned expenses. Keep every other expense field and all financial history.",
@@ -584,6 +585,7 @@ const resolveAccountOperation = async (
 		resolved.proposal.changed = before !== input.actualBalance;
 		resolved.proposal.effects = [
 			"Set this account to the exact signed actual balance. Append one manual adjustment only if the balance changes; a no-op changes no ledger, revision or provenance.",
+			"This only records bookkeeping. A backdated entry adjusts the current balance; it does not reconstruct the balance on that date.",
 		];
 		return;
 	}
@@ -694,7 +696,9 @@ export const resolveHighImpact = async (
 		resolved.proposal.warnings.push({
 			code: "NEGATIVE_BALANCE",
 			message:
-				"The listed signed resulting balance is negative. Review and explicitly approve this exact effect in the browser.",
+				input.operation === "reconcile_account"
+					? "The resulting balance is negative. Review the exact change and follow the app’s saved approval setting."
+					: "The listed signed resulting balance is negative. Review and explicitly approve this exact effect in the browser.",
 		});
 	}
 	const parsed = highImpactProposalSchema.safeParse(resolved.proposal);

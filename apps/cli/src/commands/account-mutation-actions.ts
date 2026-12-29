@@ -870,6 +870,7 @@ export const runBalanceAdjustment = async (
 		what: "balance adjustments",
 	});
 	const defaultDate = resolveCommandDate({
+		explicitDate: options.date,
 		now: runtime.now,
 		timeZone: runtime.timeZone,
 	});

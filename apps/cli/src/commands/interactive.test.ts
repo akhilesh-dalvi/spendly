@@ -1316,6 +1316,36 @@ describe("Phase 8.8 guided interactive inputs", () => {
 		});
 	});
 
+	it("keeps the explicit date through guided reconciliation without a machine timezone", async () => {
+		const testRuntime = createTestRuntime({
+			confirms: { "Apply this balance adjustment?": true },
+			selects: { "Choose an account to reconcile": "account-wallet" },
+			texts: {
+				"Adjustment note": "Counted cash",
+				"Desired absolute balance (INR; current INR 1,250.00)": "1000",
+			},
+		});
+		testRuntime.runtime.timeZone = () => undefined;
+
+		const exitCode = await runCli(
+			["accounts", "adjust-balance", "--interactive", "--date", "2026-09-04"],
+			testRuntime.runtime
+		);
+
+		expect(exitCode).toBe(CLI_EXIT_CODE.success);
+		expect(testRuntime.messages).not.toContain("Adjustment date");
+		expect(testRuntime.calls.slice(-2)).toMatchObject([
+			{
+				args: { date: "2026-09-04", newBalance: 1000, note: "Counted cash" },
+				name: "cli/v1/accounts:previewBalanceAdjustment",
+			},
+			{
+				args: { date: "2026-09-04", newBalance: 1000, note: "Counted cash" },
+				name: "cli/v1/accounts:adjustBalance",
+			},
+		]);
+	});
+
 	it("archives multiple guided accounts with one preview and commit", async () => {
 		const testRuntime = createTestRuntime({
 			confirms: { "Archive these 2 accounts?": true },

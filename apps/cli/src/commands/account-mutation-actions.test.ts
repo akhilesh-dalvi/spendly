@@ -410,8 +410,9 @@ describe("Phase 6 account mutation commands", () => {
 		}
 	});
 
-	it("previews an absolute negative balance and its delta warning", async () => {
+	it("previews an explicit adjustment date and signed delta without a machine timezone", async () => {
 		const testRuntime = createTestRuntime();
+		testRuntime.runtime.timeZone = () => undefined;
 		const exitCode = await runCli(
 			[
 				"accounts",
@@ -434,17 +435,19 @@ describe("Phase 6 account mutation commands", () => {
 
 		expect(exitCode).toBe(CLI_EXIT_CODE.success);
 		expect(testRuntime.calls.at(-1)).toMatchObject({
-			args: { newBalance: -50 },
+			args: { date: "2026-09-04", newBalance: -50, note: "Reconcile" },
 			kind: "mutation",
 			name: "cli/v1/accounts:previewBalanceAdjustment",
 		});
 		expect(JSON.parse(testRuntime.getStdout())).toMatchObject({
 			data: { adjustment: -1300, warnings: ["NEGATIVE_BALANCE"] },
+			meta: { dateSource: "explicit", dryRun: true, timezone: null },
 		});
 	});
 
-	it("returns the balance-adjustment ledger reference on commit", async () => {
+	it("saves the explicit adjustment date without a machine timezone and returns its ledger reference", async () => {
 		const testRuntime = createTestRuntime();
+		testRuntime.runtime.timeZone = () => undefined;
 		const exitCode = await runCli(
 			[
 				"accounts",
@@ -456,6 +459,8 @@ describe("Phase 6 account mutation commands", () => {
 				"Reconcile",
 				"--if-revision",
 				"3",
+				"--date",
+				"2026-09-04",
 				"--idempotency-key",
 				"adjustment-key",
 				"--if-preferred-currency",
@@ -468,11 +473,50 @@ describe("Phase 6 account mutation commands", () => {
 
 		expect(exitCode).toBe(CLI_EXIT_CODE.success);
 		expect(testRuntime.calls.at(-1)).toMatchObject({
-			args: { expectedPreferredCurrency: "GBP" },
+			args: {
+				date: "2026-09-04",
+				expectedPreferredCurrency: "GBP",
+				idempotencyKey: "adjustment-key",
+				newBalance: -50,
+				note: "Reconcile",
+			},
 			name: "cli/v1/accounts:adjustBalance",
 		});
 		expect(JSON.parse(testRuntime.getStdout())).toMatchObject({
-			data: { transaction: { id: "transaction-adjustment" } },
+			data: {
+				transaction: { date: "2026-09-04", id: "transaction-adjustment" },
+			},
+			meta: { dateSource: "explicit", dryRun: false, timezone: null },
+		});
+	});
+
+	it("still requires an adjustment date when neither a date nor machine timezone is available", async () => {
+		const testRuntime = createTestRuntime();
+		testRuntime.runtime.timeZone = () => undefined;
+		const exitCode = await runCli(
+			[
+				"accounts",
+				"adjust-balance",
+				"account-wallet",
+				"--balance",
+				"0",
+				"--if-revision",
+				"3",
+				"--dry-run",
+				"--json",
+				"--non-interactive",
+			],
+			testRuntime.runtime
+		);
+
+		expect(exitCode).toBe(CLI_EXIT_CODE.invalidInput);
+		expect(testRuntime.calls).toEqual([]);
+		expect(JSON.parse(testRuntime.getStdout())).toMatchObject({
+			error: {
+				code: "INVALID_INPUT",
+				message:
+					"Unable to detect the local timezone; provide --date YYYY-MM-DD",
+			},
 		});
 	});
 
