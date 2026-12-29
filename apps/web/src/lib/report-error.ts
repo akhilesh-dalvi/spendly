@@ -6,6 +6,7 @@ interface ErrorOperation {
 		| "expenses"
 		| "accounts"
 		| "account-types"
+		| "cycles"
 		| "tags"
 		| "auth"
 		| "onboarding"

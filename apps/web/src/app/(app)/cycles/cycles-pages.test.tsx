@@ -268,20 +268,20 @@ describe("cycles index route", () => {
 			"Aug 1 – Aug 31, 2026",
 			"Upcoming",
 			"$400.00",
-			"$0.00",
+			"0%$0.00",
 			"$400.00",
 		]);
 		expect(cells("July budget")).toEqual([
 			"Jul 1 – Jul 31, 2026",
 			"Current",
 			"$100.00",
-			"$25.00",
+			"25%$25.00",
 			"$75.00",
 		]);
 		expect(cells("June budget").slice(1)).toEqual([
 			"Past",
 			"$200.00",
-			"$300.00",
+			"150%$300.00",
 			"-$100.00",
 		]);
 		// Without a plan there is nothing left of it, whatever was spent.
@@ -347,20 +347,27 @@ describe("cycles index route", () => {
 		expect(cycleNames()).toHaveLength(4);
 	});
 
-	it("lists cycles while their totals load or fail", () => {
+	it("tells amounts that are loading from ones that are missing", () => {
 		const key = `${getFunctionName(api.aggregations.getCycleSummary)}:`;
 		mocks.queries.set(`${key}july`, undefined);
 		mocks.queries.set(`${key}june`, new Error("UNAUTHORIZED"));
-		render(<CyclesPage />);
+		const view = render(<CyclesPage />);
 		expect(cycleNames()).toHaveLength(4);
-		for (const name of ["July budget", "June budget"]) {
-			expect(
-				within(getRow(name))
-					.getAllByRole("cell")
-					.slice(4)
-					.map((cell) => cell.textContent)
-			).toEqual(["-", "-", "-"]);
-		}
+		const loading = (row: HTMLElement) =>
+			within(row).queryAllByRole("img", { name: "Loading amount" });
+		expect(loading(getRow("July budget"))).toHaveLength(3);
+		expect(loading(getRow("June budget"))).toHaveLength(0);
+		expect(
+			within(getRow("June budget"))
+				.getAllByRole("cell")
+				.slice(4)
+				.map((cell) => cell.textContent)
+		).toEqual(["-", "-", "-"]);
+		// The total waits for every cycle.
+		expect(loading(getRow("4 cycles"))).toHaveLength(1);
+		setTotals("july", 25, 100);
+		view.rerender(<CyclesPage />);
+		expect(getRow("4 cycles")).toHaveTextContent("$75.00");
 	});
 
 	it("says left or over in the phone's list, and nothing without a plan", () => {
@@ -422,7 +429,8 @@ describe("new and edit cycle routes", () => {
 			expect(mocks.push).toHaveBeenCalledWith("/cycles/july")
 		);
 		expect(mocks.create).toHaveBeenCalledWith(
-			expect.objectContaining({ name: "July 2026" })
+			// July and August have cycles already.
+			expect.objectContaining({ endDate: "2026-10-01", name: "September 2026" })
 		);
 	});
 

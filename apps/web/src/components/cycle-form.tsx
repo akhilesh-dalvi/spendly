@@ -1,17 +1,18 @@
 "use client";
 
 import { api } from "@spendly/backend/convex/_generated/api";
-import type { Id } from "@spendly/backend/convex/_generated/dataModel";
+import type { Doc, Id } from "@spendly/backend/convex/_generated/dataModel";
 import { useForm, useStore } from "@tanstack/react-form";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { endOfMonth, format, parseISO, startOfMonth } from "date-fns";
+import { format, parseISO } from "date-fns";
 import { Loader2, Plus, Save } from "lucide-react";
 import {
 	type ChangeEvent,
 	type FormEvent,
 	useCallback,
 	useEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
@@ -32,8 +33,14 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { useCurrency } from "@/hooks/use-currency";
-import { getLastDay } from "@/lib/cycle-dates";
+import {
+	findOverlap,
+	formatCycleDates,
+	getLastDay,
+	suggestCycleDates,
+} from "@/lib/cycle-dates";
 import { exclusiveEndDate } from "@/lib/date-range";
+import { reportError } from "@/lib/report-error";
 
 const cycleSchema = z.object({
 	categoryPlannedOverrides: z
@@ -211,6 +218,60 @@ function SourceCategoryRow({
 	);
 }
 
+const SAVE_ERROR_MESSAGES = {
+	CYCLE_OVERLAP: "These dates overlap another cycle. Choose other dates.",
+	INVALID_DATE_RANGE: "The end date must not be before the start date.",
+} as const;
+
+function getSaveErrorMessage(error: unknown) {
+	const text = String(error);
+	const known = Object.entries(SAVE_ERROR_MESSAGES).find(([code]) =>
+		text.includes(code)
+	);
+	return known?.[1] ?? "Couldn't save the cycle. Try again.";
+}
+
+/** The picked dates, or until then the saved or suggested ones. */
+function useCycleDates(
+	cycles: Doc<"expense_cycles">[] | undefined,
+	cycleId: Id<"expense_cycles"> | undefined,
+	{ endDate, startDate }: CycleFormProps["defaultValues"] = {}
+) {
+	const [picked, setPicked] = useState<{ range: DateRange | undefined }>();
+	const pickRange = useCallback(
+		(range: DateRange | undefined) => setPicked({ range }),
+		[]
+	);
+	const defaultRange = useMemo(() => {
+		const suggested = suggestCycleDates(cycles ?? []);
+		return {
+			from: startDate ? parseISO(startDate) : suggested.from,
+			to: endDate ? getLastDay(endDate) : suggested.to,
+		};
+	}, [cycles, endDate, startDate]);
+	const dateRange = picked ? picked.range : defaultRange;
+	const overlap =
+		dateRange?.from && dateRange.to
+			? findOverlap(
+					(cycles ?? []).filter((cycle) => cycle._id !== cycleId),
+					{
+						endDate: exclusiveEndDate(format(dateRange.to, "yyyy-MM-dd")),
+						startDate: format(dateRange.from, "yyyy-MM-dd"),
+					}
+				)
+			: undefined;
+	return { dateRange, defaultRange, overlap, pickRange };
+}
+
+function OverlapError({ cycle }: { cycle: Doc<"expense_cycles"> | undefined }) {
+	return cycle ? (
+		<p className="text-destructive text-sm" role="alert">
+			These dates overlap {cycle.name} ({formatCycleDates(cycle)}). Choose other
+			dates.
+		</p>
+	) : null;
+}
+
 export function CycleForm({
 	onSuccess,
 	className,
@@ -234,33 +295,26 @@ export function CycleForm({
 		Record<string, number | undefined>
 	>({});
 
-	const [dateRange, setDateRange] = useState<DateRange | undefined>({
-		from: defaultValues?.startDate
-			? parseISO(defaultValues.startDate)
-			: startOfMonth(new Date()),
-		to: defaultValues?.endDate
-			? getLastDay(defaultValues.endDate)
-			: endOfMonth(new Date()),
-	});
+	const { dateRange, defaultRange, overlap, pickRange } = useCycleDates(
+		allCycles,
+		cycleId,
+		defaultValues
+	);
+	const [isSaved, setIsSaved] = useState(false);
 
 	const form = useForm({
 		defaultValues: {
 			categoryPlannedOverrides: [],
 			copyCategoryIds: [],
 			copyFromCycleId: "",
-			endDate: format(
-				defaultValues?.endDate
-					? getLastDay(defaultValues.endDate)
-					: endOfMonth(new Date()),
-				"yyyy-MM-dd"
-			),
+			endDate: format(defaultRange.to, "yyyy-MM-dd"),
 			includePlannedAmounts: true,
-			name: defaultValues?.name ?? format(new Date(), "MMMM yyyy"),
-			startDate:
-				defaultValues?.startDate ??
-				format(startOfMonth(new Date()), "yyyy-MM-dd"),
+			name: defaultValues?.name ?? format(defaultRange.from, "MMMM yyyy"),
+			startDate: format(defaultRange.from, "yyyy-MM-dd"),
 		},
 		onSubmit: async ({ value }) => {
+			// Saving changes the list, which must not suggest other dates meanwhile.
+			pickRange(dateRange);
 			try {
 				if (isEditing && cycleId) {
 					await handleUpdateCycle(value, cycleId);
@@ -268,9 +322,11 @@ export function CycleForm({
 				}
 				await handleCreateCycle(value);
 			} catch (error) {
-				const message =
-					error instanceof Error ? error.message : "Failed to save cycle";
-				toast.error(message.replace("ConvexError: ", ""));
+				reportError(error, {
+					feature: "cycles",
+					operation: isEditing ? "update" : "create",
+				});
+				toast.error(getSaveErrorMessage(error));
 			}
 		},
 		validators: {
@@ -284,7 +340,6 @@ export function CycleForm({
 	});
 
 	const isSubmitting = useStore(form.store, (state) => state.isSubmitting);
-
 	const handleUpdateCycle = async (
 		value: CycleFormValues,
 		currentCycleId: Id<"expense_cycles">
@@ -295,6 +350,7 @@ export function CycleForm({
 			name: value.name,
 			startDate: value.startDate,
 		});
+		setIsSaved(true);
 		toast.success("Cycle updated successfully");
 		onSuccess?.(currentCycleId);
 	};
@@ -319,6 +375,7 @@ export function CycleForm({
 			name: value.name,
 			startDate: value.startDate,
 		});
+		setIsSaved(true);
 		toast.success("Cycle created successfully");
 		if (result?._id) {
 			onSuccess?.(result._id);
@@ -487,7 +544,9 @@ export function CycleForm({
 					<p className="flex select-none items-center gap-2 font-medium text-sm leading-none">
 						Date range
 					</p>
-					<DatePickerWithRange date={dateRange} onDateChange={setDateRange} />
+					<DatePickerWithRange date={dateRange} onDateChange={pickRange} />
+					{/* The new cycle joins the list before the form closes. */}
+					{isSubmitting || isSaved ? null : <OverlapError cycle={overlap} />}
 				</div>
 
 				{!isEditing && allCycles && allCycles.length > 0 && (
@@ -580,7 +639,7 @@ export function CycleForm({
 
 				<Button
 					className="w-full"
-					disabled={isSubmitting || isCopyLoading}
+					disabled={isSubmitting || isCopyLoading || Boolean(overlap)}
 					size="lg"
 					type="submit"
 				>

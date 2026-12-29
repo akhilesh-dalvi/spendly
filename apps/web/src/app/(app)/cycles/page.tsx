@@ -4,7 +4,6 @@ import { api } from "@spendly/backend/convex/_generated/api";
 import type { Doc } from "@spendly/backend/convex/_generated/dataModel";
 import { useQueries, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { format, isSameYear, parseISO } from "date-fns";
 import {
 	Banknote,
 	Calendar,
@@ -33,8 +32,8 @@ import { useCurrency } from "@/hooks/use-currency";
 import { useSavedSearch } from "@/hooks/use-saved-search";
 import {
 	type CyclePeriod,
+	formatCycleDates,
 	getCyclePeriod,
-	getLastDay,
 } from "@/lib/cycle-dates";
 import { cn } from "@/lib/utils";
 
@@ -42,12 +41,13 @@ type Cycle = Doc<"expense_cycles">;
 type CycleSummary = FunctionReturnType<typeof api.aggregations.getCycleSummary>;
 
 interface CycleRow extends Cycle {
-	/** What is left of the plan; undefined without one, or while it loads. */
+	/** Its amounts are on the way; without this, a missing one stays missing. */
+	isLoading: boolean;
+	/** What is left of the plan, if there is one. */
 	left?: number;
 	period: CyclePeriod;
-	/** Undefined when nothing is planned, or while it loads. */
+	/** Missing when nothing is planned. */
 	planned?: number;
-	/** Undefined while it loads. */
 	spent?: number;
 }
 
@@ -80,25 +80,24 @@ const EMPTY_MESSAGES = {
 const getLabel = (cycle: CycleRow) => cycle.name;
 const getRowId = (cycle: CycleRow) => cycle._id;
 
-function formatDates(cycle: Cycle) {
-	const start = parseISO(cycle.startDate);
-	const end = getLastDay(cycle.endDate);
-	const startFormat = isSameYear(start, end) ? "MMM d" : "MMM d, yyyy";
-	return `${format(start, startFormat)} – ${format(end, "MMM d, yyyy")}`;
-}
-
 const matchesPeriod = (filter: PeriodFilter, cycle: CycleRow) =>
 	filter === "all" || cycle.period === filter;
 
 const matchesSearch = (cycle: CycleRow, search: string) =>
-	`${cycle.name} ${formatDates(cycle)}`
+	`${cycle.name} ${formatCycleDates(cycle)}`
 		.toLowerCase()
 		.includes(search.trim().toLowerCase());
 
-function toRow(cycle: Cycle, summary: CycleSummary | undefined): CycleRow {
+function toRow(
+	cycle: Cycle,
+	result: CycleSummary | Error | undefined
+): CycleRow {
+	// A cycle deleted elsewhere fails here just before it leaves the list.
+	const summary = result instanceof Error ? undefined : result;
 	const planned = summary?.totalPlanned || undefined;
 	return {
 		...cycle,
+		isLoading: result === undefined,
 		left:
 			summary && planned !== undefined
 				? planned - summary.totalSpent
@@ -125,12 +124,7 @@ function useCycleRows() {
 	const summaries: Record<string, CycleSummary | Error | undefined> =
 		useQueries(queries);
 	return useMemo(
-		() =>
-			cycles?.map((cycle) => {
-				const summary = summaries[cycle._id];
-				// A cycle deleted elsewhere fails here just before it leaves the list.
-				return toRow(cycle, summary instanceof Error ? undefined : summary);
-			}),
+		() => cycles?.map((cycle) => toRow(cycle, summaries[cycle._id])),
 		[cycles, summaries]
 	);
 }
@@ -149,17 +143,40 @@ function CycleName({ cycle }: { cycle: CycleRow }) {
 	);
 }
 
+function LoadingAmount() {
+	return (
+		<Skeleton
+			aria-label="Loading amount"
+			className="ml-auto h-4 w-20"
+			role="img"
+		/>
+	);
+}
+
+const getUsedShare = ({ planned, spent }: CycleRow) =>
+	planned === undefined || spent === undefined
+		? undefined
+		: Math.round((spent / planned) * 100);
+
 function getColumns(
 	formatMoney: (amount: number) => string
 ): DataTableColumn<CycleRow>[] {
-	const renderAmount = (amount: number | undefined, className?: string) =>
-		amount === undefined ? (
+	const renderAmount = (
+		cycle: CycleRow,
+		amount: number | undefined,
+		className?: string
+	) => {
+		if (cycle.isLoading) {
+			return <LoadingAmount />;
+		}
+		return amount === undefined ? (
 			<span className="text-muted-foreground">-</span>
 		) : (
 			<span className={cn("tabular-nums", className)}>
 				{formatMoney(amount)}
 			</span>
 		);
+	};
 	return [
 		{
 			accessorKey: "name",
@@ -179,8 +196,8 @@ function getColumns(
 		{
 			accessorKey: "startDate",
 			cell: ({ row }) => (
-				<span title={formatDates(row.original)}>
-					{formatDates(row.original)}
+				<span title={formatCycleDates(row.original)}>
+					{formatCycleDates(row.original)}
 				</span>
 			),
 			header: "Dates",
@@ -188,7 +205,7 @@ function getColumns(
 			id: "dates",
 			sortingFn: "basic",
 			sortLabels: { asc: "Oldest first", desc: "Newest first" },
-			width: 204,
+			width: 196,
 		},
 		{
 			accessorFn: (cycle) => PERIOD_RANKS[cycle.period],
@@ -204,44 +221,70 @@ function getColumns(
 			accessorKey: "planned",
 			align: "right",
 			cell: ({ row }) =>
-				renderAmount(row.original.planned, "text-muted-foreground"),
+				renderAmount(
+					row.original,
+					row.original.planned,
+					"text-muted-foreground"
+				),
 			header: "Planned",
 			icon: Target,
 			id: "planned",
 			sortingFn: "basic",
 			sortLabels: { asc: "Lowest planned", desc: "Highest planned" },
 			sortUndefined: "last",
-			width: 140,
+			width: 132,
 		},
 		{
 			accessorKey: "spent",
 			align: "right",
-			cell: ({ row }) => renderAmount(row.original.spent, "font-medium"),
-			footer: ({ table }) =>
-				renderAmount(
-					table
-						.getFilteredRowModel()
-						.rows.reduce((sum, row) => sum + (row.original.spent ?? 0), 0)
-				),
+			cell: ({ row }) => {
+				const share = getUsedShare(row.original);
+				return (
+					<div className="flex items-center justify-end gap-2">
+						{share === undefined ? null : (
+							<span
+								className="text-muted-foreground text-xs tabular-nums"
+								title={`${share}% of the plan`}
+							>
+								{share}%
+							</span>
+						)}
+						{renderAmount(row.original, row.original.spent, "font-medium")}
+					</div>
+				);
+			},
+			footer: ({ table }) => {
+				const { rows } = table.getFilteredRowModel();
+				// A total of only some cycles would look like the real one.
+				return rows.some((row) => row.original.isLoading) ? (
+					<LoadingAmount />
+				) : (
+					<span className="tabular-nums">
+						{formatMoney(
+							rows.reduce((sum, row) => sum + (row.original.spent ?? 0), 0)
+						)}
+					</span>
+				);
+			},
 			header: "Spent",
 			icon: Banknote,
 			id: "spent",
 			sortingFn: "basic",
 			sortLabels: { asc: "Lowest spent", desc: "Highest spent" },
 			sortUndefined: "last",
-			width: 140,
+			width: 164,
 		},
 		{
 			accessorKey: "left",
 			align: "right",
-			cell: ({ row }) => renderAmount(row.original.left),
+			cell: ({ row }) => renderAmount(row.original, row.original.left),
 			header: "Left",
 			icon: PiggyBank,
 			id: "left",
 			sortingFn: "basic",
 			sortLabels: { asc: "Least left", desc: "Most left" },
 			sortUndefined: "last",
-			width: 132,
+			width: 124,
 		},
 	];
 }
@@ -286,13 +329,17 @@ function CyclesTable({ cycles }: { cycles: CycleRow[] }) {
 								<StatusBadge status={cycle.period} />
 							)}
 						</ItemTitle>
-						<span className="shrink-0 font-medium tabular-nums">
-							{cycle.spent === undefined ? "-" : formatMoney(cycle.spent)}
-						</span>
+						{cycle.isLoading ? (
+							<LoadingAmount />
+						) : (
+							<span className="shrink-0 font-medium tabular-nums">
+								{cycle.spent === undefined ? "-" : formatMoney(cycle.spent)}
+							</span>
+						)}
 					</div>
 					<div className="flex items-center justify-between gap-3 text-muted-foreground text-xs">
 						<ItemDescription className="line-clamp-1 text-xs">
-							{formatDates(cycle)}
+							{formatCycleDates(cycle)}
 						</ItemDescription>
 						{left === undefined ? null : (
 							<span className="shrink-0 tabular-nums">

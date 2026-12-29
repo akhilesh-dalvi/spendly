@@ -550,7 +550,11 @@ describe("CycleForm", () => {
 		await interaction.click(
 			screen.getByRole("button", { name: "Create Cycle" })
 		);
-		await waitFor(() => expect(mocks.error).toHaveBeenCalledWith("Offline"));
+		await waitFor(() =>
+			expect(mocks.error).toHaveBeenCalledWith(
+				"Couldn't save the cycle. Try again."
+			)
+		);
 		await interaction.click(
 			screen.getByRole("button", { name: "Create Cycle" })
 		);
@@ -700,6 +704,78 @@ describe("CycleForm", () => {
 		expect(onSuccess).toHaveBeenCalledWith(sourceId);
 	});
 
+	it("suggests the next free month once cycles load", async () => {
+		const july = {
+			...source,
+			_id: "july" as Id<"expense_cycles">,
+			endDate: "2026-08-01",
+			name: "July budget",
+			startDate: "2026-07-01",
+		};
+		fixture(api.cycles.list, undefined);
+		const view = render(<CycleForm />);
+		fixture(api.cycles.list, [july, source]);
+		view.rerender(<CycleForm />);
+		expect(
+			screen.getByRole("button", { name: "Aug 01, 2026 - Aug 31, 2026" })
+		).toBeVisible();
+		expect(screen.getByLabelText("Cycle name")).toHaveValue("August 2026");
+		await userEvent
+			.setup()
+			.click(screen.getByRole("button", { name: "Create Cycle" }));
+		await waitFor(() =>
+			expect(mocks.create).toHaveBeenCalledWith(
+				expect.objectContaining({
+					endDate: "2026-09-01",
+					name: "August 2026",
+					startDate: "2026-08-01",
+				})
+			)
+		);
+	});
+
+	it("names the cycle that picked dates overlap and will not save them", () => {
+		render(
+			<CycleForm
+				cycleId={"july" as Id<"expense_cycles">}
+				defaultValues={{
+					endDate: "2026-08-01",
+					name: "July",
+					startDate: "2026-06-30",
+				}}
+			/>
+		);
+		expect(screen.getByRole("alert")).toHaveTextContent(
+			"These dates overlap June budget (Jun 1 – Jun 30, 2026). Choose other dates."
+		);
+		expect(screen.getByRole("button", { name: "Save Changes" })).toBeDisabled();
+	});
+
+	it("does not call the cycle it just saved an overlap", async () => {
+		const view = render(<CycleForm />);
+		mocks.create.mockImplementation(() => {
+			fixture(api.cycles.list, [
+				source,
+				{
+					...source,
+					_id: "new-cycle" as Id<"expense_cycles">,
+					endDate: "2026-08-01",
+					startDate: "2026-07-01",
+				},
+			]);
+			return Promise.resolve({ _id: "new-cycle" });
+		});
+		await userEvent
+			.setup()
+			.click(screen.getByRole("button", { name: "Create Cycle" }));
+		await waitFor(() => expect(mocks.success).toHaveBeenCalled());
+		view.rerender(<CycleForm />);
+		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: "Jul 01, 2026 - Jul 31, 2026" })
+		).toBeVisible();
+	});
+
 	it("shows the last day of a saved cycle and saves the same dates back", async () => {
 		render(
 			<CycleForm
@@ -727,20 +803,22 @@ describe("CycleForm", () => {
 		);
 	});
 
-	it.each([new Error("ConvexError: Overlapping cycles"), "offline"])(
-		"surfaces save errors and retains the draft (%s)",
-		async (error) => {
+	it.each([
+		[
+			new Error("[CONVEX M(cycles:create)] Uncaught CYCLE_OVERLAP at x.ts:1"),
+			"These dates overlap another cycle. Choose other dates.",
+		],
+		["offline", "Couldn't save the cycle. Try again."],
+	])(
+		"explains save errors plainly and retains the draft (%s)",
+		async (error, message) => {
 			mocks.create.mockRejectedValue(error);
 			const onSuccess = vi.fn();
 			render(<CycleForm onSuccess={onSuccess} />);
 			await userEvent
 				.setup()
 				.click(screen.getByRole("button", { name: "Create Cycle" }));
-			await waitFor(() =>
-				expect(mocks.error).toHaveBeenCalledWith(
-					error instanceof Error ? "Overlapping cycles" : "Failed to save cycle"
-				)
-			);
+			await waitFor(() => expect(mocks.error).toHaveBeenCalledWith(message));
 			expect(onSuccess).not.toHaveBeenCalled();
 			expect(screen.getByLabelText("Cycle name")).toHaveValue("July 2026");
 		}
@@ -769,7 +847,9 @@ describe("CycleForm", () => {
 		const submit = screen.getByRole("button", { name: "Create Cycle" });
 		await interaction.click(submit);
 		await waitFor(() =>
-			expect(mocks.error).toHaveBeenCalledWith("Overlapping cycles")
+			expect(mocks.error).toHaveBeenCalledWith(
+				"Couldn't save the cycle. Try again."
+			)
 		);
 		expect(onSuccess).not.toHaveBeenCalled();
 		await interaction.click(submit);

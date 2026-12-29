@@ -370,7 +370,9 @@ describe("dashboard page", () => {
 			within(dialog).getByRole("button", { name: "Create Cycle" })
 		);
 		await waitFor(() =>
-			expect(service.error).toHaveBeenCalledWith("Cycle overlaps")
+			expect(service.error).toHaveBeenCalledWith(
+				"Couldn't save the cycle. Try again."
+			)
 		);
 		expect(dialog).toBeVisible();
 		await user.click(
