@@ -665,10 +665,16 @@ describe("MCP capability retention", () => {
 				userId,
 			};
 		});
-		expect(await t.mutation(cleanupExpiredRef, {})).toEqual({
-			continuationScheduled: false,
-			deleted: 9,
-		});
+		vi.useFakeTimers();
+		try {
+			expect(await t.mutation(cleanupExpiredRef, {})).toEqual({
+				continuationScheduled: true,
+				deleted: 6,
+			});
+			await t.finishAllScheduledFunctions(() => vi.runAllTimers());
+		} finally {
+			vi.useRealTimers();
+		}
 		await t.run(async (ctx) => {
 			expect(await ctx.db.get(ids.expiredId)).toBeNull();
 			for (const id of [
@@ -698,29 +704,38 @@ describe("MCP capability retention", () => {
 			expect(await ctx.db.query("mcp_audit").collect()).toEqual([]);
 		});
 	});
-	it("uses bounded batches and schedules an indexed continuation for backlog", async () => {
+	it("shares one bounded transaction budget across expired capabilities and quota rows", async () => {
 		vi.useFakeTimers();
 		try {
 			const t = convexTest(schema, modules);
 			await t.run(async (ctx) => {
-				for (let index = 0; index < 501; index += 1) {
-					// biome-ignore lint/performance/noAwaitInLoops: Build or update the shared database fixture in deterministic order.
+				// Neither table fills a batch on its own. The combined read must stop.
+				for (let index = 0; index < 4; index += 1) {
+					// biome-ignore lint/performance/noAwaitInLoops: Seed the indexed fixture in order.
 					await ctx.db.insert("mcp_oauth_admissions", {
 						binding: `expired-${index}`,
 						expiresAt: Date.now() - 1000,
 					});
+					await ctx.db.insert("mcp_oauth_limits", {
+						count: 1,
+						key: `expired-${index}`,
+						windowStart: Date.now() - 3 * 60 * 60_000,
+					});
 				}
 			});
+			const remaining = async () =>
+				await t.run(async (ctx) => ({
+					admissions: (await ctx.db.query("mcp_oauth_admissions").collect())
+						.length,
+					limits: (await ctx.db.query("mcp_oauth_limits").collect()).length,
+				}));
 			expect(await t.mutation(cleanupExpiredRef, {})).toEqual({
 				continuationScheduled: true,
-				deleted: 500,
+				deleted: 6,
 			});
+			expect(await remaining()).toEqual({ admissions: 0, limits: 2 });
 			await t.finishAllScheduledFunctions(() => vi.runAllTimers());
-			expect(
-				await t.run(
-					async (ctx) => await ctx.db.query("mcp_oauth_admissions").collect()
-				)
-			).toEqual([]);
+			expect(await remaining()).toEqual({ admissions: 0, limits: 0 });
 		} finally {
 			vi.useRealTimers();
 		}

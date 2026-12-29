@@ -586,6 +586,12 @@ it("distinguishes a stale CLI expense write from replay of an accepted CLI reque
 describe("F028 native writers invalidate previews without losing compatible history", () => {
 	it("does not overwrite the assignment changed by a native Web cycle edit", async () => {
 		const f = await fixture();
+		await f.t.run(async (ctx) => {
+			await ctx.db.patch(f.expenseId, {
+				createdSource: "cli",
+				lastModifiedSource: "mcp",
+			});
+		});
 		const original = await f.snapshot();
 		await f.prepare({
 			amount: undefined,
@@ -600,8 +606,10 @@ describe("F028 native writers invalidate previews without losing compatible hist
 		const native = await f.snapshot();
 		expect(native.expense).toMatchObject({
 			amount: 350,
+			createdSource: "cli",
 			currencySnapshot: "INR",
 			date: "2026-03-15",
+			lastModifiedSource: "web",
 			revision: 2,
 		});
 		expect(native.expense?.cycleId).toBeUndefined();

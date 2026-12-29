@@ -18,8 +18,9 @@ not full parity with newer Web behavior or actual-host acceptance.
 it to the exclusive stored end. Its cycle saves can add previously unassigned
 expenses and move expenses out after user confirmation. CLI and MCP retain their
 exclusive-end contracts and do not perform those reassignment flows. A native
-Web move advances the expense revision, invalidating an already-prepared MCP
-edit. The new Web flows and the one-off correction script are not part of the
+Web move records Web as the latest source and advances the expense revision,
+invalidating an already-prepared MCP edit. The new Web flows and the one-off
+correction script are not part of the
 original P1 scope; no live migration was run.
 
 **MCP availability is local code only.** It remains subject to OAuth scopes,
