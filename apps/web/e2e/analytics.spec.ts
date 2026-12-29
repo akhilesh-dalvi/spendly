@@ -46,11 +46,25 @@ async function isolate(page: Page) {
 	return requests;
 }
 
+// The prompt leaves the page usable, so CookieConsent exposes it as a region.
+function consentPrompt(page: Page) {
+	return page.getByRole("region", { name: "Optional product analytics" });
+}
+
 async function keyboardChoice(page: Page, name: string) {
-	// CookieConsent can retain the consent modal behind preferences during transition.
-	const dialog = page.getByRole("dialog").filter({ visible: true }).last();
-	await expect(dialog).toBeVisible();
-	const button = dialog.getByRole("button", { exact: true, name });
+	// CookieConsent can retain the consent prompt behind preferences during transition.
+	const surface = consentPrompt(page)
+		.or(page.getByRole("dialog"))
+		.filter({ visible: true })
+		.last();
+	await expect(surface).toBeVisible();
+	// CookieConsent focuses each surface after showing it; wait so it cannot steal focus.
+	await expect
+		.poll(() =>
+			surface.evaluate((element) => element.contains(document.activeElement))
+		)
+		.toBe(true);
+	const button = surface.getByRole("button", { exact: true, name });
 	await button.focus();
 	await expect(button).toBeFocused();
 	await page.keyboard.press("Enter");
@@ -80,7 +94,7 @@ test("real CookieConsent keyboard rejection and preferences leave network/storag
 		"/?utm_source=github&utm_medium=profile&utm_campaign=bio&note=PRIVATE_NOTE"
 	);
 	await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-	await expect(page.getByRole("dialog")).toBeVisible();
+	await expect(consentPrompt(page)).toBeVisible();
 	await page.waitForTimeout(500);
 	expect(requests).toHaveLength(0);
 	expect(await optionalStorage(page)).toEqual({

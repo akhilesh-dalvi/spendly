@@ -61,8 +61,10 @@ describe("real browser libraries", () => {
 			anonymous.stop();
 		}
 		expect(
-			localStorage.getItem("spendly_posthog_consent_test-project-token")
-		).toBeNull();
+			Object.keys(localStorage).filter((key) =>
+				key.startsWith("spendly_posthog_consent_")
+			)
+		).toEqual([]);
 	});
 	it("renders real consent controls, persists an explicit choice, and preserves necessary storage", async () => {
 		localStorage.setItem("necessary_app_preference", "keep");

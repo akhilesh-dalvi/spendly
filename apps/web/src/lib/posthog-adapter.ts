@@ -135,7 +135,10 @@ export function createPostHogAdapter(
 			}
 			try {
 				// SDK consent persistence is separate from its memory-only event store.
-				localStorage.removeItem(`${SDK_CONSENT_PREFIX}${configuration.token}`);
+				const consentKey = `${SDK_CONSENT_PREFIX}${configuration.token}`;
+				localStorage.removeItem(consentKey);
+				// The SDK also records when it opted out, for tabs with session recording.
+				localStorage.removeItem(`${consentKey}_out_at`);
 			} catch {
 				/* Optional storage may be blocked. */
 			}
