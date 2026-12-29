@@ -1,7 +1,11 @@
 import { v } from "convex/values";
+import type { Id } from "../../_generated/dataModel";
 import { internalMutation } from "../../_generated/server";
 import { withoutStoredAccountCurrency } from "../../domain/accountOperations";
+import { getNextLocalDate } from "../../domain/dates";
 import { normalizeSpentOnForSearch } from "../../domain/expenseOperations";
+import { nextRevision } from "../../domain/revisions";
+import { checkCycleOverlap } from "../../helpers";
 import { forEachSequential } from "../../lib/async";
 
 const MAXIMUM_CLEANUP_BATCH_SIZE = 500;
@@ -106,6 +110,111 @@ export const initializeAccountRevisions = internalMutation({
 		};
 	},
 	returns: migrationResultValidator,
+});
+
+/**
+ * The web form used to save a cycle's last day as its exclusive end, leaving
+ * that day out. Adds the day back where it is clearly missing, and assigns the
+ * expenses that fell on it. With `apply: false` it only lists the changes.
+ *
+ * Run once, soon after the web form is fixed: a cycle meant to stop a day
+ * before the end of the month looks the same as an old one.
+ */
+export const restoreCycleLastDays = internalMutation({
+	args: { apply: v.boolean(), cursor: v.optional(v.string()) },
+	handler: async (ctx, args) => {
+		const page = await ctx.db.query("expense_cycles").paginate({
+			cursor: args.cursor ?? null,
+			numItems: MIGRATION_PAGE_SIZE,
+		});
+		const changes: {
+			cycleId: Id<"expense_cycles">;
+			endDate: string;
+			expenses: number;
+			newEndDate: string;
+			startDate: string;
+		}[] = [];
+		const needsReview: Id<"expense_cycles">[] = [];
+		await forEachSequential(page.page, async (cycle) => {
+			const { endDate, startDate, userId } = cycle;
+			// The CLI has always asked for an exclusive end.
+			if (
+				[cycle.createdSource, cycle.lastModifiedSource].some(
+					(source) => source !== undefined && source !== "web"
+				)
+			) {
+				return;
+			}
+			const newEndDate = getNextLocalDate(endDate);
+			if (
+				await checkCycleOverlap(ctx, userId, startDate, newEndDate, cycle._id)
+			) {
+				return;
+			}
+			const orphans = await ctx.db
+				.query("expenses")
+				.withIndex("by_userId_date", (q) =>
+					q.eq("userId", userId).eq("date", endDate)
+				)
+				.filter((q) => q.eq(q.field("cycleId"), undefined))
+				.collect();
+			const isWholeMonths =
+				startDate.endsWith("-01") && newEndDate.endsWith("-01");
+			const nextCycle = await ctx.db
+				.query("expense_cycles")
+				.withIndex("by_userId_dates", (q) =>
+					q.eq("userId", userId).eq("startDate", newEndDate)
+				)
+				.first();
+			if (!(isWholeMonths || nextCycle)) {
+				if (orphans.length > 0) {
+					needsReview.push(cycle._id);
+				}
+				return;
+			}
+			changes.push({
+				cycleId: cycle._id,
+				endDate,
+				expenses: orphans.length,
+				newEndDate,
+				startDate,
+			});
+			if (!args.apply) {
+				return;
+			}
+			await ctx.db.patch(cycle._id, {
+				endDate: newEndDate,
+				revision: nextRevision(cycle.revision),
+			});
+			await forEachSequential(orphans, async (expense) => {
+				await ctx.db.patch(expense._id, {
+					cycleId: cycle._id,
+					revision: nextRevision(expense.revision),
+				});
+			});
+		});
+		return {
+			changes,
+			continueCursor: page.isDone ? null : page.continueCursor,
+			isDone: page.isDone,
+			needsReview,
+		};
+	},
+	returns: v.object({
+		changes: v.array(
+			v.object({
+				cycleId: v.id("expense_cycles"),
+				endDate: v.string(),
+				expenses: v.number(),
+				newEndDate: v.string(),
+				startDate: v.string(),
+			})
+		),
+		continueCursor: v.union(v.string(), v.null()),
+		isDone: v.boolean(),
+		/** Not clear whether these miss a day, but an expense sits on it. */
+		needsReview: v.array(v.id("expense_cycles")),
+	}),
 });
 
 export const cleanupExpired = internalMutation({
