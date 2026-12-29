@@ -100,7 +100,7 @@ test("dashboard and category show exact fixture spending and planned totals @com
 	).toBeVisible();
 	await page.reload();
 	await expect(
-		page.getByRole("heading", { exact: true, name: "$40.00" })
+		page.getByText("40% of $100.00 planned", { exact: true })
 	).toBeVisible();
 });
 
