@@ -36,6 +36,7 @@ import { useSavedSearch } from "@/hooks/use-saved-search";
 import { defineUrlFilters, useUrlFilters } from "@/hooks/use-url-filters";
 import {
 	type CyclePeriod,
+	countDays,
 	findEndingCycle,
 	formatCycleDates,
 	getCycleLength,
@@ -154,7 +155,6 @@ function CycleName({ cycle }: { cycle: CycleRow }) {
 	);
 }
 
-const countDays = (days: number) => `${days} ${days === 1 ? "day" : "days"}`;
 const describeDaysLeft = (cycle: CycleRow) =>
 	`${countDays(getDaysLeft(cycle))} left`;
 

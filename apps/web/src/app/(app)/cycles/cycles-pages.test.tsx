@@ -486,14 +486,13 @@ describe("new and edit cycle routes", () => {
 			const interaction = userEvent.setup();
 			await interaction.click(screen.getByRole("combobox"));
 			await interaction.click(
-				screen.getByRole("option", { name: "July budget" })
+				screen.getByRole("option", { name: "Copy from July budget" })
 			);
+			await interaction.click(screen.getByRole("button", { name: "Change" }));
 			await interaction.click(
-				screen.getByRole("checkbox", { name: "Select all categories" })
+				screen.getByRole("checkbox", { name: "All categories" })
 			);
-			expect(
-				screen.getByText("0 of 1 selected — No categories will be copied.")
-			).toBeVisible();
+			expect(screen.getByText("No categories will be copied.")).toBeVisible();
 			await interaction.click(
 				screen.getByRole("button", {
 					name: navigation === "back" ? "" : "View all cycles",

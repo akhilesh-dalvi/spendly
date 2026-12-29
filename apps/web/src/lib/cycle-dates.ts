@@ -36,6 +36,9 @@ export function getCyclePeriod(
 	return today < cycle.endDate ? "current" : "past";
 }
 
+export const countDays = (days: number) =>
+	`${days} ${days === 1 ? "day" : "days"}`;
+
 export const getCycleLength = ({ endDate, startDate }: CycleDates) =>
 	differenceInCalendarDays(parseISO(endDate), parseISO(startDate));
 

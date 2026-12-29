@@ -107,6 +107,7 @@ beforeEach(() => {
 	vi.setSystemTime(new Date("2026-06-15T12:00:00"));
 	service.data = {
 		"accounts:getSummary": accountSummary,
+		"categories:list": [],
 		"categories:listPreviousCycleUnused": [],
 		"categories:listTypes": [],
 		"cycles:getCurrent": cycles[1],

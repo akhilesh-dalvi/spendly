@@ -143,10 +143,14 @@ beforeEach(() => {
 	fixture(api.cycles.previewDates, NO_IMPACT);
 });
 afterEach(() => vi.useRealTimers());
+const showCategories = () => screen.getByRole("button", { name: "Change" });
 async function copyPrevious() {
 	const interaction = userEvent.setup();
 	await interaction.click(screen.getByRole("combobox"));
-	await interaction.click(screen.getByRole("option", { name: "June budget" }));
+	await interaction.click(
+		screen.getByRole("option", { name: "Copy from June budget" })
+	);
+	await interaction.click(showCategories());
 	await screen.findByRole("checkbox", { name: "Food" });
 	return interaction;
 }
@@ -159,18 +163,24 @@ describe("CycleForm", () => {
 		expect(
 			screen.getByRole("button", { name: "Jul 01, 2026 - Jul 31, 2026" })
 		).toBeInTheDocument();
-		expect(mocks.query).toHaveBeenCalledWith(
-			getFunctionName(api.categories.list),
-			"skip"
+		expect(screen.getByText("31 days")).toBeVisible();
+		expect(screen.getByRole("combobox")).toHaveTextContent(
+			"Copy from June budget"
 		);
+		expect(screen.getByText("2 categories, $300.00 planned")).toBeVisible();
+		// The list stays out of the way until it is asked for.
+		expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
 		await userEvent
 			.setup()
 			.click(screen.getByRole("button", { name: "Create Cycle" }));
 		await waitFor(() =>
 			expect(mocks.create).toHaveBeenCalledWith({
-				categoryPlannedOverrides: undefined,
-				copyCategoryIds: undefined,
-				copyFromCycleId: undefined,
+				categoryPlannedOverrides: [
+					{ id: foodId, plannedAmount: 300 },
+					{ id: rentId, plannedAmount: undefined },
+				],
+				copyCategoryIds: [foodId, rentId],
+				copyFromCycleId: sourceId,
 				endDate: "2026-08-01",
 				includePlannedAmounts: true,
 				name: "July 2026",
@@ -179,6 +189,40 @@ describe("CycleForm", () => {
 		);
 		expect(mocks.success).toHaveBeenCalledWith("Cycle created successfully");
 		expect(onSuccess).toHaveBeenCalledWith("new-cycle");
+	});
+
+	it("starts from the cycle before the new one, not from a later one", () => {
+		const cycleAt = (id: string, startDate: string, endDate: string) => ({
+			...source,
+			_id: id as Id<"expense_cycles">,
+			endDate,
+			name: id,
+			startDate,
+		});
+		fixture(api.cycles.list, [
+			cycleAt("Far later", "2099-01-01", "2099-02-01"),
+			source,
+			cycleAt("Older", "2026-05-01", "2026-06-01"),
+		]);
+		render(<CycleForm />);
+		expect(screen.getByRole("combobox")).toHaveTextContent(
+			"Copy from June budget"
+		);
+	});
+
+	it("counts what is chosen while the list is open", async () => {
+		render(<CycleForm />);
+		const interaction = await copyPrevious();
+		await interaction.click(screen.getByRole("checkbox", { name: "Rent" }));
+		expect(
+			screen.getByText("1 of 2 categories, $300.00 planned")
+		).toBeVisible();
+		const [food] = screen.getAllByPlaceholderText("No budget");
+		await interaction.clear(food);
+		await interaction.type(food, "450");
+		expect(
+			screen.getByText("1 of 2 categories, $450.00 planned")
+		).toBeVisible();
 	});
 
 	it("validates a missing name without sending a mutation", async () => {
@@ -238,10 +282,9 @@ describe("CycleForm", () => {
 			{ cycleId: sourceId }
 		);
 		expect(
-			screen.getByRole("checkbox", { name: "Select all categories" })
+			screen.getByRole("checkbox", { name: "All categories" })
 		).toBeChecked();
-		expect(screen.getByText("Needs")).toBeInTheDocument();
-		const [food, rent] = screen.getAllByPlaceholderText("Planned amount");
+		const [food, rent] = screen.getAllByPlaceholderText("No budget");
 		expect(food).toHaveValue("300");
 		expect(rent).toHaveValue("");
 		await interaction.clear(food);
@@ -268,18 +311,18 @@ describe("CycleForm", () => {
 		render(<CycleForm />);
 		const interaction = await copyPrevious();
 		await interaction.click(
-			screen.getByRole("checkbox", { name: "Select all categories" })
+			screen.getByRole("checkbox", { name: "All categories" })
 		);
 		expect(screen.getByRole("checkbox", { name: "Food" })).not.toBeChecked();
 		expect(screen.getByRole("checkbox", { name: "Rent" })).not.toBeChecked();
 		await interaction.click(screen.getByRole("checkbox", { name: "Food" }));
 		expect(screen.getByRole("checkbox", { name: "Food" })).toBeChecked();
 		await interaction.click(
-			screen.getByRole("checkbox", { name: "Select all categories" })
+			screen.getByRole("checkbox", { name: "All categories" })
 		);
 		expect(screen.getByRole("checkbox", { name: "Rent" })).toBeChecked();
 		await interaction.click(
-			screen.getByRole("checkbox", { name: "Select all categories" })
+			screen.getByRole("checkbox", { name: "All categories" })
 		);
 		await interaction.click(
 			screen.getByRole("button", { name: "Create Cycle" })
@@ -299,17 +342,15 @@ describe("CycleForm", () => {
 		render(<CycleForm />);
 		const interaction = await copyPrevious();
 		await interaction.click(
-			screen.getByRole("checkbox", { name: "Prefill planned amounts" })
+			screen.getByRole("checkbox", { name: "Copy budgets" })
 		);
-		expect(screen.getAllByPlaceholderText("Planned amount")[0]).toHaveValue("");
+		expect(screen.getAllByPlaceholderText("No budget")[0]).toHaveValue("");
 		await interaction.click(
-			screen.getByRole("checkbox", { name: "Prefill planned amounts" })
+			screen.getByRole("checkbox", { name: "Copy budgets" })
 		);
-		expect(screen.getAllByPlaceholderText("Planned amount")[0]).toHaveValue(
-			"300"
-		);
+		expect(screen.getAllByPlaceholderText("No budget")[0]).toHaveValue("300");
 		await interaction.click(
-			screen.getByRole("checkbox", { name: "Prefill planned amounts" })
+			screen.getByRole("checkbox", { name: "Copy budgets" })
 		);
 		await interaction.click(screen.getByRole("checkbox", { name: "Rent" }));
 		await interaction.click(
@@ -330,20 +371,21 @@ describe("CycleForm", () => {
 		async (mode) => {
 			render(<CycleForm />);
 			const interaction = await copyPrevious();
-			expect(screen.getByText("2 of 2 selected")).toBeVisible();
+			expect(screen.getByText("2 categories, $300.00 planned")).toBeVisible();
 			if (mode === "all") {
 				await interaction.click(
-					screen.getByRole("checkbox", { name: "Select all categories" })
+					screen.getByRole("checkbox", { name: "All categories" })
 				);
 			} else {
 				await interaction.click(screen.getByRole("checkbox", { name: "Food" }));
 				await interaction.click(screen.getByRole("checkbox", { name: "Rent" }));
 			}
 			expect(screen.getByRole("combobox")).toHaveTextContent("June budget");
-			expect(
-				screen.getByText("0 of 2 selected — No categories will be copied.")
-			).toHaveAttribute("aria-live", "polite");
-			for (const input of screen.getAllByPlaceholderText("Planned amount")) {
+			expect(screen.getByText("No categories will be copied.")).toHaveAttribute(
+				"aria-live",
+				"polite"
+			);
+			for (const input of screen.getAllByPlaceholderText("No budget")) {
 				expect(input).toBeDisabled();
 			}
 			await interaction.click(
@@ -365,7 +407,7 @@ describe("CycleForm", () => {
 		const view = render(<CycleForm />);
 		const interaction = await copyPrevious();
 		await interaction.click(
-			screen.getByRole("checkbox", { name: "Select all categories" })
+			screen.getByRole("checkbox", { name: "All categories" })
 		);
 		fixture(api.categories.list, undefined);
 		view.rerender(<CycleForm />);
@@ -380,8 +422,9 @@ describe("CycleForm", () => {
 		]);
 		view.rerender(<CycleForm />);
 		expect(
-			await screen.findByText("0 of 3 selected — No categories will be copied.")
+			await screen.findByText("No categories will be copied.")
 		).toBeVisible();
+		await interaction.click(showCategories());
 		expect(
 			screen.getByRole("checkbox", { name: "New category" })
 		).not.toBeChecked();
@@ -399,7 +442,7 @@ describe("CycleForm", () => {
 		const view = render(<CycleForm />);
 		const interaction = await copyPrevious();
 		await interaction.click(screen.getByRole("checkbox", { name: "Rent" }));
-		const [food] = screen.getAllByPlaceholderText("Planned amount");
+		const [food] = screen.getAllByPlaceholderText("No budget");
 		await interaction.clear(food);
 		await interaction.type(food, "0");
 		fixture(
@@ -422,15 +465,13 @@ describe("CycleForm", () => {
 		);
 		fixture(api.categories.list, [categories[1]]);
 		view.rerender(<CycleForm />);
-		expect(
-			screen.getByText("0 of 1 selected — No categories will be copied.")
-		).toBeVisible();
+		expect(screen.getByText("No categories will be copied.")).toBeVisible();
 	});
 
 	it("preserves a cleared plan on refresh and prefills a newly selected category", async () => {
 		const view = render(<CycleForm />);
 		const interaction = await copyPrevious();
-		const [food] = screen.getAllByPlaceholderText("Planned amount");
+		const [food] = screen.getAllByPlaceholderText("No budget");
 		await interaction.clear(food);
 		const newId = "new-food" as Id<"categories">;
 		fixture(api.categories.list, [
@@ -443,9 +484,7 @@ describe("CycleForm", () => {
 			screen.getByRole("checkbox", { name: "New food" })
 		).not.toBeChecked();
 		await interaction.click(screen.getByRole("checkbox", { name: "New food" }));
-		expect(screen.getAllByPlaceholderText("Planned amount")[2]).toHaveValue(
-			"25"
-		);
+		expect(screen.getAllByPlaceholderText("No budget")[2]).toHaveValue("25");
 		await interaction.click(
 			screen.getByRole("button", { name: "Create Cycle" })
 		);
@@ -468,11 +507,11 @@ describe("CycleForm", () => {
 		const interaction = userEvent.setup();
 		await interaction.click(screen.getByRole("combobox"));
 		await interaction.click(
-			screen.getByRole("option", { name: "June budget" })
+			screen.getByRole("option", { name: "Copy from June budget" })
 		);
 		const submit = screen.getByRole("button", { name: "Create Cycle" });
 		expect(submit).toBeDisabled();
-		expect(screen.getByText("Loading source categories…")).toBeVisible();
+		expect(screen.getByText("Loading categories…")).toBeVisible();
 		const form = submit.closest("form");
 		if (!form) {
 			throw new Error("Missing cycle form");
@@ -481,7 +520,8 @@ describe("CycleForm", () => {
 		expect(mocks.create).not.toHaveBeenCalled();
 		fixture(api.categories.list, categories);
 		view.rerender(<CycleForm />);
-		expect(await screen.findByRole("checkbox", { name: "Food" })).toBeChecked();
+		await interaction.click(showCategories());
+		expect(screen.getByRole("checkbox", { name: "Food" })).toBeChecked();
 		expect(screen.getByRole("checkbox", { name: "Rent" })).toBeChecked();
 		await interaction.click(submit);
 		await waitFor(() =>
@@ -501,11 +541,11 @@ describe("CycleForm", () => {
 		const view = render(<CycleForm />);
 		const interaction = await copyPrevious();
 		await interaction.click(
-			screen.getByRole("checkbox", { name: "Select all categories" })
+			screen.getByRole("checkbox", { name: "All categories" })
 		);
 		await interaction.click(screen.getByRole("combobox"));
 		await interaction.click(
-			screen.getByRole("option", { name: "Other source" })
+			screen.getByRole("option", { name: "Copy from Other source" })
 		);
 		expect(screen.getByRole("button", { name: "Create Cycle" })).toBeDisabled();
 		mocks.categoriesByCycle.set(otherId, [
@@ -518,13 +558,14 @@ describe("CycleForm", () => {
 			},
 		]);
 		view.rerender(<CycleForm />);
+		await interaction.click(showCategories());
 		expect(
 			await screen.findByRole("checkbox", { name: "Other food" })
 		).toBeChecked();
-		expect(screen.getByPlaceholderText("Planned amount")).toHaveValue("0");
+		expect(screen.getByPlaceholderText("No budget")).toHaveValue("0");
 		await interaction.click(screen.getByRole("combobox"));
 		await interaction.click(
-			screen.getByRole("option", { name: "Do not copy" })
+			screen.getByRole("option", { name: "Start without categories" })
 		);
 		await copyPrevious();
 		expect(screen.getByRole("checkbox", { name: "Food" })).toBeChecked();
@@ -537,13 +578,11 @@ describe("CycleForm", () => {
 		const interaction = userEvent.setup();
 		await interaction.click(screen.getByRole("combobox"));
 		await interaction.click(
-			screen.getByRole("option", { name: "June budget" })
+			screen.getByRole("option", { name: "Copy from June budget" })
 		);
 		fixture(api.categories.list, categories);
 		view.rerender(<CycleForm />);
-		expect(
-			screen.getByText("0 of 2 selected — No categories will be copied.")
-		).toBeVisible();
+		expect(screen.getByText("No categories will be copied.")).toBeVisible();
 		await interaction.click(
 			screen.getByRole("button", { name: "Create Cycle" })
 		);
@@ -562,7 +601,7 @@ describe("CycleForm", () => {
 		render(<CycleForm />);
 		const interaction = await copyPrevious();
 		await interaction.click(
-			screen.getByRole("checkbox", { name: "Select all categories" })
+			screen.getByRole("checkbox", { name: "All categories" })
 		);
 		await interaction.click(
 			screen.getByRole("button", { name: "Create Cycle" })
@@ -602,7 +641,7 @@ describe("CycleForm", () => {
 			);
 			await copyPrevious();
 			await interaction.click(
-				screen.getByRole("checkbox", { name: "Select all categories" })
+				screen.getByRole("checkbox", { name: "All categories" })
 			);
 			if (dismiss === "Escape") {
 				await interaction.keyboard("{Escape}");
@@ -615,7 +654,9 @@ describe("CycleForm", () => {
 			await interaction.click(
 				screen.getByRole("button", { name: "New Cycle" })
 			);
-			expect(screen.getByRole("combobox")).toHaveTextContent("Do not copy");
+			expect(screen.getByRole("combobox")).toHaveTextContent(
+				"Copy from June budget"
+			);
 			await copyPrevious();
 			expect(screen.getByRole("checkbox", { name: "Food" })).toBeChecked();
 		}
@@ -625,7 +666,7 @@ describe("CycleForm", () => {
 		const view = render(<CycleForm />);
 		const interaction = await copyPrevious();
 		await interaction.click(
-			screen.getByRole("checkbox", { name: "Select all categories" })
+			screen.getByRole("checkbox", { name: "All categories" })
 		);
 		view.unmount();
 		expect(mocks.create).not.toHaveBeenCalled();
@@ -641,14 +682,14 @@ describe("CycleForm", () => {
 		const interaction = userEvent.setup();
 		await interaction.click(screen.getByRole("combobox"));
 		await interaction.click(
-			screen.getByRole("option", { name: "June budget" })
+			screen.getByRole("option", { name: "Copy from June budget" })
 		);
 		expect(
 			screen.getByText("This cycle has no categories to copy.")
 		).toBeInTheDocument();
 		await interaction.click(screen.getByRole("combobox"));
 		await interaction.click(
-			screen.getByRole("option", { name: "Do not copy" })
+			screen.getByRole("option", { name: "Start without categories" })
 		);
 		expect(
 			screen.queryByText("This cycle has no categories to copy.")
