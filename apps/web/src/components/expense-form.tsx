@@ -79,7 +79,8 @@ interface ExpenseFormValues {
 	accountId: string;
 	amount: number | undefined;
 	categoryId: string;
-	date: Date;
+	/** Missing until a day is chosen in a cycle that today is not part of. */
+	date: Date | undefined;
 	spentOn: string;
 	tagIds: string[];
 }
@@ -118,6 +119,11 @@ interface AccountItem {
 }
 
 interface ExpenseFormProps {
+	/**
+	 * A past or upcoming cycle to add to. Today would put the expense in another
+	 * one, so the date starts empty.
+	 */
+	cycleId?: Id<"expense_cycles">;
 	defaultValues?: Partial<{
 		amount: number;
 		accountId: string;
@@ -316,7 +322,66 @@ function ExpenseNoteField({
 	);
 }
 
+/** The date decides the cycle; until there is one, the intended cycle does. */
+function useExpenseCycle(
+	date: Date | undefined,
+	intendedId: Id<"expense_cycles"> | undefined
+) {
+	const cycleOfDate = useQuery(
+		api.cycles.getCurrent,
+		date ? { date: format(date, "yyyy-MM-dd") } : "skip"
+	);
+	const cycles = useQuery(api.cycles.list, intendedId ? {} : "skip");
+	const intendedCycle =
+		cycles && (cycles.find(({ _id }) => _id === intendedId) ?? null);
+	const cycle = date ? cycleOfDate : intendedCycle;
+	const categories = useQuery(
+		api.categories.list,
+		cycle ? { cycleId: cycle._id } : "skip"
+	);
+	return { categories, cycle, intendedCycle };
+}
+
+function ExpenseDateField({
+	cycle,
+	date,
+	intendedCycle,
+	isEditing,
+	onDateChange,
+}: {
+	cycle: CyclePreviewData | null | undefined;
+	date: Date | undefined;
+	intendedCycle: CyclePreviewData | null | undefined;
+	isEditing: boolean;
+	onDateChange: (date: Date | undefined) => void;
+}) {
+	return (
+		<div className="space-y-2">
+			<p className="flex select-none items-center gap-2 font-medium text-sm leading-none">
+				Date
+			</p>
+			<DatePicker
+				date={date}
+				defaultMonth={
+					intendedCycle ? parseISO(intendedCycle.startDate) : undefined
+				}
+				onDateChange={onDateChange}
+			/>
+			{cycle === undefined ? (
+				// As tall as the preview, so that nothing below it moves.
+				<Skeleton className="h-17 w-full rounded-lg" />
+			) : (
+				<CyclePreview cycle={cycle} hasDate={date !== undefined} />
+			)}
+			{cycle === null && date ? (
+				<MissingCycleNotice isEditing={isEditing} />
+			) : null}
+		</div>
+	);
+}
+
 export function ExpenseForm({
+	cycleId,
 	onCancel,
 	onSuccess,
 	expenseId,
@@ -367,6 +432,10 @@ export function ExpenseForm({
 			toast.error("Please enter a valid amount");
 			return false;
 		}
+		if (!value.date) {
+			toast.error("Please choose a date");
+			return false;
+		}
 
 		const warnings = getSoftWarnings(value.amount, value.date);
 		for (const warning of warnings) {
@@ -409,7 +478,7 @@ export function ExpenseForm({
 			accountId: defaultValues?.accountId ?? "",
 			amount: defaultValues?.amount ?? (undefined as number | undefined),
 			categoryId: defaultValues?.categoryId ?? "",
-			date: defaultValues?.date ?? initialDate,
+			date: defaultValues?.date ?? (cycleId ? undefined : initialDate),
 			spentOn: initialNote,
 			tagIds: defaultValues?.tagIds ?? ([] as string[]),
 		},
@@ -454,13 +523,9 @@ export function ExpenseForm({
 	});
 
 	const selectedDate = useStore(form.store, (state) => state.values.date);
-	const cycle = useQuery(api.cycles.getCurrent, {
-		date: format(selectedDate, "yyyy-MM-dd"),
-	});
-
-	const categories = useQuery(
-		api.categories.list,
-		cycle ? { cycleId: cycle._id } : "skip"
+	const { categories, cycle, intendedCycle } = useExpenseCycle(
+		selectedDate,
+		cycleId
 	);
 
 	const isSubmitting = useStore(form.store, (state) => state.isSubmitting);
@@ -598,19 +663,13 @@ export function ExpenseForm({
 
 				<form.Field name="date">
 					{(field) => (
-						<div className="space-y-2">
-							<p className="flex select-none items-center gap-2 font-medium text-sm leading-none">
-								Date
-							</p>
-							<DatePicker date={field.state.value} onDateChange={changeDate} />
-							{cycle === undefined ? (
-								// As tall as the preview, so that nothing below it moves.
-								<Skeleton className="h-17 w-full rounded-lg" />
-							) : (
-								<CyclePreview cycle={cycle} />
-							)}
-							{cycle === null && <MissingCycleNotice isEditing={isEditing} />}
-						</div>
+						<ExpenseDateField
+							cycle={cycle}
+							date={field.state.value}
+							intendedCycle={intendedCycle}
+							isEditing={isEditing}
+							onDateChange={changeDate}
+						/>
 					)}
 				</form.Field>
 
@@ -649,7 +708,7 @@ export function ExpenseForm({
 									: "Search categories or create a new one for this cycle."}
 							</p>
 							{cycle === undefined && <Skeleton className="h-9 w-full" />}
-							{cycle && (
+							{cycle ? (
 								<CategoryCombobox
 									categories={categories}
 									cycle={cycle}
@@ -659,7 +718,7 @@ export function ExpenseForm({
 									selectedCategoryId={field.state.value}
 									types={categoryTypes}
 								/>
-							)}
+							) : null}
 							<IncompatibleCategoryNotice
 								issue={categorySelection.issue}
 								onChange={changeCategory}
@@ -1408,8 +1467,10 @@ function CategoryCombobox({
 
 function CyclePreview({
 	cycle,
+	hasDate,
 }: {
 	cycle: CyclePreviewData | null | undefined;
+	hasDate: boolean;
 }) {
 	if (!cycle) {
 		return null;
@@ -1428,7 +1489,7 @@ function CyclePreview({
 			<div className="flex-1 space-y-1">
 				<div className="flex min-h-5.5 items-center gap-2">
 					<p className="font-medium">
-						Will be added to{" "}
+						{hasDate ? "Will be added to" : "Choose a day in"}{" "}
 						<span className="text-foreground">{cycle.name}</span>
 					</p>
 					{Boolean(isActive) && (

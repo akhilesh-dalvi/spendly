@@ -3,7 +3,6 @@
 import { api } from "@spendly/backend/convex/_generated/api";
 import type { Doc, Id } from "@spendly/backend/convex/_generated/dataModel";
 import { useQuery } from "convex/react";
-import { format as formatDate } from "date-fns";
 import {
 	ChevronLeft,
 	ChevronRight,
@@ -43,7 +42,6 @@ import {
 	getCycleLength,
 	getCyclePeriod,
 	getDaysLeft,
-	getLastDay,
 } from "@/lib/cycle-dates";
 
 type Cycle = Doc<"expense_cycles">;
@@ -189,18 +187,11 @@ function describePace(
 		: daysLeft;
 }
 
-/** Starts an expense in this cycle, which the day it opens on decides. */
-function getNewExpenseLink(cycle: Cycle) {
-	const period = getCyclePeriod(cycle);
-	if (period === "current") {
-		return "/expenses/new" as const;
-	}
-	const day =
-		period === "past"
-			? formatDate(getLastDay(cycle.endDate), "yyyy-MM-dd")
-			: cycle.startDate;
-	return `/expenses/new?date=${day}` as const;
-}
+/** Today belongs to the current cycle; any other one is named in the link. */
+const getNewExpenseLink = (cycle: Cycle) =>
+	getCyclePeriod(cycle) === "current"
+		? ("/expenses/new" as const)
+		: (`/expenses/new?cycle=${cycle._id}` as const);
 
 function CycleExpenses({
 	cycleId,

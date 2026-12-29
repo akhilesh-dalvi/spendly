@@ -999,20 +999,17 @@ describe("cycle detail route", () => {
 	});
 
 	it.each([
-		{ cycle: past, day: "2026-06-30", name: "a past" },
-		{ cycle: upcoming, day: "2026-08-01", name: "an upcoming" },
-	])(
-		"dates a new expense inside $name cycle",
-		async ({ cycle: shown, day }) => {
-			fixture(api.cycles.get, shown);
-			await renderDetail("tab=expenses");
-			expect(screen.getByText("No expenses yet")).toBeVisible();
-			expect(screen.getByRole("link", { name: "Add expense" })).toHaveAttribute(
-				"href",
-				`/expenses/new?date=${day}`
-			);
-		}
-	);
+		{ cycle: past, name: "a past" },
+		{ cycle: upcoming, name: "an upcoming" },
+	])("names $name cycle when adding, as today isn't in it", async (given) => {
+		fixture(api.cycles.get, given.cycle);
+		await renderDetail("tab=expenses");
+		expect(screen.getByText("No expenses yet")).toBeVisible();
+		expect(screen.getByRole("link", { name: "Add expense" })).toHaveAttribute(
+			"href",
+			`/expenses/new?cycle=${given.cycle._id}`
+		);
+	});
 
 	it("links to the cycles around it, keeping the tab", async () => {
 		await renderDetail("tab=expenses");
