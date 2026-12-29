@@ -62,7 +62,7 @@ jobs:
     concurrency:
       group: spendly-dedicated-e2e-backend
       cancel-in-progress: false
-    # REQUIRED repository setup: reviewers + trusted deployment branch policy.
+    # REQUIRED repository setup: a deployment branch policy that allows only master.
     environment: e2e
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
