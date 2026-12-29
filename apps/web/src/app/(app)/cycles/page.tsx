@@ -6,21 +6,24 @@ import { useQueries, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { format } from "date-fns";
 import {
-	Banknote,
 	Calendar,
 	CalendarClock,
 	CalendarRange,
 	ChevronLeft,
 	CircleCheck,
-	PiggyBank,
 	Plus,
-	Target,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { parseAsStringLiteral } from "nuqs";
 import { type ReactNode, Suspense, useCallback, useMemo } from "react";
 import { ActionSourceIndicator } from "@/components/action-source-indicator";
+import {
+	type BudgetAmounts,
+	getBudgetColumns,
+	LeftAmount,
+	SpentAmount,
+} from "@/components/budget-columns";
 import { CountFilter } from "@/components/count-filter";
 import { StatusBadge } from "@/components/status-badge";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -35,7 +38,6 @@ import { useCurrency } from "@/hooks/use-currency";
 import { useSavedSearch } from "@/hooks/use-saved-search";
 import { defineUrlFilters, useUrlFilters } from "@/hooks/use-url-filters";
 import {
-	type CyclePeriod,
 	countDays,
 	findEndingCycle,
 	formatCycleDates,
@@ -44,21 +46,11 @@ import {
 	getDaysLeft,
 	suggestCycleDates,
 } from "@/lib/cycle-dates";
-import { cn } from "@/lib/utils";
 
 type Cycle = Doc<"expense_cycles">;
 type CycleSummary = FunctionReturnType<typeof api.aggregations.getCycleSummary>;
 
-interface CycleRow extends Cycle {
-	/** Its amounts are on the way; without this, a missing one stays missing. */
-	isLoading: boolean;
-	/** What is left of the plan, if there is one. */
-	left?: number;
-	period: CyclePeriod;
-	/** Missing when nothing is planned. */
-	planned?: number;
-	spent?: number;
-}
+type CycleRow = Cycle & BudgetAmounts;
 
 const FILTERS = [
 	{ label: "All", value: "all" },
@@ -158,88 +150,9 @@ function CycleName({ cycle }: { cycle: CycleRow }) {
 const describeDaysLeft = (cycle: CycleRow) =>
 	`${countDays(getDaysLeft(cycle))} left`;
 
-/**
- * Each period answers its own question: what the current cycle still has, what
- * a past one cost and whether it went over, and what an upcoming one plans.
- */
-const getPlannedClass = ({ period }: CycleRow) =>
-	period === "upcoming" ? undefined : "text-muted-foreground";
-const getSpentClass = ({ period }: CycleRow) =>
-	period === "upcoming" ? "text-muted-foreground" : "font-medium";
-function getLeftClass({ left = 0, period }: CycleRow) {
-	if (period === "current") {
-		return "font-semibold text-foreground";
-	}
-	return period === "past" && left < 0
-		? "text-foreground"
-		: "text-muted-foreground";
-}
-
-function LoadingAmount() {
-	return (
-		<Skeleton
-			aria-label="Loading amount"
-			className="ml-auto h-4 w-20"
-			role="img"
-		/>
-	);
-}
-
-function getLeftWord({ left = 0, period }: CycleRow) {
-	if (left < 0) {
-		return "over";
-	}
-	// Before it starts, all of the plan is left.
-	return period === "upcoming" ? "planned" : "left";
-}
-
-const getUsedShare = ({ period, planned, spent }: CycleRow) =>
-	period === "upcoming" || planned === undefined || spent === undefined
-		? undefined
-		: Math.round((spent / planned) * 100);
-
-/** An amount and its share of the plan, which wraps out of sight first. */
-function AmountWithShare({
-	children,
-	share,
-}: {
-	children: ReactNode;
-	share: number | undefined;
-}) {
-	return (
-		<div className="flex h-6 flex-row-reverse flex-wrap items-center gap-x-2 overflow-hidden leading-6">
-			{children}
-			{share === undefined ? null : (
-				<span
-					className="text-muted-foreground text-xs tabular-nums leading-6"
-					title={`${share}% of the plan`}
-				>
-					{share}%
-				</span>
-			)}
-		</div>
-	);
-}
-
 function getColumns(
 	formatMoney: (amount: number) => string
 ): DataTableColumn<CycleRow>[] {
-	const renderAmount = (
-		cycle: CycleRow,
-		amount: number | undefined,
-		className?: string
-	) => {
-		if (cycle.isLoading) {
-			return <LoadingAmount />;
-		}
-		return amount === undefined ? (
-			<span className="text-muted-foreground">-</span>
-		) : (
-			<span className={cn("tabular-nums", className)}>
-				{formatMoney(amount)}
-			</span>
-		);
-	};
 	return [
 		{
 			accessorKey: "name",
@@ -294,80 +207,7 @@ function getColumns(
 			sortLabels: { asc: "Current first", desc: "Past first" },
 			width: 120,
 		},
-		{
-			accessorKey: "planned",
-			align: "right",
-			cell: ({ row }) =>
-				renderAmount(
-					row.original,
-					row.original.planned,
-					getPlannedClass(row.original)
-				),
-			header: "Planned",
-			icon: Target,
-			id: "planned",
-			sortingFn: "basic",
-			sortLabels: { asc: "Lowest planned", desc: "Highest planned" },
-			sortUndefined: "last",
-			width: 130,
-		},
-		{
-			accessorKey: "spent",
-			align: "right",
-			cell: ({ row }) => (
-				<AmountWithShare share={getUsedShare(row.original)}>
-					{renderAmount(
-						row.original,
-						row.original.spent,
-						getSpentClass(row.original)
-					)}
-				</AmountWithShare>
-			),
-			footer: ({ table }) => {
-				const { rows } = table.getFilteredRowModel();
-				// A total of only some cycles would look like the real one.
-				return rows.some((row) => row.original.isLoading) ? (
-					<LoadingAmount />
-				) : (
-					<span className="tabular-nums">
-						{formatMoney(
-							rows.reduce((sum, row) => sum + (row.original.spent ?? 0), 0)
-						)}
-					</span>
-				);
-			},
-			header: "Spent",
-			icon: Banknote,
-			id: "spent",
-			sortingFn: "basic",
-			sortLabels: { asc: "Lowest spent", desc: "Highest spent" },
-			sortUndefined: "last",
-			width: 148,
-		},
-		{
-			accessorKey: "left",
-			align: "right",
-			cell: ({ row }) => {
-				const used = getUsedShare(row.original);
-				return (
-					// Counted down from the share used, so that both add up to 100%.
-					<AmountWithShare share={used === undefined ? undefined : 100 - used}>
-						{renderAmount(
-							row.original,
-							row.original.left,
-							getLeftClass(row.original)
-						)}
-					</AmountWithShare>
-				);
-			},
-			header: "Left",
-			icon: PiggyBank,
-			id: "left",
-			sortingFn: "basic",
-			sortLabels: { asc: "Least left", desc: "Most left" },
-			sortUndefined: "last",
-			width: 120,
-		},
+		...getBudgetColumns<CycleRow>(formatMoney),
 	];
 }
 
@@ -396,50 +236,28 @@ function CyclesTable({ cycles }: { cycles: CycleRow[] }) {
 	);
 	const clearSearch = useCallback(() => setSearch(""), [setSearch]);
 	const renderItem = useCallback(
-		(cycle: CycleRow) => {
-			const { left } = cycle;
-			return (
-				<ItemContent className="min-w-0 gap-0.5">
-					<div className="flex items-center justify-between gap-3">
-						<ItemTitle className="min-w-0 gap-1.5">
-							<CycleName cycle={cycle} />
-							{cycle.period === "past" ? null : (
-								<StatusBadge status={cycle.period} />
-							)}
-						</ItemTitle>
-						{cycle.isLoading ? (
-							<LoadingAmount />
-						) : (
-							<span
-								className={cn("shrink-0 tabular-nums", getSpentClass(cycle))}
-							>
-								{cycle.spent === undefined ? "-" : formatMoney(cycle.spent)}
-							</span>
+		(cycle: CycleRow) => (
+			<ItemContent className="min-w-0 gap-0.5">
+				<div className="flex items-center justify-between gap-3">
+					<ItemTitle className="min-w-0 gap-1.5">
+						<CycleName cycle={cycle} />
+						{cycle.period === "past" ? null : (
+							<StatusBadge status={cycle.period} />
 						)}
-					</div>
-					<div className="flex items-center justify-between gap-3 text-muted-foreground text-xs">
-						<ItemDescription className="line-clamp-1 text-xs">
-							{formatCycleDates(cycle)} ·{" "}
-							{cycle.period === "current"
-								? describeDaysLeft(cycle)
-								: countDays(getCycleLength(cycle))}
-						</ItemDescription>
-						{left === undefined ? null : (
-							<span
-								className={cn(
-									"shrink-0 tabular-nums",
-									cycle.period === "upcoming"
-										? "text-foreground"
-										: getLeftClass(cycle)
-								)}
-							>
-								{formatMoney(Math.abs(left))} {getLeftWord(cycle)}
-							</span>
-						)}
-					</div>
-				</ItemContent>
-			);
-		},
+					</ItemTitle>
+					<SpentAmount amounts={cycle} format={formatMoney} />
+				</div>
+				<div className="flex items-center justify-between gap-3 text-muted-foreground text-xs">
+					<ItemDescription className="line-clamp-1 text-xs">
+						{formatCycleDates(cycle)} ·{" "}
+						{cycle.period === "current"
+							? describeDaysLeft(cycle)
+							: countDays(getCycleLength(cycle))}
+					</ItemDescription>
+					<LeftAmount amounts={cycle} format={formatMoney} />
+				</div>
+			</ItemContent>
+		),
 		[formatMoney]
 	);
 	const isSearching = search.trim() !== "";
