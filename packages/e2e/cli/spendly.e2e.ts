@@ -986,7 +986,8 @@ describe("live CLI subprocess contract", () => {
 			error: { code: "IDEMPOTENCY_CONFLICT", details: {}, retryable: false },
 			exitCode: CLI_EXIT_CODE.conflict,
 		});
-		expect((await user.query(api.cli.v1.expenses.list, {})).items).toEqual([
+		const { items } = await user.query(api.cli.v1.expenses.list, {});
+		expect(items.map((item) => parse(expense, item))).toEqual([
 			parse(expense, first.data),
 		]);
 		expect(
