@@ -32,6 +32,9 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Install Chromium and system dependencies
         run: pnpm --dir apps/web test:browser:install
+      - name: Run analytics consent browser tests
+        # Local fixture with intercepted PostHog requests; needs no build or secrets.
+        run: pnpm --dir apps/web test:analytics:browser
       - name: Cache Next.js incremental compilation
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
