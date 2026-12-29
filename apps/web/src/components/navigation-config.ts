@@ -7,6 +7,7 @@ import {
 	Layers,
 	LayoutDashboard,
 	type LucideIcon,
+	Plug,
 	Settings,
 	Tag,
 	WalletCards,
@@ -93,12 +94,24 @@ const SETTINGS_NAV_ITEM = {
 	url: "/settings",
 } as const satisfies NavItem;
 
-export const CLI_DOCS_NAV_ITEM = {
+const AI_CONNECTIONS_NAV_ITEM = {
+	icon: Plug,
+	match: "exact",
+	title: "Connect AI",
+	url: "/mcp",
+} as const satisfies NavItem;
+
+const CLI_DOCS_NAV_ITEM = {
 	icon: BookOpen,
 	match: "prefix",
 	title: "CLI Docs",
 	url: "/docs/cli",
 } as const satisfies NavItem;
+
+export const SIDEBAR_FOOTER_NAV_ITEMS = [
+	AI_CONNECTIONS_NAV_ITEM,
+	CLI_DOCS_NAV_ITEM,
+] as const satisfies readonly NavItem[];
 
 export const MOBILE_PRIMARY_NAV_ITEMS = [
 	CORE_NAV_ITEMS[0],
@@ -111,7 +124,7 @@ export const MOBILE_MORE_NAV_ITEMS = [
 	CORE_NAV_ITEMS[4],
 	...MANAGEMENT_NAV_ITEMS,
 	SETTINGS_NAV_ITEM,
-	CLI_DOCS_NAV_ITEM,
+	...SIDEBAR_FOOTER_NAV_ITEMS,
 ] as const satisfies readonly NavItem[];
 
 const normalizePathname = (pathname: string): string => {

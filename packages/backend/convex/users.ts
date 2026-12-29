@@ -25,6 +25,7 @@ const userValidator = v.object({
 	email: v.string(),
 	expenseRecordingVersion: v.optional(v.literal(1)),
 	firstExpenseCreatedAt: v.optional(v.number()),
+	mcpPreferencesRevision: v.optional(v.number()),
 	name: v.optional(v.string()),
 	onboardingCompletedAt: v.optional(v.number()),
 	onboardingCycleId: v.optional(v.id("expense_cycles")),
@@ -38,6 +39,7 @@ const userValidator = v.object({
 			v.literal("complete")
 		)
 	),
+	timezone: v.optional(v.string()),
 });
 
 export const get = query({

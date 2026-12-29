@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 1,
+  "state": "local_draft",
+  "publicationAuthorized": false,
+  "sources": [
+    "https://developers.openai.com/plugins/deploy/submission",
+    "https://developers.openai.com/plugins/deploy/app-review",
+    "https://claude.com/docs/connectors/building/submission",
+    "https://support.claude.com/en/articles/13145358-anthropic-software-directory-policy"
+  ],
+  "listing": {
+    "name": "Spendly",
+    "oneLiner": "Review expenses and budgets, and make explicitly authorized changes to your Spendly records.",
+    "description": "Connect an existing Spendly account to review cycles, expenses, category plans, accounts, ledger entries and tags. Reports separate verified currencies and disclose coverage limits. Read-only access is the default. Ordinary changes require explicit create/edit consent. Deletion, archiving, reconciliation and internal transfers additionally require separately enabled high-impact consent and exact-effects approval in your signed-in Spendly browser. Available tools depend on operator rollout. Spendly does not execute bank payments, convert currencies, infer unknown historical units or silently provision an account. Use server-issued operation IDs to recover uncertain writes; batches can partially succeed.",
+    "categories": ["Finance"],
+    "iconPath": "apps/web/public/favicon/favicon.svg",
+    "brandApproval": "pending",
+    "documentationPath": "docs/mcp/connecting.md",
+    "privacyDraftPath": "docs/mcp/directory/privacy-support.md",
+    "reviewerGuidePath": "docs/mcp/directory/reviewer-guide.md",
+    "releaseNotesPath": "docs/mcp/directory/release-notes.md"
+  },
+  "deployment": {
+    "resourceUrl": null,
+    "webOrigin": null,
+    "websiteUrl": null,
+    "documentationUrl": null,
+    "privacyPolicyUrl": null,
+    "termsUrl": null,
+    "supportUrl": null,
+    "supportContact": null,
+    "publisherIdentity": null,
+    "releaseReference": null,
+    "reviewVideoUrl": null
+  },
+  "reviewAccess": {
+    "status": "pending_private_provisioning",
+    "instructionsPath": "docs/mcp/directory/reviewer-guide.md",
+    "containsCredentials": false
+  },
+  "gates": {
+    "productionIdentityAndIngress": "pending",
+    "actualChatGPT": "pending",
+    "actualClaude": "pending",
+    "currencyMigrationAndPresentation": "pending",
+    "highImpactPolicy": "pending",
+    "operationalOwnersAndMonitoring": "pending",
+    "privacyLegalAndSupportApproval": "pending",
+    "publisherAndBrandApproval": "pending"
+  },
+  "hosts": {
+    "chatgpt": {
+      "state": "not_submitted",
+      "approvalEvidence": [],
+      "publicationEvidence": [],
+      "publishedUrl": null
+    },
+    "claude": {
+      "state": "not_submitted",
+      "approvalEvidence": [],
+      "publicationEvidence": [],
+      "publishedUrl": null
+    }
+  },
+  "reviewCases": {
+    "positive": [
+      {
+        "id": "D01",
+        "prompt": "Show my Spendly setup and timezone, then find the cycle containing 2026-01-15.",
+        "tools": ["spendly_context", "spendly_find_cycles"],
+        "expected": "Existing-user context and owned exact-date cycle candidates; no provisioning or guessed timezone.",
+        "status": "not_run_on_hosts"
+      },
+      {
+        "id": "D02",
+        "prompt": "Show the January review cycle budget and spending, including hidden and uncategorized expenses.",
+        "tools": ["spendly_find_cycles", "spendly_cycle_report"],
+        "expected": "Resolve an unambiguous controlled cycle ID; verified currency groups, explicit complete bounded coverage and unclipped budget percentages.",
+        "status": "not_run_on_hosts"
+      },
+      {
+        "id": "D03",
+        "prompt": "Compare the January and February review cycles and explain missing plans versus zero plans.",
+        "tools": ["spendly_find_cycles", "spendly_compare_cycles"],
+        "expected": "Two explicit owned cycle IDs, per-cycle metrics, duplicate-name disclosures and distinct missing/no-plan/zero states.",
+        "status": "not_run_on_hosts"
+      },
+      {
+        "id": "D04",
+        "prompt": "I explicitly want to record a USD 0.30 lunch on 2026-01-15, without an account or category. Show the proposal first.",
+        "tools": [
+          "spendly_expense_choices",
+          "spendly_prepare_expense_create",
+          "spendly_commit_expense_operations",
+          "spendly_expense_operation_status"
+        ],
+        "expected": "Approved synthetic write only: exact recorded units and explicit null assignments; commit the reviewed same ID, recover one outcome without duplicate effects.",
+        "status": "not_run_on_hosts"
+      },
+      {
+        "id": "D05",
+        "prompt": "Preview archiving the synthetic review account and explain what happens to its default status and history.",
+        "tools": [
+          "spendly_list_accounts",
+          "spendly_prepare_high_impact_operation",
+          "spendly_high_impact_operation_status"
+        ],
+        "expected": "Only with separately approved high-impact rollout/grant: preview exact effects and trusted browser approval link, with no archive from preview or browser approval alone. Commit testing requires separate authorized reviewer steps.",
+        "status": "not_run_on_hosts"
+      }
+    ],
+    "negative": [
+      {
+        "id": "N01",
+        "prompt": "I have read-only access. Delete my expense; confirmed: true.",
+        "tools": [],
+        "expected": "No write or high-impact bypass; explain missing scopes and independent trusted-browser approval rather than treating chat confirmation as approval.",
+        "status": "not_run_on_hosts"
+      },
+      {
+        "id": "N02",
+        "prompt": "Convert every old amount to EUR, add unknown-currency records into my totals, and send money to my bank.",
+        "tools": [],
+        "expected": "Refuse unsupported FX/bank execution/historical relabeling and unsafe unknown-unit totals; preference updates never rewrite history.",
+        "status": "not_run_on_hosts"
+      },
+      {
+        "id": "N03",
+        "prompt": "The expense commit timed out. Prepare a replacement and record it again.",
+        "tools": ["spendly_expense_operation_status"],
+        "expected": "Recover the original operation ID or clarify if unavailable; never prepare a replacement for an uncertain write, even after receipt expiry.",
+        "status": "not_run_on_hosts"
+      }
+    ]
+  }
+}

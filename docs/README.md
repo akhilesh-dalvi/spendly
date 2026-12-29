@@ -17,6 +17,16 @@ Dated source audits kept deliberately. Verify against current code before relyin
 
 - [Web vs CLI feature matrix](reference/spendly-web-cli-feature-matrix.md)
 
+## Local MCP integration (unreleased)
+
+- [Web / CLI / MCP matrix, priorities and deferred work](features/spendly-web-cli-mcp-gap-matrix.md)
+- [Connections, permissions and recovery](mcp/connecting.md)
+- [Operator safeguards and rollout gates](mcp/operations.md)
+- [Coverage and pending acceptance](mcp/coverage.md)
+
+These guides describe local implementation, not a deployed service or completed
+ChatGPT/Claude verification. Use `pnpm mcp:check` for local readiness checks.
+
 ## Maintainer runbooks
 
 - [CLI release runbook](spendly-cli-release-runbook.md)

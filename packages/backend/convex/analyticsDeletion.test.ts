@@ -11,12 +11,16 @@ import {
 	DELETION_LEASE_MS,
 	DELETION_RETRY_MS,
 } from "./domain/deletionPolicy";
+import { authorizationQuotaKey } from "./mcp/oauthSchema";
 import schema from "./schema";
 import { modules } from "./test.setup";
 
 const createTest = () => convexTest(schema, modules);
 type BackendTest = ReturnType<typeof createTest>;
 const NOW = Date.UTC(2026, 0, 15, 12);
+const MCP_RESOURCE = "https://spendly.convex.site/mcp";
+const WEB_ORIGIN = "https://spendly.example.test";
+const ISSUER = "https://clerk.example.test";
 const PERSON = "00000000-0000-4000-8000-000000000001";
 const OTHER_PERSON = "00000000-0000-4000-8000-000000000002";
 const UUID =
@@ -44,6 +48,20 @@ const ownedTables = [
 	"cli_category_deletion_confirmations",
 	"cli_category_type_deletion_confirmations",
 	"cli_tag_deletion_confirmations",
+	"mcp_account_operations",
+	"mcp_audit",
+	"mcp_category_operations",
+	"mcp_connections",
+	"mcp_cycle_copy_operations",
+	"mcp_cycle_money_confirmations",
+	"mcp_cycle_operations",
+	"mcp_expense_edit_operations",
+	"mcp_expense_operations",
+	"mcp_high_impact_operations",
+	"mcp_oauth_requests",
+	"mcp_operations",
+	"mcp_preference_operations",
+	"mcp_tag_operations",
 ] as const;
 const analyticsTables = [
 	"analytics_attribution",
@@ -255,6 +273,92 @@ async function seedAll(t: BackendTest, owner: Owner) {
 				userId,
 			});
 		}
+	});
+}
+async function seedMcpConnection(
+	t: BackendTest,
+	owner: Owner,
+	accessHash: string
+) {
+	return await t.run(async (ctx) => {
+		const { userId } = owner;
+		const expiresAt = Date.now() + 100_000;
+		const scopes = ["spendly:read" as const];
+		const clientId = await ctx.db.insert("mcp_oauth_clients", {
+			clientHash: accessHash,
+			createdAt: NOW,
+			name: "Synthetic app",
+			redirectUris: ["https://app.example.test/return"],
+		});
+		const connectionId = await ctx.db.insert("mcp_connections", {
+			clientId,
+			createdAt: NOW,
+			expiresAt,
+			rateCount: 0,
+			rateWindowStart: NOW,
+			resource: MCP_RESOURCE,
+			scopes,
+			userId,
+		});
+		const codeId = await ctx.db.insert("mcp_oauth_codes", {
+			challenge: "challenge",
+			codeHash: accessHash,
+			connectionId,
+			expiresAt,
+			redirectUri: "https://app.example.test/return",
+		});
+		await ctx.db.insert("mcp_oauth_requests", {
+			challenge: "challenge",
+			clientId,
+			expiresAt,
+			redirectUri: "https://app.example.test/return",
+			requestHash: accessHash,
+			resource: MCP_RESOURCE,
+			scopes,
+			state: "fixture-state",
+			userId,
+		});
+		const tokenIds: Id<"mcp_oauth_tokens">[] = [];
+		for (let index = 0; index < 12; index += 1) {
+			tokenIds.push(
+				await ctx.db.insert("mcp_oauth_tokens", {
+					connectionId,
+					expiresAt,
+					kind: index === 0 ? "access" : "refresh",
+					scopes,
+					tokenHash: index === 0 ? accessHash : `${accessHash}:${index}`,
+				})
+			);
+		}
+		const cycle = await ctx.db
+			.query("expense_cycles")
+			.withIndex("by_userId", (q) => q.eq("userId", userId))
+			.first();
+		if (!cycle) {
+			throw new Error("Missing cycle fixture");
+		}
+		await ctx.db.insert("mcp_cycle_money_confirmations", {
+			confirmedAt: NOW,
+			currency: "INR",
+			cycleId: cycle._id,
+			reviewedHash: "review",
+			snapshotHash: "snapshot",
+			userId,
+		});
+		await ctx.db.insert("mcp_audit", {
+			connectionId,
+			createdAt: NOW,
+			operation: "set_timezone",
+			outcome: "prepared",
+			source: "mcp",
+			userId,
+		});
+		const quotaId = await ctx.db.insert("mcp_oauth_limits", {
+			count: 1,
+			key: authorizationQuotaKey(userId),
+			windowStart: NOW,
+		});
+		return { clientId, codeId, connectionId, quotaId, tokenIds };
 	});
 }
 const enqueue = async (t: BackendTest, userId: Id<"users">, generation = 1) =>
@@ -502,6 +606,65 @@ describe("analytics deletion ownership and local erasure", () => {
 		await expect(
 			alice.client.mutation(api.users.create, { email: "new@example.test" })
 		).rejects.toThrow("USER_DELETED");
+	});
+	it("blocks MCP sessions before cleanup and erases only the deleted owner's connection state", async () => {
+		vi.stubEnv("CLERK_JWT_ISSUER_DOMAIN", ISSUER);
+		vi.stubEnv("SPENDLY_MCP_RESOURCE_URL", MCP_RESOURCE);
+		vi.stubEnv("SPENDLY_WEB_URL", WEB_ORIGIN);
+		const t = createTest();
+		const alice = await createOwner(t);
+		const bob = await createOwner(t, "user_bob");
+		await seedAll(t, alice);
+		await seedAll(t, bob);
+		const credential = { resource: MCP_RESOURCE, tokenHash: "a".repeat(64) };
+		const state = await seedMcpConnection(t, alice, credential.tokenHash);
+		const bobState = await seedMcpConnection(t, bob, "b".repeat(64));
+		const web = t.withIdentity({
+			azp: WEB_ORIGIN,
+			issuer: ISSUER,
+			subject: alice.subject,
+		});
+		const saved = await snapshot(t, bob.userId);
+		const context = () => t.query(internal.mcp.foundation.context, credential);
+		const verify = () =>
+			t.mutation(internal.mcp.oauth.verifyAccess, credential);
+		const list = () => web.query(api.mcp.connections.list, {});
+		expect(await verify()).toMatchObject({ connectionId: state.connectionId });
+		expect(await context()).toMatchObject({ userId: alice.userId });
+		await expect(list()).resolves.toBeDefined();
+
+		await alice.client.mutation(api.analyticsDeletion.request, {
+			expectedSubject: alice.subject,
+		});
+		await drain(t);
+		expect(await context()).toMatchObject({ userId: alice.userId });
+		await t.mutation(internal.analyticsDeletion.accountDeleted, {
+			subject: alice.subject,
+		});
+		expect(await verify()).toBeNull();
+		await expect(context()).rejects.toThrow("AUTHENTICATION_REQUIRED");
+		await expect(list()).rejects.toThrow("USER_NOT_FOUND");
+
+		await drain(t);
+		const after = await snapshot(t, alice.userId);
+		for (const table of ownedTables) {
+			expect(after[table], table).toEqual([]);
+		}
+		expect(await snapshot(t, bob.userId)).toEqual(saved);
+		const { client, credentials } = await t.run(async (ctx) => ({
+			client: await ctx.db.get(state.clientId),
+			credentials: await Promise.all(
+				[state.codeId, ...state.tokenIds].map((id) => ctx.db.get(id))
+			),
+		}));
+		expect(client).not.toBeNull();
+		expect(credentials).toEqual(Array.from({ length: 13 }, () => null));
+		expect(
+			await t.run(async (ctx) => await ctx.db.get(state.quotaId))
+		).toBeNull();
+		expect(
+			await t.run(async (ctx) => await ctx.db.get(bobState.quotaId))
+		).not.toBeNull();
 	});
 	it("guards a subject deleted before local bootstrap without storing raw identity in the permanent guard", async () => {
 		const t = createTest();

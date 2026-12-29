@@ -39,6 +39,108 @@ const currencyConflict = {
 };
 
 describe("CLI financial preview currency guard", () => {
+	it("does not claim recorded currency when the CLI uses only a display fallback", async () => {
+		const { client, test, userId } = await setup();
+		await test.run(async (ctx) => {
+			await ctx.db.patch(userId, { currency: undefined });
+		});
+		const input = { accountId: null, amount: 0.1, date: DATE };
+		const preview = await client.query(expenses.previewCreate, input);
+		expect(preview.currency).toBe("USD");
+		expect(preview).not.toHaveProperty("currencySnapshot");
+		const saved = await client.mutation(expenses.create, {
+			...input,
+			idempotencyKey: "missing-unit",
+		});
+		expect(saved).not.toHaveProperty("currencySnapshot");
+	});
+	it("preserves compatible currency evidence across a native decimal debit and Web/CLI reconciliation", async () => {
+		const { client, test, userId, newAccount } = await setup();
+		const accountId = await test.run(
+			async (ctx) =>
+				await ctx.db.insert("accounts", {
+					accountTypeId: newAccount.accountTypeId,
+					createdAt: Date.now(),
+					currency: "USD",
+					currentBalance: 0.3,
+					name: "Verified cash",
+					startingBalance: 0.3,
+					userId,
+				})
+		);
+		const saved = await client.mutation(expenses.create, {
+			accountId,
+			amount: 0.1,
+			date: DATE,
+			idempotencyKey: "exact-debit",
+		});
+		expect(saved.currencySnapshot).toBe("USD");
+		const actual = await test.run(async (ctx) => ({
+			account: await ctx.db.get(accountId),
+			entry: await ctx.db
+				.query("account_transactions")
+				.withIndex("by_expenseId", (q) => q.eq("expenseId", saved.id))
+				.unique(),
+		}));
+		expect(actual.account).toMatchObject({
+			currency: "USD",
+			currentBalance: 0.2,
+		});
+		expect(actual.entry).toMatchObject({
+			amount: -0.1,
+			balanceAfter: 0.2,
+			currencySnapshot: "USD",
+		});
+		const web = await client.mutation(api.accounts.updateBalance, {
+			accountId,
+			date: DATE,
+			newBalance: 0.3,
+		});
+		expect(web.currentBalance).toBe(0.3);
+		if (web.revision === undefined) {
+			throw new Error("Missing revision after the Web adjustment");
+		}
+		const input = {
+			accountId,
+			date: DATE,
+			expectedRevision: web.revision,
+			newBalance: 0.2,
+		};
+		expect(
+			await client.mutation(accounts.previewBalanceAdjustment, input)
+		).toMatchObject({ adjustment: -0.1, resultingBalance: 0.2 });
+		await client.mutation(accounts.adjustBalance, {
+			...input,
+			idempotencyKey: "exact-adjustment",
+		});
+		const adjustmentState = await test.run(async (ctx) => ({
+			account: await ctx.db.get(accountId),
+			rows: (
+				await ctx.db
+					.query("account_transactions")
+					.withIndex("by_accountId_date", (q) => q.eq("accountId", accountId))
+					.collect()
+			).filter(({ type }) => type === "manual_adjustment"),
+		}));
+		expect(adjustmentState.account).toMatchObject({
+			currency: "USD",
+			currentBalance: 0.2,
+		});
+		expect(adjustmentState.rows).toMatchObject([
+			{
+				amount: 0.1,
+				balanceAfter: 0.3,
+				currencySnapshot: "USD",
+				source: "web",
+			},
+			{
+				amount: -0.1,
+				balanceAfter: 0.2,
+				currencySnapshot: "USD",
+				source: "cli",
+			},
+		]);
+	});
 	it("rejects stale account creation, balance adjustment, and transfer after a Web currency change", async () => {
 		const { client, createAccount, newAccount } = await setup();
 		const source = await createAccount("Source");

@@ -126,7 +126,18 @@ describe("web categories and tags", () => {
 				id: category._id,
 				name: "Food",
 			})
-		).toMatchObject({ categoryTypeId: type?._id, plannedAmount: 100 });
+		).toMatchObject({
+			categoryTypeId: type?._id,
+			planCurrencySnapshot: "USD",
+			plannedAmount: 100,
+		});
+		await owner.mutation(api.users.updateCurrency, { currency: "EUR" });
+		expect(
+			await owner.mutation(api.categories.update, {
+				id: category._id,
+				plannedAmount: 100,
+			})
+		).toMatchObject({ planCurrencySnapshot: "USD", plannedAmount: 100 });
 		const cleared = await owner.mutation(api.categories.update, {
 			categoryTypeId: null,
 			id: category._id,
@@ -134,7 +145,14 @@ describe("web categories and tags", () => {
 		});
 		expect(cleared).toMatchObject({ name: "Food" });
 		expect(cleared).not.toHaveProperty("categoryTypeId");
+		expect(cleared).not.toHaveProperty("planCurrencySnapshot");
 		expect(cleared).not.toHaveProperty("plannedAmount");
+		expect(
+			await owner.mutation(api.categories.update, {
+				id: category._id,
+				plannedAmount: 0,
+			})
+		).toMatchObject({ planCurrencySnapshot: "EUR", plannedAmount: 0 });
 	});
 
 	it("blocks foreign and deleted category types and categories", async () => {

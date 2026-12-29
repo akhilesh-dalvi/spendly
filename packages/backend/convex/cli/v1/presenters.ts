@@ -91,6 +91,9 @@ export const presentExpense = async (
 				: null,
 		createdAt: timestamp(expense.createdAt),
 		currency,
+		...(expense.currencySnapshot === undefined
+			? {}
+			: { currencySnapshot: expense.currencySnapshot }),
 		cycle:
 			cycle?.userId === user._id
 				? {
@@ -120,6 +123,9 @@ export const presentExpenseProposal = (
 	categoryId: prepared.categoryId ?? null,
 	categorySource: prepared.categorySource,
 	currency: prepared.currency,
+	...(prepared.currencySnapshot === undefined
+		? {}
+		: { currencySnapshot: prepared.currencySnapshot }),
 	cycleId: prepared.cycleId ?? null,
 	date: prepared.date,
 	revision,

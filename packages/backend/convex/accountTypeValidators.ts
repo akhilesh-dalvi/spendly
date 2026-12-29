@@ -1,5 +1,6 @@
 // biome-ignore-all lint/style/useFilenamingConvention: Convex module paths cannot contain hyphens.
 import { v } from "convex/values";
+import { actionSourceValidator } from "./domain/actionSource";
 
 export const accountTypeBalanceNatureValidator = v.union(
 	v.literal("asset"),
@@ -30,11 +31,14 @@ export const accountTypeValidator = v.object({
 	balanceNature: accountTypeBalanceNatureValidator,
 	color: v.optional(v.string()),
 	createdAt: v.number(),
+	createdSource: v.optional(actionSourceValidator),
 	icon: v.optional(v.string()),
 	isArchived: v.optional(v.boolean()),
+	lastModifiedSource: v.optional(actionSourceValidator),
 	name: v.string(),
 	normalizedName: v.string(),
 	order: v.number(),
+	revision: v.optional(v.number()),
 	updatedAt: v.optional(v.number()),
 	userId: v.id("users"),
 });

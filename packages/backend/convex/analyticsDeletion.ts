@@ -19,6 +19,7 @@ import {
 	deletionSubjectHash,
 } from "./domain/deletionPolicy";
 import { getCurrentUser } from "./helpers";
+import { authorizationQuotaKey } from "./mcp/oauthSchema";
 
 const idArgs = { id: v.id("analytics_deletions") };
 const statusValidator = v.union(
@@ -213,6 +214,21 @@ const accountTables = [
 	"cli_category_deletion_confirmations",
 	"cli_category_type_deletion_confirmations",
 	"cli_tag_deletion_confirmations",
+	// Append to preserve the meaning of cleanupTable for in-flight jobs.
+	"mcp_audit",
+	"mcp_operations",
+	"mcp_account_operations",
+	"mcp_category_operations",
+	"mcp_cycle_operations",
+	"mcp_cycle_copy_operations",
+	"mcp_expense_operations",
+	"mcp_expense_edit_operations",
+	"mcp_high_impact_operations",
+	"mcp_preference_operations",
+	"mcp_tag_operations",
+	"mcp_cycle_money_confirmations",
+	"mcp_oauth_requests",
+	"mcp_connections",
 ] as const;
 
 async function deletionRows(
@@ -262,13 +278,61 @@ async function deletionRows(
 			.withIndex("by_userId_expenseId", (q) => q.eq("userId", userId))
 			.take(DELETION_BATCH_SIZE);
 	}
+	if (table === "mcp_connections") {
+		return await connectionDeletionRows(ctx, userId);
+	}
+	if (table === "mcp_cycle_money_confirmations") {
+		return await ctx.db
+			.query(table)
+			.withIndex("by_userId_cycleId", (q) => q.eq("userId", userId))
+			.take(DELETION_BATCH_SIZE);
+	}
+	if (
+		table === "mcp_audit" ||
+		table === "mcp_operations" ||
+		table === "mcp_account_operations" ||
+		table === "mcp_category_operations" ||
+		table === "mcp_cycle_operations" ||
+		table === "mcp_cycle_copy_operations" ||
+		table === "mcp_expense_operations" ||
+		table === "mcp_expense_edit_operations" ||
+		table === "mcp_high_impact_operations" ||
+		table === "mcp_preference_operations" ||
+		table === "mcp_tag_operations"
+	) {
+		return await ctx.db
+			.query(table)
+			.withIndex("by_userId_createdAt", (q) => q.eq("userId", userId))
+			.take(DELETION_BATCH_SIZE);
+	}
 	return await ctx.db
 		.query(table)
 		.withIndex("by_userId", (q) => q.eq("userId", userId))
 		.take(DELETION_BATCH_SIZE);
 }
 
-/** One table and ten documents per transaction; never loads an entire account. */
+/** Drain children before removing the owner link needed for indexed erasure. */
+async function connectionDeletionRows(ctx: MutationCtx, userId: Id<"users">) {
+	const connection = await ctx.db
+		.query("mcp_connections")
+		.withIndex("by_userId", (q) => q.eq("userId", userId))
+		.first();
+	if (!connection) {
+		return [];
+	}
+	for (const table of ["mcp_oauth_codes", "mcp_oauth_tokens"] as const) {
+		const rows = await ctx.db
+			.query(table)
+			.withIndex("by_connectionId", (q) => q.eq("connectionId", connection._id))
+			.take(DELETION_BATCH_SIZE);
+		if (rows.length > 0) {
+			return rows;
+		}
+	}
+	return [connection];
+}
+
+/** Erases at most ten documents per transaction; never loads an entire account. */
 export const cleanup = internalMutation({
 	args: idArgs,
 	handler: async (ctx, args) => {
@@ -284,7 +348,12 @@ export const cleanup = internalMutation({
 			for (const row of rows) {
 				await ctx.db.delete(row._id);
 			}
-			if (rows.length < DELETION_BATCH_SIZE) {
+			// A short batch can be just one connection or its remaining children.
+			if (
+				table === "mcp_connections"
+					? rows.length === 0
+					: rows.length < DELETION_BATCH_SIZE
+			) {
 				await ctx.db.patch(job._id, { cleanupTable: job.cleanupTable + 1 });
 			}
 			await scheduleCleanup(ctx, job._id);
@@ -295,6 +364,14 @@ export const cleanup = internalMutation({
 			job.userId &&
 			(await ctx.db.get(job.userId))
 		) {
+			const quotaKey = authorizationQuotaKey(job.userId);
+			const quota = await ctx.db
+				.query("mcp_oauth_limits")
+				.withIndex("by_key", (q) => q.eq("key", quotaKey))
+				.unique();
+			if (quota) {
+				await ctx.db.delete(quota._id);
+			}
 			await ctx.db.delete(job.userId);
 		}
 		await ctx.db.patch(job._id, {

@@ -1,7 +1,13 @@
 # Spendly
 
-Spendly observes personal spending through expenses, custom cycles, and optional
-planning. These definitions distinguish product value from setup and browsing.
+Spendly organizes a person's expense tracking across custom cycles and financial
+accounts, with optional planning.
+
+## Expense tracking
+
+**Expense cycle**:
+A named date range used to organize expense tracking. The start date is included
+and the end date is excluded.
 
 ## Product measurement
 

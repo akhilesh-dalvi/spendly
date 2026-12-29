@@ -3,7 +3,12 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { checkCycleOverlap, validateCycleOwnership } from "../helpers";
+import {
+	checkCycleOverlap,
+	deleteCycleMoneyConfirmation,
+	getVerifiedCurrencySnapshot,
+	validateCycleOwnership,
+} from "../helpers";
 import { forEachSequential } from "../lib/async";
 import type { ActionSource } from "./actionSource";
 import { validateLocalDate } from "./dates";
@@ -107,6 +112,7 @@ const prepareCopiedCategories = async (
 		userId,
 		input
 	);
+	const user = await ctx.db.get(userId);
 	const copied: Doc<"categories">[] = [];
 	await forEachSequential(
 		selected.sort(
@@ -123,7 +129,17 @@ const prepareCopiedCategories = async (
 				plannedAmount = overrides.get(category._id);
 			}
 			validatePlannedAmount(plannedAmount);
-			copied.push({ ...category, plannedAmount });
+			const preferredCurrency =
+				plannedAmount === undefined
+					? undefined
+					: getVerifiedCurrencySnapshot(user?.currency, [plannedAmount]);
+			const replacesPlan =
+				overrides.has(category._id) && plannedAmount !== category.plannedAmount;
+			const planCurrencySnapshot =
+				replacesPlan || category.planCurrencySnapshot === preferredCurrency
+					? preferredCurrency
+					: undefined;
+			copied.push({ ...category, planCurrencySnapshot, plannedAmount });
 		}
 	);
 	return copied;
@@ -162,6 +178,9 @@ export const prepareCycleCreate = async (
 	const copiedCategories = categories.map((category) => ({
 		name: category.name,
 		plannedAmount: category.plannedAmount ?? null,
+		...(category.planCurrencySnapshot === undefined
+			? {}
+			: { planCurrencySnapshot: category.planCurrencySnapshot }),
 		sourceCategoryId: category._id,
 	}));
 	// Category edits do not advance the cycle revision; hash the copied fields.
@@ -175,6 +194,7 @@ export const prepareCycleCreate = async (
 						isHidden: category.isHidden,
 						name: category.name,
 						order: category.order,
+						planCurrencySnapshot: category.planCurrencySnapshot,
 						plannedAmount: category.plannedAmount,
 						sourceCategoryId: category._id,
 					})),
@@ -308,6 +328,7 @@ export const commitCycleDelete = async (
 	user: Doc<"users">,
 	prepared: Awaited<ReturnType<typeof prepareCycleDelete>>
 ): Promise<void> => {
+	await deleteCycleMoneyConfirmation(ctx, prepared.cycle);
 	await forEachSequential(prepared.categories, async (category) => {
 		await ctx.db.delete(category._id);
 	});
@@ -342,6 +363,7 @@ export const commitCycleCreate = async (
 			isHidden: category.isHidden,
 			name: category.name,
 			order: category.order,
+			planCurrencySnapshot: category.planCurrencySnapshot,
 			plannedAmount: category.plannedAmount,
 			userId,
 		});

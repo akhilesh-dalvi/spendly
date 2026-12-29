@@ -29,6 +29,7 @@ const readFixture = (name: string): unknown =>
 	);
 
 const AGENT_LEDGER_SOURCE = /transaction-lunch +Spendly CLI \(agent-marked\)/u;
+const MCP_LEDGER_SOURCE = /transaction-mcp +Spendly MCP/u;
 const WEB_LEDGER_SOURCE = /transaction-web +Web/u;
 const LEGACY_LEDGER_SOURCE = /transaction-legacy +Unknown \(not recorded\)/u;
 
@@ -435,9 +436,14 @@ describe("account action origin", () => {
 
 	it.each([
 		[{ basis: "last_modified", origin: "web" }, "Web"],
+		[{ basis: "last_modified", origin: "mcp" }, "Spendly MCP"],
 		[
 			{ basis: "creation_fallback", origin: "cli" },
 			"Spendly CLI (creation fallback)",
+		],
+		[
+			{ basis: "creation_fallback", origin: "mcp" },
+			"Spendly MCP (creation fallback)",
 		],
 		[null, "Unknown (not recorded)"],
 	])("prints opted-in account provenance %j", async (actionSource, label) => {
@@ -504,6 +510,11 @@ describe("ledger action origin", () => {
 				actionSource: { basis: "recorded", origin: "web" },
 				id: "transaction-web",
 			},
+			{
+				...transaction,
+				actionSource: { basis: "recorded", origin: "mcp" },
+				id: "transaction-mcp",
+			},
 			{ ...transaction, actionSource: null, id: "transaction-legacy" },
 		];
 		const calls: Array<{
@@ -521,7 +532,7 @@ describe("ledger action origin", () => {
 			calls
 		);
 		const human = createTestRuntime(backend, 140);
-		const withSourceFlags = [...flags, "--limit", "3", "--with-source"];
+		const withSourceFlags = [...flags, "--limit", "4", "--with-source"];
 		expect(await runCli(withSourceFlags, human.runtime)).toBe(
 			CLI_EXIT_CODE.success
 		);
@@ -529,9 +540,10 @@ describe("ledger action origin", () => {
 		expect(output).toContain("RECORDED VIA");
 		expect(output).toMatch(AGENT_LEDGER_SOURCE);
 		expect(output).toMatch(WEB_LEDGER_SOURCE);
+		expect(output).toMatch(MCP_LEDGER_SOURCE);
 		expect(output).toMatch(LEGACY_LEDGER_SOURCE);
 		expect(output).toContain(
-			"Next page: spendly accounts transactions account-wallet --limit 3 --with-source --cursor 'next cursor'"
+			"Next page: spendly accounts transactions account-wallet --limit 4 --with-source --cursor 'next cursor'"
 		);
 		const json = createTestRuntime(backend);
 		expect(
@@ -546,7 +558,7 @@ describe("ledger action origin", () => {
 				accountId: "account-wallet",
 				hasMore: true,
 				nextCursor: "next cursor",
-				pageSize: 3,
+				pageSize: 4,
 			},
 			schemaVersion: 1,
 		});
@@ -555,11 +567,11 @@ describe("ledger action origin", () => {
 				.filter((call) => call.name === "cli/v1/accounts:listTransactions")
 				.map((call) => call.args)
 		).toEqual([
-			{ accountId: "account-wallet", limit: 3, withSource: true },
+			{ accountId: "account-wallet", limit: 4, withSource: true },
 			{
 				accountId: "account-wallet",
 				cursor: "previous",
-				limit: 3,
+				limit: 4,
 				withSource: true,
 			},
 		]);
@@ -605,6 +617,11 @@ describe("expense action origin", () => {
 		[
 			{ basis: "creation_fallback", origin: "cli" },
 			"Spendly CLI (creation fallback)",
+		],
+		[{ basis: "last_modified", origin: "mcp" }, "Spendly MCP"],
+		[
+			{ basis: "creation_fallback", origin: "mcp" },
+			"Spendly MCP (creation fallback)",
 		],
 		[null, "Unknown (not recorded)"],
 	])(

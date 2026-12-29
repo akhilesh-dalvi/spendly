@@ -157,6 +157,12 @@
 	html {
 		@apply font-sans;
 	}
+	@supports (scrollbar-gutter: stable) {
+		/* Short and long pages in the app should use the same content width. */
+		html:has([data-slot="sidebar-wrapper"]) {
+			scrollbar-gutter: stable;
+		}
+	}
 }
 
 .docs-disclosure {

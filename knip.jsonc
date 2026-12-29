@@ -2,8 +2,15 @@
   "$schema": "https://unpkg.com/knip@6.39.0/schema-jsonc.json",
   "workspaces": {
     ".": {
-      // Standalone evaluation scripts are also invoked directly by contributors.
-      "entry": ["skills/spendly/evals/*.mjs"]
+      // Standalone MCP checks and evaluation scripts are invoked directly.
+      "entry": [
+        "skills/spendly/evals/*.mjs",
+        "scripts/check-mcp-coverage.mjs",
+        "scripts/check-mcp-directory.mjs",
+        "scripts/check-mcp-runtime-bundle.mjs"
+      ],
+      // Runtime bundle checks resolve these from the backend workspace.
+      "ignoreDependencies": ["convex", "esbuild"]
     },
     "apps/web": {
       // Vite loads the browser-QA stand-ins through dynamically configured aliases.

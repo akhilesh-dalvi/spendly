@@ -82,11 +82,12 @@ const planLeavingExpenses = async (
 	return moves;
 };
 
-const applyMoves = async (ctx: MutationCtx, moves: ExpenseMove[]) => {
+const applyWebCycleMoves = async (ctx: MutationCtx, moves: ExpenseMove[]) => {
 	await forEachSequential(moves, async ({ categoryId, cycleId, expense }) => {
 		await ctx.db.patch(expense._id, {
 			categoryId,
 			cycleId,
+			lastModifiedSource: "web",
 			revision: nextRevision(expense.revision),
 		});
 	});
@@ -101,7 +102,7 @@ export const addUnassignedExpenses = async (
 	cycle: Doc<"expense_cycles">
 ) => {
 	const expenses = await findUnassignedExpenses(ctx, cycle.userId, cycle);
-	await applyMoves(
+	await applyWebCycleMoves(
 		ctx,
 		expenses.map((expense) => ({ cycleId: cycle._id, expense }))
 	);
@@ -113,7 +114,7 @@ export const moveOutExpenses = async (
 	cycle: Doc<"expense_cycles">,
 	dates: CycleDates
 ) => {
-	await applyMoves(ctx, await planLeavingExpenses(ctx, cycle, dates));
+	await applyWebCycleMoves(ctx, await planLeavingExpenses(ctx, cycle, dates));
 };
 
 const sumAmounts = (expenses: Doc<"expenses">[]) =>

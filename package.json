@@ -28,6 +28,7 @@
     "knip:report": "knip --no-exit-code",
     "lint": "pnpm exec ultracite check",
     "lint:fix": "pnpm exec ultracite fix",
+    "mcp:check": "node scripts/check-mcp-release.mjs",
     "pack:cli": "pnpm -C apps/cli pack:verify",
     "prepare": "node scripts/install-hooks.mjs",
     "secrets:test": "node --test scripts/with-secrets.test.mjs",

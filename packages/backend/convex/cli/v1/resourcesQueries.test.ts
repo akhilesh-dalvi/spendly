@@ -1852,10 +1852,12 @@ describe("standalone CLI category editing", () => {
 		).toEqual({
 			...saved,
 			categoryType: null,
+			planCurrencySnapshot: undefined,
 			plannedAmount: null,
 		});
 		const stored = await owner.query(api.categories.get, { id: categoryId });
 		expect(stored).not.toHaveProperty("categoryTypeId");
+		expect(stored).not.toHaveProperty("planCurrencySnapshot");
 		expect(stored).not.toHaveProperty("plannedAmount");
 		expect(await getSummary()).toMatchObject({
 			categories: [

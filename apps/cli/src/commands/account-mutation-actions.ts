@@ -246,6 +246,7 @@ export const runAccountAdd = async (
 		? await getPrompter(globalOptions, runtime, true)
 		: undefined;
 	const defaultDate = resolveCommandDate({
+		explicitDate: options.date,
 		now: runtime.now,
 		timeZone: runtime.timeZone,
 	});
@@ -869,6 +870,7 @@ export const runBalanceAdjustment = async (
 		what: "balance adjustments",
 	});
 	const defaultDate = resolveCommandDate({
+		explicitDate: options.date,
 		now: runtime.now,
 		timeZone: runtime.timeZone,
 	});
@@ -1037,6 +1039,7 @@ export const runAccountTransfer = async (
 		);
 	}
 	const defaultDate = resolveCommandDate({
+		explicitDate: options.date,
 		now: runtime.now,
 		timeZone: runtime.timeZone,
 	});

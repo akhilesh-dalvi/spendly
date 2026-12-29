@@ -18,6 +18,7 @@ import {
 import {
 	findCycleForDate,
 	getCurrentUser,
+	getVerifiedCurrencySnapshot,
 	validateCategoryOwnership,
 	validateCycleOwnership,
 } from "../../helpers";
@@ -166,6 +167,9 @@ const presentCategory = (
 	name: category.name,
 	order: category.order,
 	plannedAmount: category.plannedAmount ?? null,
+	...(category.planCurrencySnapshot === undefined
+		? {}
+		: { planCurrencySnapshot: category.planCurrencySnapshot }),
 });
 
 export const listCategories = query({
@@ -707,6 +711,12 @@ export const createCategory = mutation({
 						isHidden: false,
 						name: prepared.name,
 						order: prepared.order,
+						planCurrencySnapshot:
+							prepared.plannedAmount === undefined
+								? undefined
+								: getVerifiedCurrencySnapshot(user.currency, [
+										prepared.plannedAmount,
+									]),
 						plannedAmount: prepared.plannedAmount,
 						userId: user._id,
 					};
@@ -759,7 +769,11 @@ const resolveCategoryEditPatch = async (
 	const patch: Partial<
 		Pick<
 			Doc<"categories">,
-			"categoryTypeId" | "icon" | "name" | "plannedAmount"
+			| "categoryTypeId"
+			| "icon"
+			| "name"
+			| "plannedAmount"
+			| "planCurrencySnapshot"
 		>
 	> = {};
 	if (input.name !== undefined) {
@@ -803,6 +817,16 @@ const prepareCategoryEdit = async (
 		throw new ConvexError("CATEGORY_PLAN_REPAIR_REQUIRED");
 	}
 	const patch = await resolveCategoryEditPatch(ctx, userId, input);
+	if (
+		input.plannedAmount !== undefined &&
+		(input.plannedAmount === null ||
+			patch.plannedAmount !== category.plannedAmount)
+	) {
+		patch.planCurrencySnapshot =
+			patch.plannedAmount === undefined
+				? undefined
+				: getVerifiedCurrencySnapshot(user.currency, [patch.plannedAmount]);
+	}
 	const edited = { ...category, ...patch };
 	const [oldType, newType] = await Promise.all([
 		category.categoryTypeId ? ctx.db.get(category.categoryTypeId) : null,
@@ -833,6 +857,7 @@ const prepareCategoryEdit = async (
 			cycleId: category.cycleId,
 			icon: category.icon,
 			name: category.name,
+			planCurrencySnapshot: category.planCurrencySnapshot,
 			plannedAmount: storedPlan,
 		},
 		cycleName: cycle.name,

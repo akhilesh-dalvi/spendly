@@ -1266,46 +1266,61 @@ describe("Phase 8.8 guided interactive inputs", () => {
 		);
 	});
 
-	it("uses stable account IDs for a guided transfer", async () => {
-		const testRuntime = createTestRuntime({
-			confirms: { "Transfer these funds?": true },
-			dates: { "Transfer date": "2026-09-04" },
-			selects: {
-				"Choose the destination account": "account-savings",
-				"Choose the source account": "account-wallet",
-			},
-			texts: {
-				"Transfer amount (INR; available INR 1,250.00)": "1400",
-				"Transfer note": "Move funds",
-			},
-		});
+	it.each([false, true])(
+		"uses stable IDs and the chosen date for a guided transfer (explicit flag: %s)",
+		async (explicitDate) => {
+			const date = "2026-09-04";
+			const testRuntime = createTestRuntime({
+				confirms: { "Transfer these funds?": true },
+				dates: { "Transfer date": date },
+				selects: {
+					"Choose the destination account": "account-savings",
+					"Choose the source account": "account-wallet",
+				},
+				texts: {
+					"Transfer amount (INR; available INR 1,250.00)": "1400",
+					"Transfer note": "Move funds",
+				},
+			});
+			const args = ["accounts", "transfer", "--interactive"];
+			if (explicitDate) {
+				args.push("--date", date);
+				testRuntime.runtime.timeZone = () => undefined;
+			}
 
-		const exitCode = await runCli(
-			["accounts", "transfer", "--interactive"],
-			testRuntime.runtime
-		);
+			const exitCode = await runCli(args, testRuntime.runtime);
 
-		expect(exitCode).toBe(CLI_EXIT_CODE.success);
-		expect(testRuntime.calls.map((call) => call.name)).toEqual([
-			"cli/v1/accounts:list",
-			"cli/v1/accounts:previewTransfer",
-			"cli/v1/accounts:transfer",
-		]);
-		expect(testRuntime.calls.at(-1)?.args).toMatchObject({
-			expectedFromRevision: 3,
-			expectedPreferredCurrency: "GBP",
-			expectedToRevision: 2,
-			fromAccountId: "account-wallet",
-			idempotencyKey: "generated-interactive-key",
-			toAccountId: "account-savings",
-		});
-		expect(testRuntime.getStderr()).toContain("NEGATIVE_SOURCE_BALANCE");
-		expect(testRuntime.messages.slice(0, 3)).toEqual([
-			"Choose the source account",
-			"Choose the destination account",
-			"Transfer amount (INR; available INR 1,250.00)",
-		]);
-	});
+			expect(exitCode).toBe(CLI_EXIT_CODE.success);
+			expect(testRuntime.calls.map((call) => call.name)).toEqual([
+				"cli/v1/accounts:list",
+				"cli/v1/accounts:previewTransfer",
+				"cli/v1/accounts:transfer",
+			]);
+			const reviewed = {
+				date,
+				expectedFromRevision: 3,
+				expectedToRevision: 2,
+				fromAccountId: "account-wallet",
+				note: "Move funds",
+				toAccountId: "account-savings",
+			};
+			expect(testRuntime.calls.at(-2)?.args).toMatchObject(reviewed);
+			expect(testRuntime.calls.at(-1)?.args).toMatchObject({
+				...reviewed,
+				expectedPreferredCurrency: "GBP",
+				idempotencyKey: "generated-interactive-key",
+			});
+			expect(testRuntime.getStderr()).toContain("NEGATIVE_SOURCE_BALANCE");
+			expect(testRuntime.messages.slice(0, 3)).toEqual([
+				"Choose the source account",
+				"Choose the destination account",
+				"Transfer amount (INR; available INR 1,250.00)",
+			]);
+			expect(testRuntime.messages.includes("Transfer date")).toBe(
+				!explicitDate
+			);
+		}
+	);
 
 	it("shows account currency before guided monetary input and binds the preview's currency and balance nature", async () => {
 		const testRuntime = createTestRuntime({
@@ -1343,6 +1358,39 @@ describe("Phase 8.8 guided interactive inputs", () => {
 		});
 	});
 
+	it("uses the chosen opening date throughout guided creation without a machine timezone", async () => {
+		const testRuntime = createTestRuntime({
+			confirms: { "Add this account?": true },
+			selects: { "Choose an account type": "account-type-wallet" },
+			texts: { "Starting balance (INR)": "100" },
+		});
+		testRuntime.runtime.timeZone = () => undefined;
+
+		const exitCode = await runCli(
+			[
+				"accounts",
+				"add",
+				"--interactive",
+				"--name",
+				"Travel Cash",
+				"--date",
+				"2026-09-04",
+			],
+			testRuntime.runtime
+		);
+
+		expect(exitCode).toBe(CLI_EXIT_CODE.success);
+		expect(testRuntime.messages).toEqual([
+			"Starting balance (INR)",
+			"Choose an account type",
+			"Add this account?",
+		]);
+		expect(testRuntime.calls.slice(-2)).toMatchObject([
+			{ args: { date: "2026-09-04" }, name: "cli/v1/accounts:previewCreate" },
+			{ args: { date: "2026-09-04" }, name: "cli/v1/accounts:create" },
+		]);
+	});
+
 	it("selects an account before asking for its desired balance", async () => {
 		const testRuntime = createTestRuntime({
 			confirms: { "Apply this balance adjustment?": true },
@@ -1374,6 +1422,36 @@ describe("Phase 8.8 guided interactive inputs", () => {
 			args: { expectedPreferredCurrency: "GBP" },
 			name: "cli/v1/accounts:adjustBalance",
 		});
+	});
+
+	it("keeps the explicit date through guided reconciliation without a machine timezone", async () => {
+		const testRuntime = createTestRuntime({
+			confirms: { "Apply this balance adjustment?": true },
+			selects: { "Choose an account to reconcile": "account-wallet" },
+			texts: {
+				"Adjustment note": "Counted cash",
+				"Desired absolute balance (INR; current INR 1,250.00)": "1000",
+			},
+		});
+		testRuntime.runtime.timeZone = () => undefined;
+
+		const exitCode = await runCli(
+			["accounts", "adjust-balance", "--interactive", "--date", "2026-09-04"],
+			testRuntime.runtime
+		);
+
+		expect(exitCode).toBe(CLI_EXIT_CODE.success);
+		expect(testRuntime.messages).not.toContain("Adjustment date");
+		expect(testRuntime.calls.slice(-2)).toMatchObject([
+			{
+				args: { date: "2026-09-04", newBalance: 1000, note: "Counted cash" },
+				name: "cli/v1/accounts:previewBalanceAdjustment",
+			},
+			{
+				args: { date: "2026-09-04", newBalance: 1000, note: "Counted cash" },
+				name: "cli/v1/accounts:adjustBalance",
+			},
+		]);
 	});
 
 	it("archives multiple guided accounts with one preview and commit", async () => {

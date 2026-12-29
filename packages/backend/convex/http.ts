@@ -3,6 +3,8 @@ import { httpRouter } from "convex/server";
 import { Webhook } from "standardwebhooks";
 import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
+import { registerMcpRoutes } from "./mcp/http";
+import { registerOAuthRoutes } from "./mcp/oauthHttp";
 
 const MAX_WEBHOOK_BYTES = 65_536;
 const CLERK_SUBJECT = /^user_[A-Za-z0-9_]{1,190}$/;
@@ -89,4 +91,6 @@ export const clerkWebhook = httpAction(async (ctx, request) => {
 
 const http = httpRouter();
 http.route({ handler: clerkWebhook, method: "POST", path: "/clerk-webhook" });
+registerOAuthRoutes(http);
+registerMcpRoutes(http);
 export default http;
