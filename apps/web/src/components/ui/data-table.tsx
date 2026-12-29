@@ -481,16 +481,21 @@ function Pagination<TData>({ table }: { table: TableInstance<TData> }) {
 	const previousPage = useCallback(() => table.previousPage(), [table]);
 	const nextPage = useCallback(() => table.nextPage(), [table]);
 	return (
-		<div className="flex flex-wrap items-center justify-between gap-3 whitespace-nowrap">
+		<div className="flex flex-wrap items-center justify-between gap-2 whitespace-nowrap sm:gap-3">
 			<div className="flex items-center gap-2">
-				<span className="text-muted-foreground text-sm">Rows per page</span>
+				<span className="text-muted-foreground text-sm max-sm:hidden">
+					Rows per page
+				</span>
 				<Select onValueChange={changePageSize} value={String(pageSize)}>
 					<SelectTrigger
 						aria-label="Rows per page"
-						className="w-[90px]"
+						className="sm:w-[90px]"
 						size="sm"
 					>
-						<SelectValue />
+						<span className="flex items-center gap-1">
+							<SelectValue />
+							<span className="sm:hidden">rows</span>
+						</span>
 					</SelectTrigger>
 					<SelectContent>
 						<SelectGroup>
@@ -504,7 +509,7 @@ function Pagination<TData>({ table }: { table: TableInstance<TData> }) {
 				</Select>
 			</div>
 			{pageCount > 1 ? (
-				<div className="flex items-center gap-3">
+				<div className="flex items-center gap-2 sm:gap-3">
 					<span className="text-muted-foreground text-sm">
 						Page {pageIndex + 1} of {pageCount}
 					</span>
