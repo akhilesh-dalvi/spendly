@@ -182,12 +182,12 @@ test("rapid comparison selections survive delayed navigation and browser history
 	if (!previous) {
 		throw new Error("Previous comparison cycle was not created");
 	}
-	await page.goto("/compare");
+	await page.goto("/compare?cycles=");
 	const cyclePicker = page.getByRole("combobox", {
 		exact: true,
 		name: "Cycles to compare",
 	});
-	await expect(cyclePicker).toHaveText("Select cycles to compare");
+	await expect(cyclePicker).toHaveText("Choose cycles");
 	let resumeNavigation: () => void = () => undefined;
 	const navigationGate = new Promise<void>((resolve) => {
 		resumeNavigation = resolve;
@@ -257,64 +257,61 @@ test("two selected cycles compare exact totals and persist selection in the URL"
 		date: "2019-06-15",
 		spentOn: "Previous report lunch",
 	});
+	// Opens with the last two cycles, without choosing any.
 	await page.goto("/compare");
-	await expect(
-		page.getByText(
-			"Choose at least two cycles to view spending and category comparisons.",
-			{ exact: true }
-		)
-	).toBeVisible();
 	const cyclePicker = page.getByRole("combobox", {
 		exact: true,
 		name: "Cycles to compare",
 	});
-	await cyclePicker.click();
-	await page.getByRole("option", { name: CURRENT_OPTION }).click();
-	await page.getByRole("option", { name: PREVIOUS_OPTION }).click();
+	await expect(cyclePicker).toHaveText("2 cycles selected");
+	const difference = page.getByRole("heading", {
+		exact: true,
+		name: "You spent $85.00 more in E2E tracking than in Report previous",
+	});
+	await expect(difference).toBeVisible();
+	const totals = page.getByRole("list", { name: "Cycle totals" });
+	await expect(totals.getByText("$195.00 left", { exact: true })).toBeVisible();
+	await expect(totals.getByText("$60.00 left", { exact: true })).toBeVisible();
+	// Narrow screens list the same categories instead of showing a table.
+	const rows = page.getByRole("row").or(page.getByRole("listitem"));
+	const foodRow = rows.filter({ hasText: "Report food" });
+	await expect(foodRow.getByText("$40.00", { exact: true })).toBeVisible();
+	await expect(
+		foodRow.getByText("$20.00", { exact: true }).first()
+	).toBeVisible();
+	await expect(
+		rows
+			.filter({ hasText: "Uncategorized" })
+			.getByText("$5.00", { exact: true })
+			.first()
+	).toBeVisible();
+
 	await page
-		.getByPlaceholder("Search cycles...", { exact: true })
-		.press("Escape");
+		.getByRole("button", { exact: true, name: "Open Report food" })
+		.click();
+	const dialog = page.getByRole("dialog");
+	await expect(dialog.getByText("Report lunch", { exact: true })).toBeVisible();
+	await expect(
+		dialog.getByText("Previous report lunch", { exact: true })
+	).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(dialog).toBeHidden();
+
+	await cyclePicker.click();
+	await page.getByRole("option", { name: PREVIOUS_OPTION }).click();
+	await expect(cyclePicker).toHaveText("1 cycle selected");
+	expect(new URL(page.url()).searchParams.get("cycles")).toBe(seed.cycleId);
+	await expect(
+		page.getByText("Choose another cycle to compare E2E tracking with.", {
+			exact: true,
+		})
+	).toBeVisible();
+	await page.getByRole("option", { name: PREVIOUS_OPTION }).click();
 	await expect(cyclePicker).toHaveText("2 cycles selected");
 	expect(new URL(page.url()).searchParams.get("cycles")?.split(",")).toEqual([
 		seed.cycleId,
 		previous._id,
 	]);
-	await expect(
-		page.getByRole("heading", { exact: true, name: "$125.00" })
-	).toBeVisible();
-	await expect(
-		page.getByRole("heading", { exact: true, name: "$380.00" })
-	).toBeVisible();
-	await expect(
-		page.getByRole("heading", { exact: true, name: "$255.00" })
-	).toBeVisible();
-	await expect(
-		page.getByText("$105.00 of $300.00", { exact: true })
-	).toBeVisible();
-	await expect(
-		page.getByText("$20.00 of $80.00", { exact: true })
-	).toBeVisible();
-	const foodBreakdown = page
-		.getByRole("button")
-		.filter({ hasText: "Report food" });
-	await expect(
-		foodBreakdown.getByText("$40.00 / $100.00", { exact: true })
-	).toBeVisible();
-	await expect(
-		foodBreakdown.getByText("$20.00 / $80.00", { exact: true })
-	).toBeVisible();
 	await page.reload();
-	await expect(
-		page.getByRole("heading", { exact: true, name: "$125.00" })
-	).toBeVisible();
-	await page
-		.getByRole("button", { exact: true, name: "Remove Report previous" })
-		.click();
-	await expect(
-		page.getByText(
-			"Choose at least two cycles to view spending and category comparisons.",
-			{ exact: true }
-		)
-	).toBeVisible();
-	expect(new URL(page.url()).searchParams.get("cycles")).toBe(seed.cycleId);
+	await expect(difference).toBeVisible();
 });
