@@ -632,7 +632,8 @@ export const resolveHighImpact = async (
 	ctx: HighImpactContext,
 	user: Doc<"users">,
 	input: HighImpactCommand,
-	now: number
+	now: number,
+	{ legacyTransferCopy = false }: { legacyTransferCopy?: boolean } = {}
 ): Promise<Resolution> => {
 	const deps: unknown[] = [user];
 	const resolved: Resolution = {
@@ -692,11 +693,18 @@ export const resolveHighImpact = async (
 			"Clear the current default account explicitly; no replacement is selected."
 		);
 	}
+	const updatedTransferCopy =
+		input.operation === "transfer" && !legacyTransferCopy;
+	if (updatedTransferCopy) {
+		resolved.proposal.effects.push(
+			"A backdated transfer adjusts current balances; it does not reconstruct balances on that date."
+		);
+	}
 	if (resolved.proposal.balances.some((balance) => balance.after < 0)) {
 		resolved.proposal.warnings.push({
 			code: "NEGATIVE_BALANCE",
 			message:
-				input.operation === "reconcile_account"
+				input.operation === "reconcile_account" || updatedTransferCopy
 					? "The resulting balance is negative. Review the exact change and follow the app’s saved approval setting."
 					: "The listed signed resulting balance is negative. Review and explicitly approve this exact effect in the browser.",
 		});

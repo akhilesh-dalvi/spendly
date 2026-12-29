@@ -520,8 +520,9 @@ describe("Phase 6 account mutation commands", () => {
 		});
 	});
 
-	it("resolves transfer names and previews both revisions and warning", async () => {
+	it("previews both transfer revisions and the warning on an explicit date without a machine timezone", async () => {
 		const testRuntime = createTestRuntime();
+		testRuntime.runtime.timeZone = () => undefined;
 		const exitCode = await runCli(
 			[
 				"accounts",
@@ -532,6 +533,8 @@ describe("Phase 6 account mutation commands", () => {
 				" savings ",
 				"--amount",
 				"1400",
+				"--date",
+				"2026-09-04",
 				"--note",
 				"Move funds",
 				"--dry-run",
@@ -543,20 +546,24 @@ describe("Phase 6 account mutation commands", () => {
 		expect(exitCode).toBe(CLI_EXIT_CODE.success);
 		expect(testRuntime.calls.at(-1)).toMatchObject({
 			args: {
+				date: "2026-09-04",
 				expectedFromRevision: 3,
 				expectedToRevision: 2,
 				fromAccountId: "account-wallet",
+				note: "Move funds",
 				toAccountId: "account-savings",
 			},
 			name: "cli/v1/accounts:previewTransfer",
 		});
 		expect(JSON.parse(testRuntime.getStdout())).toMatchObject({
 			data: { warnings: ["NEGATIVE_SOURCE_BALANCE"] },
+			meta: { dateSource: "explicit", dryRun: true, timezone: null },
 		});
 	});
 
-	it("commits a transfer with both ledger references", async () => {
+	it("commits the explicit transfer date without a machine timezone and returns both ledger references", async () => {
 		const testRuntime = createTestRuntime();
+		testRuntime.runtime.timeZone = () => undefined;
 		const exitCode = await runCli(
 			[
 				"accounts",
@@ -567,6 +574,8 @@ describe("Phase 6 account mutation commands", () => {
 				"account-savings",
 				"--amount",
 				"1400",
+				"--date",
+				"2026-09-04",
 				"--note",
 				"Move funds",
 				"--if-from-revision",
@@ -588,8 +597,10 @@ describe("Phase 6 account mutation commands", () => {
 		expect(testRuntime.calls.at(-1)).toMatchObject({
 			args: {
 				agent: true,
+				date: "2026-09-04",
 				expectedPreferredCurrency: "EUR",
 				idempotencyKey: "transfer-key",
+				note: "Move funds",
 			},
 			name: "cli/v1/accounts:transfer",
 		});
@@ -598,6 +609,37 @@ describe("Phase 6 account mutation commands", () => {
 				fromTransaction: { id: "transaction-transfer-out" },
 				id: "transfer-1",
 				toTransaction: { id: "transaction-transfer-in" },
+			},
+			meta: { dateSource: "explicit", dryRun: false, timezone: null },
+		});
+	});
+
+	it("asks for an explicit transfer date when no machine timezone is available", async () => {
+		const testRuntime = createTestRuntime();
+		testRuntime.runtime.timeZone = () => undefined;
+		const exitCode = await runCli(
+			[
+				"accounts",
+				"transfer",
+				"--from-account",
+				"Daily Wallet",
+				"--to-account",
+				"Savings",
+				"--amount",
+				"300",
+				"--dry-run",
+				"--json",
+			],
+			testRuntime.runtime
+		);
+
+		expect(exitCode).toBe(CLI_EXIT_CODE.invalidInput);
+		expect(testRuntime.calls).toEqual([]);
+		expect(JSON.parse(testRuntime.getStdout())).toMatchObject({
+			error: {
+				code: "INVALID_INPUT",
+				message:
+					"Unable to detect the local timezone; provide --date YYYY-MM-DD",
 			},
 		});
 	});

@@ -1039,6 +1039,7 @@ export const runAccountTransfer = async (
 		);
 	}
 	const defaultDate = resolveCommandDate({
+		explicitDate: options.date,
 		now: runtime.now,
 		timeZone: runtime.timeZone,
 	});

@@ -235,7 +235,13 @@ export const revalidateHighImpact = async (
 			ctx,
 			user,
 			parseHighImpactCommand(operation.input),
-			operation.createdAt
+			operation.createdAt,
+			{
+				// Reproduce old disclosure text only; the full fresh snapshot must still match.
+				legacyTransferCopy:
+					stored.data.operation === "transfer" &&
+					stored.data.effects.length === 1,
+			}
 		);
 	} catch (error) {
 		if (knownHighImpactFailure(error)) {
@@ -286,7 +292,7 @@ const requireOriginalBrowserConnection = async (
 	}
 	const user = await ctx.db.get(userId);
 	const client = await ctx.db.get(connection.clientId);
-	if (!(user && client && client.name.trim()) || client.name.length > 200) {
+	if (!(user && client?.name.trim()) || client.name.length > 200) {
 		return rejectHighImpact("RESOURCE_NOT_FOUND");
 	}
 	return { connectionName: client.name, user };

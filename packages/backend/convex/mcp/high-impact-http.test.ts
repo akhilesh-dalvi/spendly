@@ -11,11 +11,21 @@ import { forEachSequential } from "../lib/async";
 import schema from "../schema";
 import { modules } from "../test.setup";
 import {
+	accountWriteBatchResultSchema,
+	accountWriteReceiptSchema,
+} from "./accountWriteContracts";
+import {
 	highImpactApprovalViewSchema,
 	highImpactBatchResultSchema,
 	highImpactReceiptSchema,
 	highImpactStatusReceiptSchema,
 } from "./highImpactContracts";
+import {
+	highImpactPreparedStamp,
+	highImpactSnapshot,
+} from "./highImpactOperationHelpers";
+import { resolveHighImpact } from "./highImpactResolutionHelpers";
+import { parseHighImpactCommand } from "./highImpactValidationHelpers";
 import { cleanupExpiredRef } from "./maintenance";
 import { sha256 } from "./oauth";
 import { defaultPermissions } from "./permissionContracts";
@@ -309,6 +319,80 @@ const commit = async (client: Client, operationId: string) =>
 			})
 		).structuredContent
 	).results[0];
+const status = async (client: Client, operationId: string) =>
+	highImpactReceiptSchema.parse(
+		(
+			await client.callTool({
+				arguments: { operationId },
+				name: "spendly_high_impact_operation_status",
+			})
+		).structuredContent
+	);
+
+const openInrAccount = async (
+	client: Client,
+	accountTypeId: string,
+	name: string,
+	startingBalance: number
+) => {
+	const { operationId } = accountWriteReceiptSchema.parse(
+		(
+			await client.callTool({
+				arguments: {
+					accountTypeId,
+					currency: "INR",
+					date: "2026-01-02",
+					name,
+					operation: "create_account",
+					startingBalance,
+				},
+				name: "spendly_prepare_account_operation",
+			})
+		).structuredContent
+	);
+	const { results } = accountWriteBatchResultSchema.parse(
+		(
+			await client.callTool({
+				arguments: { operationIds: [operationId] },
+				name: "spendly_commit_account_operations",
+			})
+		).structuredContent
+	);
+	const [result] = results;
+	if (result?.state !== "committed" || !result.result?.entityId) {
+		throw new Error("Expected an account with recorded opening money");
+	}
+	return result.result.entityId;
+};
+
+const transferInput = (f: Awaited<ReturnType<typeof fixture>>) => ({
+	amount: 0.4,
+	date: "2026-01-05",
+	expectedFromRevision: 1,
+	expectedToRevision: 1,
+	fromAccountId: f.activeAccountId,
+	operation: "transfer",
+	toAccountId: f.toAccountId,
+});
+
+const setBalancePolicy = async (
+	f: Awaited<ReturnType<typeof fixture>>,
+	balances: "allow" | "review" | "blocked"
+) => {
+	const connection = await f.t.run(async ({ db }) => {
+		const rows = await db.query("mcp_connections").collect();
+		return rows.find((row) => row.scopes.includes("spendly:high-impact"));
+	});
+	if (!connection) {
+		throw new Error("Missing fixture connection");
+	}
+	await f.web.mutation(api.mcp.connections.updatePermissions, {
+		connectionId: connection._id,
+		expectedRevision: 1,
+		permissions: { ...defaultPermissions("full"), balances },
+	});
+};
+
 describe("Phase 8 trusted approval and high-impact SDK", () => {
 	it("returns in-chat authorization without an approval URL and enforces later blocking over HTTP", async () => {
 		const f = await fixture();
@@ -883,6 +967,320 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 				expect(await commit(client, receipt.operationId)).toMatchObject({
 					state: "committed",
 				});
+			} finally {
+				await client.close();
+			}
+		}
+	);
+
+	it("records the approved 300 INR transfer once, with both ledger links and the chosen date and note", async () => {
+		const f = await fixture();
+		const client = await f.connect("high");
+		try {
+			const cashId = await openInrAccount(client, f.typeId, "Cash", 1000);
+			const savingsId = await openInrAccount(client, f.typeId, "Savings", 200);
+			const readLedger = () => f.web.query(api.accounts.listTransactions, {});
+			const originalLedger = await readLedger();
+			const receipt = await prepare(client, {
+				...transferInput(f),
+				amount: 300,
+				fromAccountId: cashId,
+				note: "Move to savings",
+				toAccountId: savingsId,
+			});
+			expect(receipt.proposal).toMatchObject({
+				balances: [
+					{
+						accountId: cashId,
+						after: 700,
+						before: 1000,
+						currency: "INR",
+						delta: -300,
+					},
+					{
+						accountId: savingsId,
+						after: 500,
+						before: 200,
+						currency: "INR",
+						delta: 300,
+					},
+				],
+				date: "2026-01-05",
+				note: "Move to savings",
+				warnings: [],
+			});
+			const { operationId } = receipt;
+			expect(await commit(client, operationId)).toMatchObject({
+				errorCode: "APPROVAL_REQUIRED",
+				state: "prepared",
+			});
+			expect(await readLedger()).toEqual(originalLedger);
+			const view = await f.approveOperation(operationId);
+			expect(view.proposal).toEqual(receipt.proposal);
+			expect(view.proposal.effects.join(" ")).toContain(
+				"A backdated transfer adjusts current balances; it does not reconstruct balances on that date."
+			);
+			const saved = await commit(client, operationId);
+			expect(saved).toEqual({
+				errorCode: null,
+				operationId,
+				state: "committed",
+			});
+			const recovered = await status(client, operationId);
+			expect(recovered.proposal).toEqual(receipt.proposal);
+			expect(recovered.state).toBe("committed");
+			expect(await commit(client, operationId)).toEqual(saved);
+			expect(await status(client, operationId)).toEqual(recovered);
+			const { result } = recovered;
+			expect(result?.ledgerTransactionIds).toHaveLength(2);
+			expect(result?.transferId).toEqual(expect.any(String));
+			const ledger = await readLedger();
+			const signedEffects = result?.ledgerTransactionIds.map((id) =>
+				ledger.find(({ _id }) => _id === id)
+			);
+			const common = {
+				currencySnapshot: "INR",
+				date: "2026-01-05",
+				note: "Move to savings",
+				source: "mcp",
+				transferId: result?.transferId,
+			};
+			expect(signedEffects).toMatchObject([
+				{
+					...common,
+					accountId: cashId,
+					amount: -300,
+					balanceAfter: 700,
+					type: "transfer_out",
+				},
+				{
+					...common,
+					accountId: savingsId,
+					amount: 300,
+					balanceAfter: 500,
+					type: "transfer_in",
+				},
+			]);
+			expect(
+				ledger.filter(({ _id }) => !result?.ledgerTransactionIds.includes(_id))
+			).toEqual(originalLedger);
+			const accounts = await f.web.query(api.accounts.list, {});
+			expect(accounts.find(({ _id }) => _id === cashId)).toMatchObject({
+				currentBalance: 700,
+				startingBalance: 1000,
+			});
+			expect(accounts.find(({ _id }) => _id === savingsId)).toMatchObject({
+				currentBalance: 500,
+				startingBalance: 200,
+			});
+			const summary = await f.web.query(api.accounts.getSummary);
+			expect(
+				summary.accounts
+					.filter(({ isDefault }) => isDefault)
+					.map(({ _id }) => _id)
+			).toEqual([f.activeAccountId]);
+			expect(
+				await f.t.run(
+					async ({ db }) => await db.query("account_transfers").collect()
+				)
+			).toMatchObject([
+				{
+					_id: result?.transferId,
+					amount: 300,
+					date: "2026-01-05",
+					fromAccountId: cashId,
+					note: "Move to savings",
+					source: "mcp",
+					toAccountId: savingsId,
+				},
+			]);
+		} finally {
+			await client.close();
+		}
+	});
+
+	it.each(["allow", "review", "blocked"] as const)(
+		"uses the saved %s policy for a transfer that leaves a negative balance",
+		async (mode) => {
+			const f = await fixture();
+			await setBalancePolicy(f, mode);
+			const client = await f.connect("high");
+			try {
+				expect(client.getInstructions()).toContain(
+					"Follow the receipt approvalMode"
+				);
+				expect(client.getInstructions()).not.toContain(
+					"scope AND a short-lived single-use approval"
+				);
+				const response = await client.callTool({
+					arguments: transferInput(f),
+					name: "spendly_prepare_high_impact_operation",
+				});
+				if (mode === "blocked") {
+					expect(response.isError).toBe(true);
+					expect(response.structuredContent).toMatchObject({
+						code: "HIGH_IMPACT_PERMISSION_REQUIRED",
+					});
+					expect(
+						await f.t.run(
+							async ({ db }) => await db.query("account_transfers").collect()
+						)
+					).toEqual([]);
+					return;
+				}
+				const { approvalUrl, receipt } = z
+					.strictObject({
+						approvalUrl: z.string().url().optional(),
+						receipt: highImpactReceiptSchema,
+					})
+					.parse(response.structuredContent);
+				expect(receipt).toMatchObject({
+					approvalMode: mode,
+					proposal: {
+						balances: [{ after: -0.1, currency: "USD" }, { after: 0.6 }],
+						note: null,
+						warnings: [
+							{
+								code: "NEGATIVE_BALANCE",
+								message: expect.stringContaining("saved approval setting"),
+							},
+						],
+					},
+				});
+				if (mode === "review") {
+					expect(approvalUrl).toBe(
+						`https://spendly.test/mcp/approve/${receipt.operationId}`
+					);
+					expect(await commit(client, receipt.operationId)).toMatchObject({
+						errorCode: "APPROVAL_REQUIRED",
+					});
+					await f.approveOperation(receipt.operationId);
+				} else {
+					expect(approvalUrl).toBeUndefined();
+				}
+				expect(await commit(client, receipt.operationId)).toMatchObject({
+					state: "committed",
+				});
+			} finally {
+				await client.close();
+			}
+		}
+	);
+
+	it("can still approve and recover a transfer prepared with the old disclosure", async () => {
+		const f = await fixture();
+		const client = await f.connect("high");
+		try {
+			const { operationId } = await prepare(client, transferInput(f));
+			// Model a persisted pre-change receipt without changing its inputs or financial evidence.
+			await f.t.run(async (ctx) => {
+				const user = await ctx.db.get(f.userId);
+				const operation = await ctx.db
+					.query("mcp_high_impact_operations")
+					.withIndex("by_operationId", (q) => q.eq("operationId", operationId))
+					.unique();
+				if (!(user && operation)) {
+					throw new Error("Missing prepared transfer or owner fixture");
+				}
+				const legacy = await resolveHighImpact(
+					ctx,
+					user,
+					parseHighImpactCommand(operation.input),
+					operation.createdAt,
+					{
+						legacyTransferCopy: true,
+					}
+				);
+				const previous = {
+					...operation,
+					proposal: legacy.proposal,
+					snapshotHash: await highImpactSnapshot(
+						f.userId,
+						operation.connectionId,
+						legacy.fingerprint
+					),
+				};
+				await ctx.db.patch(operation._id, {
+					preparedFingerprint: await highImpactPreparedStamp(previous),
+					proposal: previous.proposal,
+					snapshotHash: previous.snapshotHash,
+				});
+			});
+			expect(await commit(client, operationId)).toMatchObject({
+				errorCode: "APPROVAL_REQUIRED",
+			});
+			const view = await f.approveOperation(operationId);
+			expect(view.proposal.effects).toHaveLength(1);
+			expect(view.proposal.warnings[0]?.message).toBe(
+				"The listed signed resulting balance is negative. Review and explicitly approve this exact effect in the browser."
+			);
+			const committed = await commit(client, operationId);
+			expect(committed).toMatchObject({ state: "committed" });
+			expect(await status(client, operationId)).toMatchObject({
+				proposal: view.proposal,
+				state: "committed",
+			});
+			expect(await commit(client, operationId)).toEqual(committed);
+			expect(
+				await f.t.run(
+					async ({ db }) => await db.query("account_transfers").collect()
+				)
+			).toHaveLength(1);
+		} finally {
+			await client.close();
+		}
+	});
+
+	it.each(["Web source", "CLI destination"] as const)(
+		"rejects the same approved transfer after a native %s balance change",
+		async (side) => {
+			const f = await fixture();
+			const client = await f.connect("high");
+			try {
+				const { operationId } = await prepare(client, transferInput(f));
+				await f.approveOperation(operationId);
+				const adjustment = { date: "2026-01-06", newBalance: 0.9 };
+				if (side === "Web source") {
+					await f.web.mutation(api.accounts.updateBalance, {
+						...adjustment,
+						accountId: f.activeAccountId,
+					});
+				} else {
+					await f.web.mutation(api.cli.v1.accounts.adjustBalance, {
+						...adjustment,
+						accountId: f.toAccountId,
+						expectedPreferredCurrency: "USD",
+						expectedRevision: 1,
+						idempotencyKey: "adjust-destination",
+					});
+				}
+				const accountsAfterNative = await f.web.query(api.accounts.list, {});
+				const ledgerAfterNative = await f.web.query(
+					api.accounts.listTransactions,
+					{}
+				);
+				const failed = await commit(client, operationId);
+				expect(failed).toEqual({
+					errorCode: "REVISION_CONFLICT",
+					operationId,
+					state: "failed",
+				});
+				expect(await status(client, operationId)).toMatchObject({
+					...failed,
+					result: null,
+				});
+				expect(await commit(client, operationId)).toEqual(failed);
+				expect(await f.web.query(api.accounts.list, {})).toEqual(
+					accountsAfterNative
+				);
+				expect(await f.web.query(api.accounts.listTransactions, {})).toEqual(
+					ledgerAfterNative
+				);
+				expect(
+					await f.t.run(
+						async ({ db }) => await db.query("account_transfers").collect()
+					)
+				).toEqual([]);
 			} finally {
 				await client.close();
 			}
