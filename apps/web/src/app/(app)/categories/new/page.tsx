@@ -2,7 +2,7 @@
 
 import type { Id } from "@spendly/backend/convex/_generated/dataModel";
 import { ChevronLeft } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { redirect, useRouter, useSearchParams } from "next/navigation";
 import { useCallback } from "react";
 import { CategoryForm } from "@/components/category-form";
 import { Button } from "@/components/ui/button";
@@ -19,11 +19,13 @@ export default function NewCategoryPage() {
 	const searchParams = useSearchParams();
 	const cycleId = searchParams.get("id") as Id<"expense_cycles">;
 	const goBack = useCallback(() => router.back(), [router]);
-	const handleSuccess = useCallback(() => router.push("/dashboard"), [router]);
+	const handleSuccess = useCallback(
+		() => router.push(`/cycles/${cycleId}`),
+		[router, cycleId]
+	);
 
 	if (!cycleId) {
-		router.push("/dashboard");
-		return null;
+		redirect("/cycles");
 	}
 
 	return (

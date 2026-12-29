@@ -83,7 +83,11 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.query.mockImplementation(
 		(reference: Parameters<typeof getFunctionName>[0]) =>
-			getFunctionName(reference) === "categories:listTypes" ? types : previous
+			({
+				"categories:list": [{ _id: categoryId, name: "Travel" }],
+				"categories:listPreviousCycleUnused": previous,
+				"categories:listTypes": types,
+			})[getFunctionName(reference)]
 	);
 	mocks.create.mockResolvedValue({ _id: categoryId });
 	mocks.update.mockResolvedValue(undefined);
@@ -169,11 +173,11 @@ describe("CategoryForm", () => {
 		await user.clear(names()[0]);
 		await user.type(names()[0], "Groceries");
 		fireEvent.change(amounts()[0], { target: { value: "125.50" } });
-		expect(amounts()[0]).toHaveValue("125.5");
+		expect(amounts()[0]).toHaveValue("125.50");
 		fireEvent.change(amounts()[0], { target: { value: "125.555" } });
-		expect(amounts()[0]).toHaveValue("125.5");
+		expect(amounts()[0]).toHaveValue("125.50");
 		fireEvent.change(amounts()[0], { target: { value: "-10" } });
-		expect(amounts()[0]).toHaveValue("125.5");
+		expect(amounts()[0]).toHaveValue("125.50");
 		await user.click(typeSelects()[0]);
 		await user.click(screen.getByRole("option", { name: "Needs" }));
 		await user.click(screen.getByRole("combobox", { name: "Choose an icon" }));
@@ -206,20 +210,14 @@ describe("CategoryForm", () => {
 		await user.click(screen.getByRole("button", { name: "📦 Books" }));
 		expect(names()).toHaveLength(2);
 		expect(names()[1]).toHaveValue("Books");
-		expect(
-			screen.queryByText("Suggestions from previous cycle")
-		).not.toBeInTheDocument();
-		await user.click(screen.getByRole("button", { name: "Add Another Row" }));
-		expect(names()).toHaveLength(3);
-		// Row removal is currently an icon-only, unnamed control.
-		const emptyRow = names()[2].closest(".relative");
-		const remove = emptyRow?.querySelector<HTMLButtonElement>(
-			'button[type="button"]'
+		expect(screen.queryByText("From the last cycle")).not.toBeInTheDocument();
+		await user.click(
+			screen.getByRole("button", { name: "Add another category" })
 		);
-		if (!remove) {
-			throw new Error("Missing remove-row control");
-		}
-		await user.click(remove);
+		expect(names()).toHaveLength(3);
+		await user.click(
+			screen.getByRole("button", { name: "Remove this category" })
+		);
 		expect(names()).toHaveLength(2);
 		await user.click(screen.getByRole("button", { name: "Add Categories" }));
 		await waitFor(() =>
@@ -252,7 +250,9 @@ describe("CategoryForm", () => {
 		expect(
 			screen.queryByRole("button", { name: "🏠 Rent" })
 		).not.toBeInTheDocument();
-		await user.click(screen.getByRole("button", { name: "Add Another Row" }));
+		await user.click(
+			screen.getByRole("button", { name: "Add another category" })
+		);
 		fireEvent.change(amounts()[1], { target: { value: "20" } });
 		await user.click(screen.getByRole("button", { name: "📦 Books" }));
 		expect(names()).toHaveLength(3);
@@ -280,12 +280,9 @@ describe("CategoryForm", () => {
 			/>
 		);
 		expect(
-			screen.queryByRole("button", { name: "Add Another Row" })
+			screen.queryByRole("button", { name: "Add another category" })
 		).not.toBeInTheDocument();
-		expect(
-			screen.queryByText("Suggestions from previous cycle")
-		).not.toBeInTheDocument();
-		expect(screen.getByText("You spent $1100.00 in February")).toBeVisible();
+		expect(screen.queryByText("From the last cycle")).not.toBeInTheDocument();
 		await user.click(
 			screen.getByRole("button", { name: "Use last cycle ($1100.00)" })
 		);
@@ -298,14 +295,107 @@ describe("CategoryForm", () => {
 		await user.click(screen.getByRole("button", { name: "Save Changes" }));
 		await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());
 		expect(mocks.update).toHaveBeenCalledWith({
-			categoryTypeId: undefined,
+			categoryTypeId: null,
 			icon: "🏠",
 			id: categoryId,
 			name: "Housing",
-			plannedAmount: undefined,
+			plannedAmount: null,
 		});
 		expect(mocks.create).not.toHaveBeenCalled();
 		expect(mocks.success).toHaveBeenCalledWith("Category updated");
+	});
+
+	it("keeps the decimals of a typed planned amount", async () => {
+		const user = userEvent.setup();
+		render(<CategoryForm cycleId={cycleId} />);
+		await user.type(names()[0], "Snacks");
+		await user.type(amounts()[0], "9.05");
+		expect(amounts()[0]).toHaveValue("9.05");
+		await user.click(screen.getByRole("button", { name: "Add Category" }));
+		await waitFor(() =>
+			expect(mocks.create).toHaveBeenCalledWith(
+				expect.objectContaining({ name: "Snacks", plannedAmount: 9.05 })
+			)
+		);
+	});
+
+	it("skips a blank category and saves the rest", async () => {
+		const user = userEvent.setup();
+		render(<CategoryForm cycleId={cycleId} />);
+		await user.type(names()[0], " Snacks ");
+		await user.click(
+			screen.getByRole("button", { name: "Add another category" })
+		);
+		await user.click(screen.getByRole("button", { name: "Add Category" }));
+		await waitFor(() => expect(mocks.create).toHaveBeenCalledOnce());
+		expect(mocks.create).toHaveBeenCalledWith(
+			expect.objectContaining({ name: "Snacks" })
+		);
+	});
+
+	it("says which names are missing or already taken, until they change", async () => {
+		const user = userEvent.setup();
+		render(<CategoryForm cycleId={cycleId} />);
+		const addRow = () =>
+			user.click(screen.getByRole("button", { name: "Add another category" }));
+		await user.type(names()[0], "travel");
+		await addRow();
+		await user.type(names()[1], "Snacks");
+		await addRow();
+		await user.type(names()[2], "snacks");
+		await addRow();
+		await user.type(amounts()[3], "20");
+		await user.click(screen.getByRole("button", { name: "Add Categories" }));
+		expect(names()[0]).toHaveAccessibleDescription(
+			"This cycle already has travel."
+		);
+		expect(names()[1]).not.toHaveAccessibleDescription();
+		expect(names()[2]).toHaveAccessibleDescription(
+			"This cycle already has snacks."
+		);
+		expect(names()[3]).toHaveAccessibleDescription("Enter a name.");
+		expect(mocks.create).not.toHaveBeenCalled();
+		await user.type(names()[0], "s abroad");
+		expect(names()[0]).not.toHaveAccessibleDescription();
+	});
+
+	it("keeps its fields, and what is typed, while the page around it updates", () => {
+		const editor = () => (
+			<CategoryForm
+				categoryId={categoryId}
+				cycleId={cycleId}
+				defaultValues={{ icon: "🏠", name: "Rent" }}
+			/>
+		);
+		const { rerender } = render(editor());
+		const [field] = names();
+		rerender(editor());
+		expect(names()[0]).toBe(field);
+		fireEvent.change(field, { target: { value: "Housing" } });
+		rerender(editor());
+		expect(names()[0]).toHaveValue("Housing");
+	});
+
+	it("lets a category keep a name that another one shares", async () => {
+		const user = userEvent.setup();
+		render(
+			<CategoryForm
+				categoryId={categoryId}
+				cycleId={cycleId}
+				defaultValues={{ icon: "✈️", name: "Travel" }}
+			/>
+		);
+		await user.type(amounts()[0], "50");
+		await user.click(screen.getByRole("button", { name: "Save Changes" }));
+		await waitFor(() =>
+			expect(mocks.update).toHaveBeenCalledWith({
+				categoryTypeId: undefined,
+				icon: "✈️",
+				id: categoryId,
+				name: "Travel",
+				plannedAmount: 50,
+			})
+		);
 	});
 
 	it("disables saving while editing is pending and uses the selected uncolored type", async () => {
@@ -430,9 +520,7 @@ describe("CategoryForm", () => {
 			})
 		);
 		render(<CategoryForm cycleId={cycleId} />);
-		expect(
-			screen.queryByText("Suggestions from previous cycle")
-		).not.toBeInTheDocument();
+		expect(screen.queryByText("From the last cycle")).not.toBeInTheDocument();
 		await user.type(names()[0], "Travel");
 		await user.click(screen.getByRole("button", { name: "Add Category" }));
 		expect(screen.getByRole("button", { name: "Adding..." })).toBeDisabled();

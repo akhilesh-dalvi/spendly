@@ -4,13 +4,14 @@ import { api } from "@spendly/backend/convex/_generated/api";
 import type { Doc, Id } from "@spendly/backend/convex/_generated/dataModel";
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery } from "convex/react";
-import { AlertCircle, Loader2, Plus, Save, X } from "lucide-react";
+import { AlertCircle, Plus, Save, X } from "lucide-react";
 import { useCallback, useId, useState } from "react";
 import { toast } from "sonner";
-import { z } from "zod";
 import { CategoryTypeModal } from "@/components/category-type-modal";
 import { EmojiPicker } from "@/components/emoji-picker";
+import { SubmitButton } from "@/components/submit-button";
 import { Button } from "@/components/ui/button";
+import { CurrencyInput } from "@/components/ui/currency-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -20,18 +21,8 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-
 import { useCurrency } from "@/hooks/use-currency";
-import { getCurrencySymbol } from "@/lib/currencies";
-
-const categorySchema = z.object({
-	categoryTypeId: z.string().optional(),
-	icon: z.string().optional(),
-	name: z.string().min(1, "Name is required"),
-	plannedAmount: z.number().min(0).optional(),
-});
-
-const AMOUNT_REGEX = /^\d*\.?\d{0,2}$/;
+import { cn } from "@/lib/utils";
 
 interface CategoryFormProps {
 	categoryId?: Id<"categories">;
@@ -49,78 +40,100 @@ interface CategoryFormProps {
 	onSuccess?: () => void;
 }
 
-interface CategoryNameErrors {
-	categories?: Array<{
-		name?: string[];
-	}>;
-}
-
 const createCategoryRow = (
 	values?: Partial<{
 		name: string;
 		categoryTypeId: string;
 		plannedAmount: number;
 		icon: string;
-	}>
+	}>,
+	clientId: string = crypto.randomUUID()
 ) => ({
 	categoryTypeId: values?.categoryTypeId ?? "",
-	clientId: crypto.randomUUID(),
+	clientId,
 	icon: values?.icon ?? "📦",
 	name: values?.name ?? "",
 	plannedAmount: values?.plannedAmount,
 });
 
-const getCategoryNameErrors = (
-	error: unknown,
-	index: number
-): string[] | undefined => {
-	if (!error || typeof error !== "object" || !("categories" in error)) {
-		return undefined;
-	}
+type CategoryRow = ReturnType<typeof createCategoryRow>;
 
-	const { categories } = error as CategoryNameErrors;
-	return categories?.[index]?.name;
-};
+const normalizeName = (name: string) => name.trim().toLowerCase();
+
+const isBlankRow = (row: CategoryRow) =>
+	!(row.name.trim() || row.categoryTypeId) && row.plannedAmount === undefined;
+
+/** What is wrong with each row's name, by the row's id. */
+function getNameErrors(rows: CategoryRow[], takenNames: string[]) {
+	const taken = new Set(takenNames);
+	const errors: Record<string, string> = {};
+	for (const row of rows) {
+		const name = normalizeName(row.name);
+		if (!name) {
+			errors[row.clientId] = "Enter a name.";
+		} else if (taken.has(name)) {
+			errors[row.clientId] = `This cycle already has ${row.name.trim()}.`;
+		}
+		taken.add(name);
+	}
+	return errors;
+}
+
+const getAddLabel = (rows: CategoryRow[]) =>
+	rows.filter(({ name }) => name.trim()).length > 1
+		? "Add Categories"
+		: "Add Category";
+
+/** What to save of an existing category; null takes away what it had. */
+function getChanges(
+	row: CategoryRow,
+	saved: CategoryFormProps["defaultValues"]
+) {
+	const typeId = row.categoryTypeId as Id<"category_types"> | "";
+	return {
+		categoryTypeId: typeId || (saved?.categoryTypeId ? null : undefined),
+		icon: row.icon,
+		name: row.name.trim(),
+		plannedAmount:
+			row.plannedAmount ??
+			(saved?.plannedAmount === undefined ? undefined : null),
+	};
+}
 
 interface CategoryRowFieldsProps {
 	autoFocus: boolean;
 	canRemove: boolean;
-	category: ReturnType<typeof createCategoryRow>;
-	categoryNameErrors?: string[];
+	category: CategoryRow;
 	categoryTypes: Doc<"category_types">[] | undefined;
 	historicalSpent?: CategoryFormProps["historicalSpent"];
 	index: number;
+	nameError?: string;
 	onRemove: (id: string) => void;
-	onUpdate: (
-		id: string,
-		updates: Partial<ReturnType<typeof createCategoryRow>>
-	) => void;
+	onUpdate: (id: string, updates: Partial<CategoryRow>) => void;
 	setTypeDialogIndex: (index: number | null) => void;
 	typeDialogIndex: number | null;
 }
 
 function CategoryRowFields({
 	category,
-	categoryNameErrors,
 	categoryTypes,
 	canRemove,
 	autoFocus,
 	index,
 	historicalSpent,
+	nameError,
 	typeDialogIndex,
 	setTypeDialogIndex,
 	onUpdate,
 	onRemove,
 }: CategoryRowFieldsProps) {
 	const { currency, format: formatCurrency } = useCurrency();
-	const currencySymbol = getCurrencySymbol(currency);
 	const iconId = useId();
 	const nameId = useId();
 	const typeId = useId();
 	const plannedAmountId = useId();
 	const update = useCallback(
-		(updates: Partial<ReturnType<typeof createCategoryRow>>) =>
-			onUpdate(category.clientId, updates),
+		(updates: Partial<CategoryRow>) => onUpdate(category.clientId, updates),
 		[onUpdate, category.clientId]
 	);
 	const remove = useCallback(
@@ -155,28 +168,27 @@ function CategoryRowFields({
 		}
 	}, [update, historicalSpent]);
 	const changeAmount = useCallback(
-		(event: React.ChangeEvent<HTMLInputElement>) => {
-			const { value } = event.target;
-			if (value === "" || AMOUNT_REGEX.test(value)) {
-				update({ plannedAmount: value === "" ? undefined : Number(value) });
-			}
-		},
+		(plannedAmount: number | undefined) => update({ plannedAmount }),
 		[update]
 	);
 	return (
 		<div
-			className="relative space-y-6 rounded-xl border bg-card p-4 shadow-sm"
-			key={category.clientId}
+			className={cn(
+				"relative flex flex-col gap-5",
+				// One category needs no frame to tell it from another.
+				canRemove && "rounded-xl border p-4"
+			)}
 		>
 			{Boolean(canRemove) && (
 				<Button
-					className="absolute top-2 right-2 h-8 w-8 text-muted-foreground hover:text-destructive"
+					aria-label={`Remove ${category.name.trim() || "this category"}`}
+					className="absolute top-2 right-2 text-muted-foreground"
 					onClick={remove}
-					size="icon"
+					size="icon-sm"
 					type="button"
 					variant="ghost"
 				>
-					<X className="h-4 w-4" />
+					<X />
 				</Button>
 			)}
 
@@ -193,16 +205,22 @@ function CategoryRowFields({
 				<div className="flex-1 space-y-2">
 					<Label htmlFor={nameId}>Name</Label>
 					<Input
+						aria-describedby={nameError ? `${nameId}-error` : undefined}
+						aria-invalid={nameError !== undefined}
 						autoFocus={autoFocus}
 						id={nameId}
 						onChange={changeName}
 						placeholder="Category name"
 						value={category.name}
 					/>
-					{categoryNameErrors !== undefined && (
-						<p className="flex items-center gap-1 text-destructive text-sm">
-							<AlertCircle className="h-3 w-3" />
-							{categoryNameErrors.join(", ")}
+					{nameError === undefined ? null : (
+						<p
+							className="flex items-center gap-1 text-destructive text-sm"
+							id={`${nameId}-error`}
+							role="alert"
+						>
+							<AlertCircle className="size-3" />
+							{nameError}
 						</p>
 					)}
 				</div>
@@ -268,41 +286,17 @@ function CategoryRowFields({
 						</button>
 					)}
 				</div>
-				<div className="relative">
-					<span
-						aria-hidden="true"
-						className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted-foreground text-sm"
-					>
-						{currencySymbol}
-					</span>
-					<span className="sr-only" id={`${plannedAmountId}-currency`}>
-						Planned amount in {currency}
-					</span>
-					<Input
-						aria-describedby={`${plannedAmountId}-currency`}
-						className={
-							currencySymbol.length > 1
-								? "pl-11 tabular-nums"
-								: "pl-7 tabular-nums"
-						}
-						id={plannedAmountId}
-						inputMode="decimal"
-						onChange={changeAmount}
-						placeholder="0.00"
-						type="text"
-						value={
-							category.plannedAmount === undefined
-								? ""
-								: category.plannedAmount.toString()
-						}
-					/>
-				</div>
-				{historicalSpent && index === 0 && (
-					<p className="px-1 text-[10px] text-muted-foreground/60 italic">
-						You spent {formatCurrency(historicalSpent.amount)} in{" "}
-						{historicalSpent.cycleName}
-					</p>
-				)}
+				<span className="sr-only" id={`${plannedAmountId}-currency`}>
+					Planned amount in {currency}
+				</span>
+				<CurrencyInput
+					aria-describedby={`${plannedAmountId}-currency`}
+					currency={currency}
+					id={plannedAmountId}
+					onChange={changeAmount}
+					placeholder="0.00"
+					value={category.plannedAmount}
+				/>
 			</div>
 		</div>
 	);
@@ -328,6 +322,36 @@ function CategorySuggestion({
 	);
 }
 
+/** What the last cycle had and this one does not, one tap away. */
+function CategorySuggestions({
+	added,
+	onAdd,
+	previous,
+}: {
+	added: CategoryRow[];
+	onAdd: (category: Doc<"categories">) => void;
+	previous: Doc<"categories">[] | undefined;
+}) {
+	const addedNames = new Set(added.map(({ name }) => normalizeName(name)));
+	const suggestions = (previous ?? []).filter(
+		({ name }) => !addedNames.has(normalizeName(name))
+	);
+	return suggestions.length > 0 ? (
+		<div className="flex flex-col gap-3">
+			<p className="font-medium text-sm">From the last cycle</p>
+			<div className="flex flex-wrap gap-2">
+				{suggestions.map((category) => (
+					<CategorySuggestion
+						category={category}
+						key={category._id}
+						onAdd={onAdd}
+					/>
+				))}
+			</div>
+		</div>
+	) : null;
+}
+
 export function CategoryForm({
 	cycleId,
 	onSuccess,
@@ -342,32 +366,43 @@ export function CategoryForm({
 		api.categories.listPreviousCycleUnused,
 		{ currentCycleId: cycleId }
 	);
+	const cycleCategories = useQuery(api.categories.list, { cycleId });
 	const isEditing = Boolean(categoryId);
+	// A new id on every render would replace the fields someone is typing in.
+	const [firstRowId] = useState(() => crypto.randomUUID());
+	const [nameErrors, setNameErrors] = useState<Record<string, string>>({});
 	const [typeDialogIndex, setTypeDialogIndex] = useState<number | null>(null);
 
 	const form = useForm({
 		defaultValues: {
-			categories: [createCategoryRow(defaultValues)],
+			categories: [createCategoryRow(defaultValues, firstRowId)],
 		},
 		onSubmit: async ({ value }) => {
+			const rows = value.categories.filter((row) => !isBlankRow(row));
+			const savedName = normalizeName(defaultValues?.name ?? "");
+			const errors = getNameErrors(
+				rows,
+				(cycleCategories ?? [])
+					.map(({ name }) => normalizeName(name))
+					// Keeping its name is fine, even if another category shares it.
+					.filter((name) => !(isEditing && name === savedName))
+			);
+			setNameErrors(errors);
+			if (Object.keys(errors).length > 0) {
+				return;
+			}
 			try {
 				if (isEditing && categoryId) {
-					const [val] = value.categories;
-					const resolvedTypeId = val.categoryTypeId
-						? (val.categoryTypeId as Id<"category_types">)
-						: undefined;
+					const [val] = rows;
 
 					await updateCategory({
-						categoryTypeId: resolvedTypeId,
-						icon: val.icon,
 						id: categoryId,
-						name: val.name,
-						plannedAmount: val.plannedAmount,
+						...getChanges(val, defaultValues),
 					});
 					toast.success("Category updated");
 				} else {
 					await Promise.all(
-						value.categories.map((val) => {
+						rows.map((val) => {
 							const resolvedTypeId = val.categoryTypeId
 								? (val.categoryTypeId as Id<"category_types">)
 								: undefined;
@@ -375,13 +410,13 @@ export function CategoryForm({
 								categoryTypeId: resolvedTypeId,
 								cycleId,
 								icon: val.icon,
-								name: val.name,
+								name: val.name.trim(),
 								plannedAmount: val.plannedAmount,
 							});
 						})
 					);
 					toast.success(
-						value.categories.length > 1
+						rows.length > 1
 							? "Categories added successfully"
 							: "Category added successfully"
 					);
@@ -396,16 +431,6 @@ export function CategoryForm({
 				);
 			}
 		},
-		validators: {
-			onChange: ({ value }) => {
-				const result = z
-					.object({ categories: z.array(categorySchema.partial()) })
-					.safeParse(value);
-				if (!result.success) {
-					return result.error.flatten().fieldErrors;
-				}
-			},
-		},
 	});
 
 	const handleSubmit = useCallback(
@@ -419,10 +444,10 @@ export function CategoryForm({
 		[form]
 	);
 	const updateRow = useCallback(
-		(
-			clientId: string,
-			updates: Partial<ReturnType<typeof createCategoryRow>>
-		) => {
+		(clientId: string, updates: Partial<CategoryRow>) => {
+			if ("name" in updates) {
+				setNameErrors(({ [clientId]: _fixed, ...others }) => others);
+			}
 			form.setFieldValue("categories", (rows) =>
 				rows.map((row) =>
 					row.clientId === clientId ? { ...row, ...updates } : row
@@ -471,7 +496,7 @@ export function CategoryForm({
 	const selectSubmission = useCallback(
 		(state: {
 			isSubmitting: boolean;
-			values: { categories: ReturnType<typeof createCategoryRow>[] };
+			values: { categories: CategoryRow[] };
 		}) => ({ isSubmitting: state.isSubmitting, values: state.values }),
 		[]
 	);
@@ -481,30 +506,23 @@ export function CategoryForm({
 			<form className="space-y-6" onSubmit={handleSubmit}>
 				<form.Field name="categories">
 					{(field) => (
-						<div className="max-h-[50vh] space-y-6 overflow-y-auto p-1">
-							{field.state.value.map((category, index) => {
-								const categoryNameErrors = getCategoryNameErrors(
-									field.state.meta.errors[0],
-									index
-								);
-
-								return (
-									<CategoryRowFields
-										autoFocus={index === field.state.value.length - 1}
-										canRemove={!isEditing && field.state.value.length > 1}
-										category={category}
-										categoryNameErrors={categoryNameErrors}
-										categoryTypes={categoryTypes}
-										historicalSpent={historicalSpent}
-										index={index}
-										key={category.clientId}
-										onRemove={removeRow}
-										onUpdate={updateRow}
-										setTypeDialogIndex={setTypeDialogIndex}
-										typeDialogIndex={typeDialogIndex}
-									/>
-								);
-							})}
+						<div className="flex flex-col gap-4">
+							{field.state.value.map((category, index) => (
+								<CategoryRowFields
+									autoFocus={index === field.state.value.length - 1}
+									canRemove={!isEditing && field.state.value.length > 1}
+									category={category}
+									categoryTypes={categoryTypes}
+									historicalSpent={historicalSpent}
+									index={index}
+									key={category.clientId}
+									nameError={nameErrors[category.clientId]}
+									onRemove={removeRow}
+									onUpdate={updateRow}
+									setTypeDialogIndex={setTypeDialogIndex}
+									typeDialogIndex={typeDialogIndex}
+								/>
+							))}
 
 							{!isEditing && (
 								<Button
@@ -514,7 +532,7 @@ export function CategoryForm({
 									variant="outline"
 								>
 									<Plus className="mr-2 h-4 w-4" />
-									Add Another Row
+									Add another category
 								</Button>
 							)}
 						</div>
@@ -522,81 +540,24 @@ export function CategoryForm({
 				</form.Field>
 
 				<form.Subscribe selector={selectSubmission}>
-					{({ values, isSubmitting }) => {
-						const { categories } = values;
-						const categoriesWithNames = categories.filter(
-							(c) => c.name && c.name.trim().length > 0
-						);
-						const hasValidCategory = categoriesWithNames.length > 0;
-
-						return (
-							<>
-								{!isEditing &&
-									previousCycleCategories &&
-									previousCycleCategories.some(
-										(cat) =>
-											!categories.some(
-												(c) =>
-													c.name &&
-													c.name.trim().toLowerCase() ===
-														cat.name.trim().toLowerCase()
-											)
-									) && (
-										<div className="space-y-3">
-											<p className="flex select-none items-center gap-2 font-medium text-muted-foreground text-xs">
-												Suggestions from previous cycle
-											</p>
-											<div className="flex flex-wrap gap-2">
-												{previousCycleCategories
-													.filter(
-														(cat) =>
-															!categories.some(
-																(c) =>
-																	c.name &&
-																	c.name.trim().toLowerCase() ===
-																		cat.name.trim().toLowerCase()
-															)
-													)
-													.map((cat) => (
-														<CategorySuggestion
-															category={cat}
-															key={cat._id}
-															onAdd={addSuggestion}
-														/>
-													))}
-											</div>
-										</div>
-									)}
-
-								<Button
-									className="w-full"
-									disabled={isSubmitting || !hasValidCategory}
-									size="lg"
-									type="submit"
-								>
-									{isSubmitting ? (
-										<>
-											<Loader2 className="mr-2 h-4 w-4 animate-spin" />
-											{isEditing ? "Saving..." : "Adding..."}
-										</>
-									) : (
-										<>
-											{isEditing ? (
-												<Save className="mr-2 h-4 w-4" />
-											) : (
-												<Plus className="mr-2 h-4 w-4" />
-											)}
-											{isEditing
-												? "Save Changes"
-												: `Add Categor${
-														categoriesWithNames.length > 1 ? "ies" : "y"
-													}`}
-										</>
-									)}
-								</Button>
-							</>
-						);
-					}}
+					{({ values: { categories }, isSubmitting }) => (
+						<>
+							{isEditing ? null : (
+								<CategorySuggestions
+									added={categories}
+									onAdd={addSuggestion}
+									previous={previousCycleCategories}
+								/>
+							)}
+							<SubmitButton
+								busyLabel={isEditing ? "Saving..." : "Adding..."}
+								icon={isEditing ? Save : Plus}
+								isDisabled={!categories.some(({ name }) => name.trim())}
+								isSubmitting={isSubmitting}
+								label={isEditing ? "Save Changes" : getAddLabel(categories)}
+							/>
+						</>
+					)}
 				</form.Subscribe>
 			</form>
 		</div>
