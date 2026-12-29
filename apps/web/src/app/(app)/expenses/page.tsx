@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SearchInput } from "@/components/ui/search-input";
 import { useSavedSearch } from "@/hooks/use-saved-search";
-import { exclusiveExpenseEndDate, expenseDateRangeError } from "./date-range";
+import { dateRangeError, exclusiveEndDate } from "@/lib/date-range";
 import {
 	type AccountFilterOption,
 	ExpenseFilters,
@@ -84,8 +84,8 @@ function getExpenseQueryArgs(
 	if (filters.from) {
 		args.startDate = filters.from;
 	}
-	if (filters.through && !expenseDateRangeError(filters)) {
-		args.endDate = exclusiveExpenseEndDate(filters.through);
+	if (filters.through && !dateRangeError(filters)) {
+		args.endDate = exclusiveEndDate(filters.through);
 	}
 	return args;
 }
@@ -203,7 +203,7 @@ function ExpensesPageContent() {
 		api.categories.list,
 		selectedCycle ? { cycleId: selectedCycle._id } : "skip"
 	);
-	const dateError = expenseDateRangeError(filters);
+	const dateError = dateRangeError(filters);
 	const otherFilterUnavailable = otherExpenseFilterUnavailable(
 		filters,
 		cycles,

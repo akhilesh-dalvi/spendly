@@ -3,7 +3,8 @@
 import type { Id } from "@spendly/backend/convex/_generated/dataModel";
 import { format } from "date-fns";
 import { CalendarDays, Shapes, Tag, Wallet } from "lucide-react";
-import { useCallback, useMemo } from "react";
+import { useCallback } from "react";
+import { DateFilter } from "@/components/date-filter";
 import {
 	FilterControl,
 	findName,
@@ -20,13 +21,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SelectGroup, SelectItem, SelectLabel } from "@/components/ui/select";
 import { ToolbarButton } from "@/components/ui/toolbar-button";
-import type { ExpenseDateRange } from "./date-range";
-import { ExpenseDateFilter } from "./expense-date-filter";
+import type { FilterDateRange } from "@/lib/date-range";
 
 export const UNASSIGNED_ACCOUNT = "unassigned";
 export const UNCATEGORIZED = "uncategorized";
 
-export interface ExpenseFilterValues extends ExpenseDateRange {
+export interface ExpenseFilterValues extends FilterDateRange {
 	accountId: string;
 	categoryId: string;
 	cycleId: string;
@@ -250,29 +250,6 @@ function TagFilter({
 					</DropdownMenuGroup>
 				</DropdownMenuContent>
 			</DropdownMenu>
-		</FilterControl>
-	);
-}
-
-function DateFilter({
-	onChange,
-	value: { from, through },
-}: {
-	onChange: ChangeFilters;
-	value: ExpenseDateRange;
-}) {
-	const range = useMemo(() => ({ from, through }), [from, through]);
-	const remove = useCallback(
-		() => onChange({ from: "", through: "" }),
-		[onChange]
-	);
-	return (
-		<FilterControl
-			isActive={Boolean(from || through)}
-			onRemove={remove}
-			removeLabel="Remove date filter"
-		>
-			<ExpenseDateFilter onApply={onChange} value={range} />
 		</FilterControl>
 	);
 }

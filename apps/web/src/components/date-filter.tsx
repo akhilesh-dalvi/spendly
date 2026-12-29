@@ -7,9 +7,11 @@ import {
 	type FormEvent,
 	useCallback,
 	useId,
+	useMemo,
 	useState,
 } from "react";
 import type { DateRange } from "react-day-picker";
+import { FilterControl } from "@/components/select-filter";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import {
@@ -29,40 +31,36 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ToolbarButton } from "@/components/ui/toolbar-button";
 import { useIsMobile } from "@/hooks/use-mobile";
 import {
-	type ExpenseDateRange,
-	expenseDatePresetRange,
-	expenseDatePresets,
-	expenseDateRangeError,
-	expenseDateRangeLabel,
-	isExpenseFilterDate,
-} from "./date-range";
+	datePresetRange,
+	datePresets,
+	dateRangeError,
+	dateRangeLabel,
+	type FilterDateRange,
+	isFilterDate,
+} from "@/lib/date-range";
 
-interface ExpenseDateFilterProps {
-	onApply: (range: ExpenseDateRange) => void;
-	value: ExpenseDateRange;
+interface DateRangePickerProps {
+	onApply: (range: FilterDateRange) => void;
+	value: FilterDateRange;
 }
 
-export function ExpenseDateFilter({ onApply, value }: ExpenseDateFilterProps) {
+export function DateRangePicker({ onApply, value }: DateRangePickerProps) {
 	const [open, setOpen] = useState(false);
 	const [draft, setDraft] = useState(value);
 	const [selectedPreset, setSelectedPreset] = useState("");
 	const id = useId();
 	const isMobile = useIsMobile();
 	const isActive = Boolean(value.from || value.through);
-	const error = expenseDateRangeError(draft);
-	const from = isExpenseFilterDate(draft.from)
-		? parseISO(draft.from)
-		: undefined;
-	const to = isExpenseFilterDate(draft.through)
-		? parseISO(draft.through)
-		: undefined;
+	const error = dateRangeError(draft);
+	const from = isFilterDate(draft.from) ? parseISO(draft.from) : undefined;
+	const to = isFilterDate(draft.through) ? parseISO(draft.through) : undefined;
 	const [month, setMonth] = useState(from ?? to ?? new Date());
 	const changeOpen = useCallback(
 		(nextOpen: boolean) => {
 			if (nextOpen) {
 				setSelectedPreset("");
 				setDraft(value);
-				const firstDate = [value.from, value.through].find(isExpenseFilterDate);
+				const firstDate = [value.from, value.through].find(isFilterDate);
 				setMonth(firstDate ? parseISO(firstDate) : new Date());
 			}
 			setOpen(nextOpen);
@@ -73,7 +71,7 @@ export function ExpenseDateFilter({ onApply, value }: ExpenseDateFilterProps) {
 		setSelectedPreset("");
 		const next = event.target.value;
 		setDraft((current) => ({ ...current, from: next }));
-		if (isExpenseFilterDate(next)) {
+		if (isFilterDate(next)) {
 			setMonth(parseISO(next));
 		}
 	}, []);
@@ -81,7 +79,7 @@ export function ExpenseDateFilter({ onApply, value }: ExpenseDateFilterProps) {
 		setSelectedPreset("");
 		const next = event.target.value;
 		setDraft((current) => ({ ...current, through: next }));
-		if (isExpenseFilterDate(next)) {
+		if (isFilterDate(next)) {
 			setMonth(parseISO(next));
 		}
 	}, []);
@@ -95,13 +93,13 @@ export function ExpenseDateFilter({ onApply, value }: ExpenseDateFilterProps) {
 	const selectPreset = useCallback(
 		(presetValue: string) => {
 			const requestedPreset = presetValue || selectedPreset;
-			const preset = expenseDatePresets.find(
+			const preset = datePresets.find(
 				(option) => option.value === requestedPreset
 			);
 			if (!preset) {
 				return;
 			}
-			const range = expenseDatePresetRange(preset.value);
+			const range = datePresetRange(preset.value);
 			setDraft(range);
 			setMonth(parseISO(range.from));
 			setSelectedPreset(preset.value);
@@ -111,7 +109,7 @@ export function ExpenseDateFilter({ onApply, value }: ExpenseDateFilterProps) {
 	const apply = useCallback(
 		(event: FormEvent<HTMLFormElement>) => {
 			event.preventDefault();
-			if (!expenseDateRangeError(draft)) {
+			if (!dateRangeError(draft)) {
 				onApply(draft);
 				setOpen(false);
 			}
@@ -134,13 +132,13 @@ export function ExpenseDateFilter({ onApply, value }: ExpenseDateFilterProps) {
 				>
 					<CalendarRange data-icon="inline-start" />
 					<span className="truncate">
-						{isActive ? expenseDateRangeLabel(value) : "Date"}
+						{isActive ? dateRangeLabel(value) : "Date"}
 					</span>
 				</ToolbarButton>
 			</PopoverTrigger>
 			<PopoverContent
 				align="start"
-				aria-label="Expense date range"
+				aria-label="Date range"
 				className="max-h-[var(--radix-popover-content-available-height)] w-auto max-w-[calc(100vw-2rem)] overflow-auto"
 				collisionPadding={16}
 			>
@@ -157,7 +155,7 @@ export function ExpenseDateFilter({ onApply, value }: ExpenseDateFilterProps) {
 							value={selectedPreset}
 							variant="outline"
 						>
-							{expenseDatePresets.map((preset) => (
+							{datePresets.map((preset) => (
 								<ToggleGroupItem
 									key={preset.value}
 									type="button"
@@ -221,5 +219,29 @@ export function ExpenseDateFilter({ onApply, value }: ExpenseDateFilterProps) {
 				</form>
 			</PopoverContent>
 		</Popover>
+	);
+}
+
+/** The picker as a toolbar filter, which can be removed while it is used. */
+export function DateFilter({
+	onChange,
+	value: { from, through },
+}: {
+	onChange: (range: FilterDateRange) => void;
+	value: FilterDateRange;
+}) {
+	const range = useMemo(() => ({ from, through }), [from, through]);
+	const remove = useCallback(
+		() => onChange({ from: "", through: "" }),
+		[onChange]
+	);
+	return (
+		<FilterControl
+			isActive={Boolean(from || through)}
+			onRemove={remove}
+			removeLabel="Remove date filter"
+		>
+			<DateRangePicker onApply={onChange} value={range} />
+		</FilterControl>
 	);
 }
