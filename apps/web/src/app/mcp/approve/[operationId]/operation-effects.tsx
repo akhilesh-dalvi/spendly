@@ -103,8 +103,7 @@ function BalanceEffects({ proposal }: { proposal: Proposal }) {
 											{ledgerEntries.map(({ amount, date }) => (
 												<li key={date}>
 													<time dateTime={date}>{date}</time>:{" "}
-													{amount > 0 && "+"}
-													{formatCurrency(amount, currency)}
+													{`${amount > 0 ? "+" : ""}${formatCurrency(amount, currency)}`}
 												</li>
 											))}
 										</ul>

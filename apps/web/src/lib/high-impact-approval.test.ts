@@ -353,8 +353,8 @@ it("shows the exact dated ledger entries on the deletion approval", () => {
 		createElement(ApprovalForm, { onDecision: vi.fn(), pending: false, view })
 	);
 	expect(html).toContain('aria-label="Ledger entries to add"');
-	expect(html).toContain('datetime="2026-01-03"');
-	expect(html).toContain('datetime="2026-01-04"');
+	expect(html.toLowerCase()).toContain('datetime="2026-01-03"');
+	expect(html.toLowerCase()).toContain('datetime="2026-01-04"');
 	expect(html).toContain("+$40.00");
 	expect(html).toContain("-$10.00");
 });

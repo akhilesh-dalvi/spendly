@@ -1354,9 +1354,9 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 			source: "web",
 		},
 		{
-			caseName: "inexact Web delta",
+			caseName: "sub-cent Web balance",
 			currency: undefined,
-			newBalance: 0.4,
+			newBalance: 0.405,
 			source: "web",
 		},
 		{
