@@ -12,6 +12,8 @@ import {
 import { NuqsTestingAdapter, type UrlUpdateEvent } from "nuqs/adapters/testing";
 import { Suspense } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import EditCycleModal from "../@modal/(.)cycles/[id]/edit/page";
+import NewCycleModal from "../@modal/(.)cycles/new/page";
 import EditCyclePage from "./[id]/edit/page";
 import CycleDetailPage from "./[id]/page";
 import NewCyclePage from "./new/page";
@@ -24,6 +26,7 @@ const mocks = vi.hoisted(() => ({
 	create: vi.fn(),
 	createCategory: vi.fn(),
 	error: vi.fn(),
+	pathname: "/cycles",
 	push: vi.fn(),
 	queries: new Map<string, unknown>(),
 	query: vi.fn(),
@@ -70,6 +73,7 @@ vi.mock("@clerk/nextjs", () => ({
 	useAuth: () => ({ isLoaded: true, isSignedIn: true }),
 }));
 vi.mock("next/navigation", () => ({
+	usePathname: () => mocks.pathname,
 	useRouter: () => ({
 		back: mocks.back,
 		push: mocks.push,
@@ -157,6 +161,7 @@ beforeEach(() => {
 	window.sessionStorage.clear();
 	vi.stubGlobal("innerWidth", 1024);
 	mocks.queries.clear();
+	mocks.pathname = "/cycles";
 	mocks.search = new URLSearchParams();
 	vi.useFakeTimers({ toFake: ["Date"] });
 	vi.setSystemTime(new Date(2026, 6, 10, 12));
@@ -325,6 +330,15 @@ describe("cycles index route", () => {
 		expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/cycles/june");
 	});
 
+	it("keeps the filter while a dialog is open over the page", async () => {
+		const user = userEvent.setup();
+		const view = render(<CyclesPage />);
+		await user.click(screen.getByRole("radio", { name: "Past 2" }));
+		mocks.pathname = "/cycles/new";
+		view.rerender(<CyclesPage />);
+		expect(cycleNames()).toEqual(["June budget", "May budget"]);
+	});
+
 	it("starts from the status in the link and says when it holds no cycles", () => {
 		fixture(api.cycles.list, [past]);
 		render(<CyclesPage search="?status=upcoming" />);
@@ -418,6 +432,49 @@ describe("cycles index route", () => {
 		expect(items[2]).toHaveTextContent("Jun 1 – Jun 30, 2026 · 30 days");
 		expect(items[2]).not.toHaveTextContent("days left");
 		expect(items[3]).not.toHaveTextContent("left");
+	});
+});
+
+describe("new and edit cycle dialogs", () => {
+	it("creates a cycle and returns to the page behind", async () => {
+		render(<NewCycleModal />);
+		const dialog = screen.getByRole("dialog", { name: "New cycle" });
+		await userEvent
+			.setup()
+			.click(within(dialog).getByRole("button", { name: "Create Cycle" }));
+		await waitFor(() => expect(mocks.back).toHaveBeenCalledOnce());
+		expect(mocks.create).toHaveBeenCalledOnce();
+		expect(mocks.push).not.toHaveBeenCalled();
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	});
+
+	it("edits a cycle once it has loaded, and closes without saving", async () => {
+		const params = Promise.resolve({ id: cycleId });
+		const modal = (
+			<Suspense fallback={<p>Resolving route</p>}>
+				<EditCycleModal params={params} />
+			</Suspense>
+		);
+		fixture(api.cycles.get, undefined);
+		let view!: ReturnType<typeof render>;
+		await act(async () => {
+			await params;
+			view = render(modal);
+		});
+		const dialog = screen.getByRole("dialog", { name: "Edit cycle" });
+		expect(within(dialog).queryByLabelText("Cycle name")).toBeNull();
+		fixture(api.cycles.get, current);
+		view.rerender(
+			<Suspense fallback={<p>Resolving route</p>}>
+				<EditCycleModal params={params} />
+			</Suspense>
+		);
+		expect(within(dialog).getByLabelText("Cycle name")).toHaveValue(
+			"July budget"
+		);
+		await userEvent.setup().keyboard("{Escape}");
+		expect(mocks.back).toHaveBeenCalledOnce();
+		expect(mocks.update).not.toHaveBeenCalled();
 	});
 });
 

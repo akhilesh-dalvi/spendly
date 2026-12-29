@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { parseAsStringLiteral, useQueryStates } from "nuqs";
+import { parseAsStringLiteral } from "nuqs";
 import { type ReactNode, Suspense, useCallback, useMemo } from "react";
 import { ActionSourceIndicator } from "@/components/action-source-indicator";
 import { CountFilter } from "@/components/count-filter";
@@ -33,6 +33,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCurrency } from "@/hooks/use-currency";
 import { useSavedSearch } from "@/hooks/use-saved-search";
+import { defineUrlFilters, useUrlFilters } from "@/hooks/use-url-filters";
 import {
 	type CyclePeriod,
 	findEndingCycle,
@@ -66,14 +67,17 @@ const FILTERS = [
 ] as const;
 type PeriodFilter = (typeof FILTERS)[number]["value"];
 
-const filterParsers = {
-	status: parseAsStringLiteral([
-		"all",
-		"current",
-		"upcoming",
-		"past",
-	]).withDefault("all"),
-};
+const urlFilters = defineUrlFilters(
+	{
+		status: parseAsStringLiteral([
+			"all",
+			"current",
+			"upcoming",
+			"past",
+		]).withDefault("all"),
+	},
+	{ status: "status" }
+);
 const ROW_NOUN = { one: "cycle", other: "cycles" };
 /** The backend lists cycles by start date, latest first. */
 const DEFAULT_SORT = { desc: true, id: "dates" };
@@ -371,11 +375,7 @@ function CyclesTable({ cycles }: { cycles: CycleRow[] }) {
 	const router = useRouter();
 	const { format: formatMoney } = useCurrency();
 	const [search, setSearch] = useSavedSearch("cycles");
-	const [{ status }, setFilters] = useQueryStates(filterParsers, {
-		history: "push",
-		scroll: false,
-		shallow: true,
-	});
+	const [{ status }, setFilters] = useUrlFilters("/cycles", urlFilters);
 	const columns = useMemo(() => getColumns(formatMoney), [formatMoney]);
 	const visibleCycles = useMemo(
 		() =>

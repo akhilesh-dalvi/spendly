@@ -366,7 +366,7 @@ describe("dashboard page", () => {
 		render(<DashboardPage />);
 		await user.click(screen.getByRole("button", { name: "June" }));
 		await user.click(screen.getByRole("button", { name: "New Cycle" }));
-		const dialog = screen.getByRole("dialog", { name: "Create Expense Cycle" });
+		const dialog = screen.getByRole("dialog", { name: "New cycle" });
 		await user.click(
 			within(dialog).getByRole("button", { name: "Create Cycle" })
 		);

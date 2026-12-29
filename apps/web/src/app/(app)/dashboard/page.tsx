@@ -294,7 +294,7 @@ export default function DashboardPage() {
 							</DropdownMenu>
 							<DialogContent>
 								<DialogHeader>
-									<DialogTitle>Create Expense Cycle</DialogTitle>
+									<DialogTitle>New cycle</DialogTitle>
 								</DialogHeader>
 								<CycleForm onSuccess={handleCycleCreated} />
 							</DialogContent>
