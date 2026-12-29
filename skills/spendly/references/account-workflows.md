@@ -15,6 +15,10 @@ spendly --agent --json --non-interactive account-types list
 `accounts get` returns balance, currency, type, default status, archived status,
 and revision. Existing accounts and types may already fit the request.
 
+In `accounts transactions`, a transfer row's `otherAccount` gives the `id` and
+current `name` of the account on the other side. If a transfer row has no
+`otherAccount`, the installed version or backend did not report it; do not guess.
+
 For reconciliation, check `accounts get --help` or `accounts transactions --help`
 for `--with-source`. If the installed command does not list the flag, say that
 version cannot report the source rather than guessing.

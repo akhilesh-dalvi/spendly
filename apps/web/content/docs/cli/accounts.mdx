@@ -234,6 +234,11 @@ spendly accounts transactions "Daily checking" --limit 25 --cursor "NEXT_CURSOR"
 
 Copy it unchanged. If there is no next cursor, you have reached the end.
 
+When the loaded entries include a transfer, an **Other account** column names
+the account the money went to or came from. It shows the account's current name,
+including when it is archived. With `--json`, transfer rows add `otherAccount`
+with its `id` and `name`; other rows leave it out.
+
 To investigate where a change was recorded, opt in to source information:
 
 ```bash
