@@ -276,39 +276,99 @@ describe("AccountDetailPage", () => {
 		}
 	);
 
-	it("renders signed transaction amounts, note fallback, dates and requests another 50 ledger entries", async () => {
+	const results = [
+		{
+			_id: "transfer",
+			amount: -5,
+			balanceAfter: 65,
+			date: "2026-01-03",
+			type: "transfer_out",
+		},
+		{
+			_id: "expense",
+			amount: -10,
+			balanceAfter: 70,
+			date: "2026-01-02",
+			note: "Groceries",
+			type: "expense",
+		},
+		{
+			_id: "opening",
+			amount: 80,
+			balanceAfter: 80,
+			date: "2026-01-01",
+			note: "Opening balance",
+			type: "opening_balance",
+		},
+	];
+
+	it("shows the ledger as a read-only table in order, naming each type once", async () => {
 		const user = userEvent.setup();
-		queryValues(account, { currency: "USD" });
-		const results = [
-			{
-				_id: "opening",
-				amount: 80,
-				balanceAfter: 80,
-				date: "2026-01-01",
-				type: "opening_balance",
-			},
-			{
-				_id: "expense",
-				amount: -10,
-				balanceAfter: 70,
-				date: "2026-01-02",
-				note: "Groceries",
-				type: "expense",
-			},
-		];
 		mocks.paginated.mockReturnValue({
 			loadMore: mocks.loadMore,
 			results,
+			status: "Exhausted",
+		});
+		render(<AccountDetailPage />);
+		expect(screen.getByRole("heading", { name: "Activity" })).toBeVisible();
+		const rows = screen.getAllByRole("row").map((row) => row.textContent);
+		expect(rows.slice(1)).toEqual([
+			"1Jan 3, 2026-Transfer out-$5.00$65.00",
+			"2Jan 2, 2026GroceriesExpense-$10.00$70.00",
+			"3Jan 1, 2026-Opening balance+$80.00$80.00",
+			"3 entries",
+		]);
+		expect(
+			screen.queryByRole("searchbox", { name: "Search" })
+		).not.toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "Amount" }));
+		expect(screen.getByRole("menuitem", { name: "Hide column" })).toBeVisible();
+		expect(screen.queryByRole("menuitemradio")).not.toBeInTheDocument();
+	});
+
+	it("lists the ledger on phones without a sort menu", () => {
+		vi.stubGlobal("innerWidth", 390);
+		try {
+			mocks.paginated.mockReturnValue({
+				loadMore: mocks.loadMore,
+				results,
+				status: "Exhausted",
+			});
+			render(<AccountDetailPage />);
+			const items = screen
+				.getAllByRole("listitem")
+				.map((item) => item.textContent);
+			expect(items).toEqual([
+				"Transfer out-$5.00Jan 3, 2026$65.00 balance",
+				"Groceries-$10.00Expense · Jan 2, 2026$70.00 balance",
+				"Opening balance+$80.00Jan 1, 2026$80.00 balance",
+			]);
+			expect(
+				screen.queryByRole("button", { name: "Sort by" })
+			).not.toBeInTheDocument();
+		} finally {
+			vi.stubGlobal("innerWidth", 1024);
+		}
+	});
+
+	it("shows every loaded entry at once and requests another 50", async () => {
+		const user = userEvent.setup();
+		const many = Array.from({ length: 50 }, (_, index) => ({
+			...results[1],
+			_id: `expense-${index}`,
+			note: `Entry ${index + 1}`,
+		}));
+		mocks.paginated.mockReturnValue({
+			loadMore: mocks.loadMore,
+			results: many,
 			status: "CanLoadMore",
 		});
 		const { rerender } = render(<AccountDetailPage />);
-		expect(screen.getByText("Opening balance", { exact: true })).toBeVisible();
-		expect(screen.getByText("Opening balance · Jan 1, 2026")).toBeVisible();
-		expect(screen.getByText("Groceries")).toBeVisible();
-		expect(screen.getByText("Expense · Jan 2, 2026")).toBeVisible();
-		expect(screen.getByText("+$80.00")).toBeVisible();
-		expect(screen.getByText("-$10.00")).toBeVisible();
-		expect(screen.getByText("$70.00 balance")).toBeVisible();
+		expect(screen.getByText("Entry 50")).toBeInTheDocument();
+		expect(screen.getByText("50 latest entries")).toBeVisible();
+		expect(
+			screen.queryByRole("combobox", { name: "Rows per page" })
+		).not.toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "Load 50 more" }));
 		expect(mocks.loadMore).toHaveBeenCalledWith(50);
 		expect(mocks.paginated).toHaveBeenCalledWith(
@@ -318,7 +378,7 @@ describe("AccountDetailPage", () => {
 		);
 		mocks.paginated.mockReturnValue({
 			loadMore: mocks.loadMore,
-			results,
+			results: many,
 			status: "LoadingMore",
 		});
 		rerender(<AccountDetailPage />);
