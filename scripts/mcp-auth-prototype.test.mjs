@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { createPrototypeFacade } from "./mcp-auth-prototype.mjs";
 
 const ISSUER = "https://clerk.prototype.invalid";
@@ -219,14 +221,24 @@ test("revocation is checked again on the next call, not cached as a session perm
 	assert.deepEqual(harness.backendCalls, ["user_a"]);
 });
 
-test("current Convex auth config does not add an MCP resource audience", () => {
-	// Node 22.18+ can import this type-only-import configuration without installing
-	// project dependencies. Execute in isolation with synthetic, non-secret env.
-	const configUrl = new URL(
-		"../packages/backend/convex/auth.config.ts",
-		import.meta.url
+test("current Convex auth config does not add an MCP resource audience", async () => {
+	// Bundle the real auth config and its local imports without invoking Convex
+	// CLI. Execute the result in isolation with synthetic, non-secret env.
+	const backend = new URL("../packages/backend/", import.meta.url);
+	const require = createRequire(new URL("package.json", backend));
+	const { build } = require(
+		require.resolve("esbuild", { paths: [require.resolve("convex")] })
 	);
-	const code = `const { default: config } = await import(${JSON.stringify(configUrl.href)}); process.stdout.write(JSON.stringify(config.providers));`;
+	const { outputFiles } = await build({
+		absWorkingDir: fileURLToPath(backend),
+		bundle: true,
+		entryPoints: ["convex/auth.config.ts"],
+		format: "esm",
+		platform: "node",
+		write: false,
+	});
+	const configUrl = `data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString("base64")}`;
+	const code = `const { default: config } = await import(${JSON.stringify(configUrl)}); process.stdout.write(JSON.stringify(config.providers));`;
 	const result = spawnSync(
 		process.execPath,
 		["--input-type=module", "-e", code],
@@ -236,6 +248,8 @@ test("current Convex auth config does not add an MCP resource audience", () => {
 				CLERK_CLI_OAUTH_CLIENT_ID: "spendly-cli",
 				CLERK_JWT_ISSUER_DOMAIN: ISSUER,
 				PATH: process.env.PATH,
+				SPENDLY_MCP_RESOURCE_URL: RESOURCE,
+				SPENDLY_WEB_URL: "https://web.prototype.invalid",
 			},
 			timeout: 5000,
 		}
@@ -246,5 +260,6 @@ test("current Convex auth config does not add an MCP resource audience", () => {
 		providers.map((provider) => provider.applicationID),
 		["convex", "spendly-cli"]
 	);
+	assert.equal(providers[0].type, "customJwt");
 	assert.ok(providers.every((provider) => provider.applicationID !== RESOURCE));
 });
