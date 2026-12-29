@@ -13,6 +13,7 @@ import { forEachSequential } from "../lib/async";
 import type { ActionSource } from "./actionSource";
 import { scheduleAnalyticsOutcome } from "./analyticsQueue";
 import { resolveLocalDate } from "./dates";
+import { applyExpenseLedgerChange } from "./expenseLedger";
 import { assertRevision, INITIAL_REVISION, nextRevision } from "./revisions";
 
 const MAXIMUM_CYCLE_CATEGORIES = 1000;
@@ -433,60 +434,6 @@ export const prepareExpenseUpdate = async (
 	};
 };
 
-const applyExpenseAccountBalanceUpdate = async (
-	ctx: MutationCtx,
-	options: PreparedExpenseUpdate,
-	source: ActionSource
-): Promise<void> => {
-	const { before, after } = options;
-	if (before.accountId === after.accountId) {
-		if (!after.accountId) {
-			return;
-		}
-		const balanceDelta = before.amount - after.amount;
-		if (balanceDelta === 0) {
-			return;
-		}
-		await applyAccountBalanceChange(ctx, {
-			accountId: after.accountId,
-			allowArchived: true,
-			amount: balanceDelta,
-			date: after.date,
-			expenseId: after._id,
-			note: after.spentOn,
-			source,
-			type: "expense",
-			userId: after.userId,
-		});
-		return;
-	}
-	if (before.accountId) {
-		await applyAccountBalanceChange(ctx, {
-			accountId: before.accountId,
-			allowArchived: true,
-			amount: before.amount,
-			date: after.date,
-			expenseId: after._id,
-			note: "Expense moved from account",
-			source,
-			type: "expense",
-			userId: after.userId,
-		});
-	}
-	if (after.accountId) {
-		await applyAccountBalanceChange(ctx, {
-			accountId: after.accountId,
-			amount: -after.amount,
-			date: after.date,
-			expenseId: after._id,
-			note: after.spentOn,
-			source,
-			type: "expense",
-			userId: after.userId,
-		});
-	}
-};
-
 export const commitExpenseUpdate = async (
 	ctx: MutationCtx,
 	prepared: PreparedExpenseUpdate,
@@ -498,7 +445,7 @@ export const commitExpenseUpdate = async (
 		...updates
 	} = prepared.after;
 	await ctx.db.patch(_id, { ...updates, lastModifiedSource: source });
-	await applyExpenseAccountBalanceUpdate(ctx, prepared, source);
+	await applyExpenseLedgerChange(ctx, { ...prepared, source });
 	const expense = await ctx.db.get(_id);
 	if (!expense) {
 		throw new ConvexError("EXPENSE_NOT_FOUND");
@@ -532,19 +479,11 @@ export const commitExpenseDelete = async (
 			"EXPENSE_REVISION_CONFLICT"
 		);
 	}
-	if (expense.accountId) {
-		await applyAccountBalanceChange(ctx, {
-			accountId: expense.accountId,
-			allowArchived: true,
-			amount: expense.amount,
-			date: expense.date,
-			expenseId: expense._id,
-			note: "Expense deleted",
-			source: options.source,
-			type: "expense",
-			userId: options.userId,
-		});
-	}
+	await applyExpenseLedgerChange(ctx, {
+		after: null,
+		before: expense,
+		source: options.source,
+	});
 	await ctx.db.delete(expense._id);
 	await scheduleAnalyticsOutcome(ctx, {
 		deduplicationKey: `expense:deleted:${expense._id}`,

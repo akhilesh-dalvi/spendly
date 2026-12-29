@@ -9,7 +9,7 @@ interface LedgerEntry {
 // More decimals than any currency has, so only floating point drift is lost.
 const BALANCE_DECIMALS = 8;
 
-const withoutDrift = (balance: number): number =>
+export const withoutDrift = (balance: number): number =>
 	// Adding zero turns a negative zero into a plain one.
 	Number(balance.toFixed(BALANCE_DECIMALS)) + 0;
 

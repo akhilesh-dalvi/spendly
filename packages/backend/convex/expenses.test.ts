@@ -360,9 +360,18 @@ it("requires explicit category removal when moving outside all cycles and can la
 		tagIds: [tagId],
 	});
 	expect(
-		await client.query(api.accounts.get, { accountId: account._id })
-	).toEqual(balance);
-	expect(await client.query(api.accounts.listTransactions, {})).toEqual(ledger);
+		(await client.query(api.accounts.get, { accountId: account._id }))
+			.currentBalance
+	).toBe(balance.currentBalance);
+	// Each date change takes the money off one day and puts it on the other.
+	const after = await client.query(api.accounts.listTransactions, {});
+	expect(after).toHaveLength(ledger.length + 4);
+	expect(after).toEqual(expect.arrayContaining(ledger));
+	expect(
+		after
+			.filter((entry) => entry.date === "2026-02-01")
+			.map((entry) => entry.amount)
+	).toEqual([25, -25]);
 });
 
 it("moves an expense across an exclusive cycle boundary while clearing its old category", async () => {
