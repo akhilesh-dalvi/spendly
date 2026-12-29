@@ -7,6 +7,7 @@ import { format } from "date-fns";
 import {
 	Calendar,
 	ChevronLeft,
+	CircleCheck,
 	CircleDollarSign,
 	LoaderCircle,
 	Plus,
@@ -18,7 +19,13 @@ import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { AccountTypeIcon } from "@/components/account-type-icon";
-import { Badge } from "@/components/ui/badge";
+import { FilterDivider } from "@/components/filter-divider";
+import { StatusBadge } from "@/components/status-badge";
+import {
+	matchesStatus,
+	StatusFilter,
+	type StatusFilterValue,
+} from "@/components/status-filter";
 import { Button } from "@/components/ui/button";
 import { DataTable } from "@/components/ui/data-table";
 import type { DataTableColumn } from "@/components/ui/data-table-columns";
@@ -32,6 +39,7 @@ import {
 } from "@/components/ui/item";
 import { SearchInput } from "@/components/ui/search-input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ToolbarButton } from "@/components/ui/toolbar-button";
 import { useSavedSearch } from "@/hooks/use-saved-search";
 import { getAccountActionErrorMessage } from "@/lib/accounts";
 import {
@@ -78,11 +86,13 @@ function TypeIcon({ type }: { type: AccountTypeRow }) {
 	);
 }
 
-function TypeUsage({ usage }: { usage: AccountTypeUsage | undefined }) {
+function TypeUsage({ type: { _id, usage } }: { type: AccountTypeRow }) {
 	return usage ? (
 		<UsageStatus
 			count={usage.accountCount}
 			hasMore={usage.hasMoreAccounts}
+			// The count includes archived accounts, which Accounts hides at first.
+			href={`/accounts?type=${_id}&status=all`}
 			noun={USAGE_NOUN}
 		/>
 	) : (
@@ -99,9 +109,6 @@ const COLUMNS: DataTableColumn<AccountTypeRow>[] = [
 				<span className="truncate font-medium" title={row.original.name}>
 					{row.original.name}
 				</span>
-				{row.original.isArchived ? (
-					<Badge variant="outline">Archived</Badge>
-				) : null}
 			</div>
 		),
 		grow: true,
@@ -110,7 +117,7 @@ const COLUMNS: DataTableColumn<AccountTypeRow>[] = [
 		id: "name",
 		sortingFn: "text",
 		sortLabels: { asc: "Name A–Z", desc: "Name Z–A" },
-		width: 200,
+		width: 180,
 	},
 	{
 		accessorKey: "balanceNature",
@@ -124,12 +131,24 @@ const COLUMNS: DataTableColumn<AccountTypeRow>[] = [
 	},
 	{
 		accessorKey: "usageCount",
-		cell: ({ row }) => <TypeUsage usage={row.original.usage} />,
+		cell: ({ row }) => <TypeUsage type={row.original} />,
 		header: "Usage",
 		icon: Wallet,
 		id: "usageCount",
 		sortLabels: { asc: "Least used", desc: "Most used" },
 		width: 150,
+	},
+	{
+		accessorFn: (type) => Number(type.isArchived ?? false),
+		cell: ({ row }) => (
+			<StatusBadge status={row.original.isArchived ? "archived" : "active"} />
+		),
+		header: "Status",
+		icon: CircleCheck,
+		id: "status",
+		sortingFn: "basic",
+		sortLabels: { asc: "Active first", desc: "Archived first" },
+		width: 124,
 	},
 	{
 		accessorKey: "createdAt",
@@ -150,24 +169,23 @@ const renderTypeItem = (type: AccountTypeRow) => (
 		<ItemContent className="min-w-0 gap-0.5">
 			<ItemTitle className="min-w-0">
 				<span className="truncate">{type.name}</span>
-				{type.isArchived ? <Badge variant="outline">Archived</Badge> : null}
+				{type.isArchived ? <StatusBadge status="archived" /> : null}
 			</ItemTitle>
 			<ItemDescription className="text-xs">
 				{NATURE_LABELS[type.balanceNature]}
 			</ItemDescription>
 		</ItemContent>
 		<ItemActions>
-			<TypeUsage usage={type.usage} />
+			<TypeUsage type={type} />
 		</ItemActions>
 	</>
 );
 
-/** Finds types by name, by "asset" or "liability", and by "archived". */
+/** Finds types by name, and by "asset" or "liability". */
 function matchesSearch(type: AccountTypeRow, search: string) {
-	const text = [type.name, type.balanceNature, type.isArchived && "archived"]
-		.filter(Boolean)
-		.join(" ");
-	return text.toLowerCase().includes(search.trim().toLowerCase());
+	return `${type.name} ${type.balanceNature}`
+		.toLowerCase()
+		.includes(search.trim().toLowerCase());
 }
 
 function useAccountTypeRows() {
@@ -204,6 +222,7 @@ export default function AccountTypesPage() {
 	const [isSeeding, setIsSeeding] = useState(false);
 	const [search, setSearch] = useSavedSearch("account-types");
 	const [usageFilter, setUsageFilter] = useState<UsageFilterValue>("all");
+	const [status, setStatus] = useState<StatusFilterValue>("all");
 
 	const editingType = types?.find((type) => type._id === editingId);
 	const visibleTypes = useMemo(
@@ -211,9 +230,10 @@ export default function AccountTypesPage() {
 			(types ?? []).filter(
 				(type) =>
 					matchesUsage(usageFilter, type.usageCount) &&
+					matchesStatus(status, type) &&
 					matchesSearch(type, search)
 			),
-		[search, types, usageFilter]
+		[search, status, types, usageFilter]
 	);
 	const openCreate = useCallback(() => setCreateOpen(true), []);
 	const openEditor = useCallback(
@@ -221,10 +241,15 @@ export default function AccountTypesPage() {
 		[]
 	);
 	const closeEditor = useCallback(() => setEditingId(undefined), []);
+	const showAll = useCallback(() => {
+		setUsageFilter("all");
+		setStatus("all");
+	}, []);
 	const clearFilters = useCallback(() => {
 		setSearch("");
-		setUsageFilter("all");
-	}, [setSearch]);
+		showAll();
+	}, [setSearch, showAll]);
+	const isShowingAll = usageFilter === "all" && status === "all";
 
 	const handleSeedDefaults = async () => {
 		setIsSeeding(true);
@@ -269,10 +294,30 @@ export default function AccountTypesPage() {
 						placeholder="Search types..."
 						value={search}
 					/>
+					<ToolbarButton
+						active={isShowingAll}
+						aria-pressed={isShowingAll}
+						className="px-3"
+						onClick={showAll}
+					>
+						All <span className="tabular-nums opacity-60">{types?.length}</span>
+					</ToolbarButton>
+					<FilterDivider />
+					{/* Each count covers what the other filter leaves. */}
 					<UsageFilter
-						items={types ?? []}
+						hasAll={false}
+						items={(types ?? []).filter((type) => matchesStatus(status, type))}
 						onValueChange={setUsageFilter}
 						value={usageFilter}
+					/>
+					<FilterDivider />
+					<StatusFilter
+						hasAll={false}
+						items={(types ?? []).filter((type) =>
+							matchesUsage(usageFilter, type.usageCount)
+						)}
+						onValueChange={setStatus}
+						value={status}
 					/>
 				</>
 			}
