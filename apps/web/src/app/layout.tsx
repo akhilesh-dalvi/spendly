@@ -1,4 +1,5 @@
 import { ClerkProvider } from "@clerk/nextjs";
+import { shadcn } from "@clerk/themes";
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 
@@ -68,6 +69,8 @@ export default function RootLayout({
 					modalBackdrop: { padding: "1rem" },
 					modalContent: { margin: "auto 0" },
 				},
+				// Uses the app's own colors, so it follows light and dark.
+				theme: shadcn,
 			}}
 		>
 			<html
