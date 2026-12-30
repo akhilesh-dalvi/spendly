@@ -1,6 +1,6 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
-import { supportedCurrencyValidator } from "../onboardingValidators";
+import { supportedCurrencyValidator } from "../domain/currencies";
 
 export const cycleMoneyReviewTables = {
 	// Reporting evidence only. Never backfills expense/plan/account/ledger units.

@@ -1,5 +1,6 @@
 import { ConvexError } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
+import { CURRENCY_DECIMALS, isSupportedCurrency } from "../domain/currencies";
 import {
 	type MoneyInput,
 	sumMoney,
@@ -60,7 +61,7 @@ const budgetStatus = (
 	return actual === plan ? "at_budget" : "under_budget";
 };
 // Totals have already passed domain minor-unit verification. Supported units use
-// two decimal places except JPY. Convert their canonical decimal representation,
+// two decimal places or none. Convert their canonical decimal representation,
 // not a binary amount*100 or toFixed rounding, before computing a percentage.
 const percentage = (
 	actual: number,
@@ -71,7 +72,7 @@ const percentage = (
 		return null;
 	}
 	const units = (amount: number) => {
-		if (currency === "JPY") {
+		if (isSupportedCurrency(currency) && CURRENCY_DECIMALS[currency] === 0) {
 			return amount;
 		}
 		const [whole, fraction = ""] = amount.toString().split(".");

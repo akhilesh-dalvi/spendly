@@ -1,7 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import type { SupportedCurrency } from "../domain/currencies";
 import { fingerprintRequest } from "../domain/idempotency";
-import type { SupportedCurrency } from "../domain/money";
 import { CYCLE_MONEY_REVIEW_LIMIT } from "./cycleMoneyReviewContracts";
 import { fail } from "./errors";
 import { reportMetrics } from "./reportMoneyHelpers";

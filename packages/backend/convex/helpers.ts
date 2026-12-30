@@ -2,12 +2,8 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { ActionSource } from "./domain/actionSource";
-import {
-	type SupportedCurrency,
-	sumDerivedAmounts,
-	verifyCurrency,
-	verifyMoney,
-} from "./domain/money";
+import type { SupportedCurrency } from "./domain/currencies";
+import { sumDerivedAmounts, verifyCurrency, verifyMoney } from "./domain/money";
 import { nextRevision } from "./domain/revisions";
 
 export async function getCurrentUser(ctx: QueryCtx | MutationCtx) {

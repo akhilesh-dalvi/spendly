@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CURRENCY_CODES } from "../domain/currencies";
 import { cycleDateSchema } from "./cycleContracts";
 import { expenseWriteErrorCodeSchema } from "./expenseWriteContracts";
 
@@ -84,7 +85,7 @@ export const expenseEditBalanceSchema = z.strictObject({
 	accountId: id,
 	after: z.number().finite(),
 	before: z.number().finite(),
-	currency: z.enum(["USD", "EUR", "GBP", "INR", "CAD", "AUD", "JPY", "AED"]),
+	currency: z.enum(CURRENCY_CODES),
 	delta: z.number().finite(),
 	expectedRevision: revision,
 	ledgerEntries: z

@@ -1,19 +1,9 @@
-import type { Infer } from "convex/values";
 import { ConvexError } from "convex/values";
-import type { supportedCurrencyValidator } from "../onboardingValidators";
-
-export type SupportedCurrency = Infer<typeof supportedCurrencyValidator>;
-
-const PRECISION: Record<SupportedCurrency, number> = {
-	AED: 2,
-	AUD: 2,
-	CAD: 2,
-	EUR: 2,
-	GBP: 2,
-	INR: 2,
-	JPY: 0,
-	USD: 2,
-};
+import {
+	CURRENCY_DECIMALS,
+	isSupportedCurrency,
+	type SupportedCurrency,
+} from "./currencies";
 
 export interface MoneyInput {
 	amount: number;
@@ -26,9 +16,6 @@ export interface VerifiedMoney {
 }
 
 // Missing identity is unknown, not the user's current preference or a USD default.
-const isSupportedCurrency = (currency: string): currency is SupportedCurrency =>
-	Object.keys(PRECISION).includes(currency);
-
 export const verifyCurrency = (currency?: string | null): SupportedCurrency => {
 	if (currency === undefined || currency === null) {
 		throw new ConvexError("MONEY_CURRENCY_UNKNOWN");
@@ -50,7 +37,7 @@ const minorUnits = (amount: number, currency: SupportedCurrency): bigint => {
 	const [decimal, exponentText] = Math.abs(amount).toString().split("e");
 	const [whole, fraction = ""] = decimal.split(".");
 	const exponent = Number(exponentText ?? 0);
-	const scale = PRECISION[currency] + exponent - fraction.length;
+	const scale = CURRENCY_DECIMALS[currency] + exponent - fraction.length;
 	let digits = `${whole}${fraction}`;
 	if (scale < 0) {
 		const removed = digits.slice(scale);
@@ -88,7 +75,7 @@ export const sumMoneyByCurrency = (
 		totals.set(currency, total);
 	}
 	return Array.from(totals, ([currency, total]) => {
-		const amount = Number(total) / 10 ** PRECISION[currency];
+		const amount = Number(total) / 10 ** CURRENCY_DECIMALS[currency];
 		if (minorUnits(amount, currency) !== total) {
 			throw new ConvexError("MONEY_AMOUNT_UNSAFE");
 		}

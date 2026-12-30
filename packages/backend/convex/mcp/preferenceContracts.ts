@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CURRENCY_CODES } from "../domain/currencies";
 import { trustedHttpsUrl } from "./config";
 import { validateTimezone } from "./dates";
 
@@ -17,16 +18,7 @@ const isIanaTimezone = (value: string): boolean => {
 		return false;
 	}
 };
-export const preferenceCurrencySchema = z.enum([
-	"USD",
-	"EUR",
-	"GBP",
-	"INR",
-	"CAD",
-	"AUD",
-	"JPY",
-	"AED",
-]);
+export const preferenceCurrencySchema = z.enum(CURRENCY_CODES);
 export const preparePreferencesSchema = z
 	.strictObject({
 		currency: preferenceCurrencySchema.optional(),

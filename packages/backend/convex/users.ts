@@ -4,9 +4,9 @@ import { seedDefaultAccountTypes } from "./accountTypeHelpers";
 import { commitDefaultAccount } from "./domain/accountOperations";
 import { actionSourceValidator } from "./domain/actionSource";
 import { scheduleAnalyticsOutcome } from "./domain/analyticsQueue";
+import { supportedCurrencyValidator } from "./domain/currencies";
 import { deletionSubjectHash } from "./domain/deletionPolicy";
 import { getCurrentUser, getCurrentUserOrNull } from "./helpers";
-import { supportedCurrencyValidator } from "./onboardingValidators";
 
 const userValidator = v.object({
 	_creationTime: v.number(),

@@ -1,5 +1,6 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
+import { supportedCurrencyValidator } from "../domain/currencies";
 import {
 	HIGH_IMPACT_NOTICE,
 	LEGACY_HIGH_IMPACT_NOTICE,
@@ -104,16 +105,7 @@ export const highImpactProposalValidator = v.object({
 			accountId: v.string(),
 			after: v.number(),
 			before: v.number(),
-			currency: v.union(
-				v.literal("USD"),
-				v.literal("EUR"),
-				v.literal("GBP"),
-				v.literal("INR"),
-				v.literal("CAD"),
-				v.literal("AUD"),
-				v.literal("JPY"),
-				v.literal("AED")
-			),
+			currency: supportedCurrencyValidator,
 			delta: v.number(),
 			expectedRevision: v.number(),
 			ledgerEntries: v.optional(
