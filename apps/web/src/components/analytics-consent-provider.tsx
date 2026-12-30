@@ -37,7 +37,6 @@ import {
 import {
 	initializeBrowserConsent,
 	readBrowserMeasurement,
-	showBrowserPreferences,
 	subscribeBrowserMeasurement,
 	watchBrowserConsent,
 } from "../lib/browser-consent";
@@ -47,7 +46,6 @@ import {
 	createPostHogAdapter,
 } from "../lib/posthog-adapter";
 import { useAnalyticsEntry } from "../lib/use-analytics-entry";
-import { Button } from "./ui/button";
 
 const ConsentContext = createContext<{
 	enabled: boolean;
@@ -468,13 +466,6 @@ export function AnalyticsConsentProvider({
 			<Suspense fallback={null}>
 				<AnalyticsNavigation onEntry={setNavigation} />
 			</Suspense>
-			{enabled && (
-				<div className="flex justify-center p-2">
-					<Button onClick={showBrowserPreferences} size="sm" variant="ghost">
-						Privacy preferences
-					</Button>
-				</div>
-			)}
 		</ConsentContext>
 	);
 }
