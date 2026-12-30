@@ -18,7 +18,7 @@ export const registerSettingsCommands = (
 		.option("--idempotency-key <key>", "safely replay the same save")
 		.addHelpText(
 			"after",
-			"\nSupported codes: USD, EUR, GBP, INR, CAD, AUD, JPY, AED.\nRead the saved preference: spendly auth status\nScripts and agents: review --dry-run, then save with --if-edit-snapshot and --idempotency-key."
+			"\nUse a three-letter code, such as USD, EUR, INR or SGD. An unsupported code lists every supported one.\nRead the saved preference: spendly auth status\nScripts and agents: review --dry-run, then save with --if-edit-snapshot and --idempotency-key."
 		)
 		.action(async (code, options, command) => {
 			const { runSetCurrency } = await import("./settings-actions.js");

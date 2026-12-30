@@ -405,7 +405,7 @@ There is no standalone `/categories` list page. Category lists and management ap
 **View and actions**
 - **R:** Read displayed name/avatar/primary email and preferred currency.
 - Manage Profile opens Clerk's profile interface.
-- **W:** Change currency immediately: USD, EUR, GBP, INR, CAD, AUD, JPY, AED. No separate Save.
+- **W:** Change currency, after a confirmation, to any code in `packages/backend/convex/domain/currencies.ts`.
 - Choose Light/Dark/System theme; stored as a browser preference, not a Spendly backend preference.
 - Return to dashboard.
 
