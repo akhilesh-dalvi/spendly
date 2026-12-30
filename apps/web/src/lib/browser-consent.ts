@@ -19,26 +19,50 @@ let initialization: Promise<void> | undefined;
 let locallyWithdrawn = false;
 let choiceGeneration = 0;
 
+/** A saved choice that still counts, or null when this browser must ask. */
+function parseChoice(
+	raw: string | null,
+	now: number
+): "allowed" | "rejected" | null {
+	if (!raw) {
+		return null;
+	}
+	try {
+		const value: unknown = JSON.parse(raw);
+		if (
+			!(
+				typeof value === "object" &&
+				value !== null &&
+				"revision" in value &&
+				value.revision === Number(ANALYTICS_NOTICE_VERSION) &&
+				"expirationTime" in value &&
+				typeof value.expirationTime === "number" &&
+				value.expirationTime > now &&
+				"categories" in value &&
+				Array.isArray(value.categories)
+			)
+		) {
+			return null;
+		}
+		return value.categories.includes("measurement") ? "allowed" : "rejected";
+	} catch {
+		return null;
+	}
+}
+
 export function measurementAllowed(
 	raw: string | null,
 	now = Date.now()
 ): boolean {
-	if (!raw) {
-		return false;
-	}
+	return parseChoice(raw, now) === "allowed";
+}
+
+/** Whether this browser was asked and said no, rather than never asked. */
+export function hasRejectedBrowserMeasurement(): boolean {
 	try {
-		const value: unknown = JSON.parse(raw);
 		return (
-			typeof value === "object" &&
-			value !== null &&
-			"revision" in value &&
-			value.revision === Number(ANALYTICS_NOTICE_VERSION) &&
-			"expirationTime" in value &&
-			typeof value.expirationTime === "number" &&
-			value.expirationTime > now &&
-			"categories" in value &&
-			Array.isArray(value.categories) &&
-			value.categories.includes("measurement")
+			parseChoice(localStorage.getItem(BROWSER_CONSENT_KEY), Date.now()) ===
+			"rejected"
 		);
 	} catch {
 		return false;

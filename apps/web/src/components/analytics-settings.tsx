@@ -2,7 +2,6 @@
 
 import { useAuth } from "@clerk/nextjs";
 import { api } from "@spendly/backend/convex/_generated/api";
-import { ANALYTICS_NOTICE_VERSION } from "@spendly/backend/convex/domain/analyticsPolicy";
 import { useConvex, useMutation } from "convex/react";
 import type { Route } from "next";
 import Link from "next/link";
@@ -32,6 +31,7 @@ import {
 	readBrowserMeasurement,
 	rejectBrowserMeasurement,
 } from "@/lib/browser-consent";
+import { useAnalyticsChoice } from "@/lib/use-analytics-choice";
 
 type Consent = ReturnType<typeof useAnalyticsConsent>;
 
@@ -88,8 +88,7 @@ export function AnalyticsSettings() {
 	const consent = useAnalyticsConsent();
 	const { userId } = useAuth();
 	const convex = useConvex();
-	const record = useMutation(api.consent.record);
-	const withdraw = useMutation(api.consent.withdraw);
+	const choose = useAnalyticsChoice();
 	const requestDeletion = useMutation(api.analyticsDeletion.request);
 	const [pending, setPending] = useState(false);
 	const [dialogSubject, setDialogSubject] = useState<string | null>(null);
@@ -145,35 +144,8 @@ export function AnalyticsSettings() {
 	const save = useCallback(
 		async (allow: boolean) => {
 			setPending(true);
-			if (!allow) {
-				// Stop locally before waiting for the server; do not revoke authentication.
-				consent.stop();
-			}
 			try {
-				if (!userId) {
-					throw new Error("Signed-in preference subject is unavailable");
-				}
-				if (allow) {
-					// Snapshot the already-observed grant generation at the actual click.
-					// Do not refresh it asynchronously and relabel a stale queued choice.
-					const state = convex
-						.watchQuery(api.consent.get, {})
-						.localQueryResult();
-					if (!state || state.subject !== userId) {
-						throw new Error("Signed-in preference is unresolved");
-					}
-					await record({
-						decision: "granted",
-						expectedGeneration: state.generation ?? 0,
-						expectedSubject: userId,
-						noticeVersion: ANALYTICS_NOTICE_VERSION,
-					});
-					// Only once the account's choice is saved, so a failure shares nothing.
-					await allowBrowserMeasurement();
-				} else {
-					await rejectBrowserMeasurement();
-					await withdraw({ expectedSubject: userId });
-				}
+				await choose(allow);
 				toast.success(allow ? "Sharing turned on" : "Sharing turned off");
 			} catch {
 				toast.error(
@@ -185,7 +157,7 @@ export function AnalyticsSettings() {
 				setPending(false);
 			}
 		},
-		[consent, convex, record, userId, withdraw]
+		[choose]
 	);
 
 	/** Gives this browser the same choice as the account. */

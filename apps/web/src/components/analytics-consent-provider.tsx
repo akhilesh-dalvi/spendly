@@ -56,6 +56,8 @@ const ConsentContext = createContext<{
 	browserAllowed: boolean;
 	userAllowed: boolean;
 	userReady: boolean;
+	/** Signed in, and has not answered the current notice. */
+	undecided: boolean;
 	/** The signed-in preference could not be read, so it is unknown. */
 	userFailed: boolean;
 	stop: () => void;
@@ -433,6 +435,10 @@ export function AnalyticsConsentProvider({
 		navigation,
 	]);
 
+	const undecided =
+		enabled &&
+		userReady &&
+		(consent?.decision === "unknown" || consent?.stale === true);
 	const value = useMemo(
 		() => ({
 			browserAllowed,
@@ -468,6 +474,7 @@ export function AnalyticsConsentProvider({
 				attribution.current = null;
 				clearAnalyticsSessions();
 			},
+			undecided,
 			userAllowed,
 			userFailed,
 			userReady,
@@ -477,6 +484,7 @@ export function AnalyticsConsentProvider({
 			enabled,
 			browserAllowed,
 			userAllowed,
+			undecided,
 			userFailed,
 			userReady,
 			userId,

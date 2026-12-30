@@ -71,6 +71,10 @@ vi.mock("convex/react", () => ({
 			? state.types
 			: state.onboarding,
 }));
+// Its own tests cover asking; these cover setup.
+vi.mock("@/components/analytics-question", () => ({
+	AnalyticsQuestion: () => null,
+}));
 vi.mock("@/lib/report-error", () => ({ reportError: state.report }));
 vi.mock("sonner", () => ({ toast: { error: state.toastError } }));
 // Isolate range validation; calendar behavior is tested separately.
