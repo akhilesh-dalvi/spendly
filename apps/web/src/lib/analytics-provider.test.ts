@@ -101,7 +101,6 @@ vi.mock("convex/react", () => ({
 vi.mock("./browser-consent", () => ({
 	initializeBrowserConsent: state.initializeConsent,
 	readBrowserMeasurement: () => state.browserAllowed,
-	showBrowserPreferences: async () => undefined,
 	subscribeBrowserMeasurement: (callback: () => void) => {
 		state.subscribers.add(callback);
 		return () => state.subscribers.delete(callback);
@@ -148,7 +147,6 @@ vi.mock("./attribution-sync", async (importOriginal) => {
 	const original = await importOriginal<typeof import("./attribution-sync")>();
 	return { ...original, sendAttribution: state.send };
 });
-vi.mock("../components/ui/button", () => ({ Button: () => null }));
 
 function Form({ editing = false }: { editing?: boolean }) {
 	useExpenseCreationAnalytics(editing);

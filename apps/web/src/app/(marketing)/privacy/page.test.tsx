@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import PrivacyPage from "./page";
 
 const TURNED_OFF = /currently turned off/;
-const PREFERENCES_BUTTON = /Privacy preferences at the bottom of any page/;
+const PREFERENCES_BUTTON = /Privacy preferences at the bottom of this page/;
 
 const state = vi.hoisted(() => ({ analyticsEnabled: false }));
 vi.mock("@spendly/env/web", () => ({
