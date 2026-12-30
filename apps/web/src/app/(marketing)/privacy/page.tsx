@@ -151,8 +151,10 @@ export default function PrivacyPage() {
 				<ul>
 					<li>
 						<strong>We send</strong> which features you use, whether on the web,
-						the CLI or an AI agent, which of our links brought you here, and an
-						ID that isn't your name or email.
+						the CLI or an AI agent, which of our links brought you here, which
+						of our public pages you saw first, roughly how long your first
+						expense took after signing up, and an ID that isn't your name or
+						email.
 					</li>
 					<li>
 						<strong>We never send</strong> amounts, balances, notes, names,

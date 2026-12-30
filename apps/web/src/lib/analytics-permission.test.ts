@@ -11,7 +11,7 @@ const granted: Parameters<typeof resolveAnalyticsPermission>[0] = {
 		allowed: true,
 		decision: "granted",
 		generation: 1,
-		requiredNoticeVersion: "1",
+		requiredNoticeVersion: "2",
 		stale: false,
 		subject: "alice",
 	},
@@ -24,7 +24,7 @@ describe("effective browser permission", () => {
 		if (!consent) {
 			throw new Error("Missing granted preference fixture");
 		}
-		for (const requiredNoticeVersion of ["2", undefined]) {
+		for (const requiredNoticeVersion of ["1", undefined]) {
 			expect(
 				resolveAnalyticsPermission({
 					...granted,

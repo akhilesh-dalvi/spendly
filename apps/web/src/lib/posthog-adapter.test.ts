@@ -75,6 +75,22 @@ describe("PostHog privacy boundary", () => {
 		expect(JSON.stringify(scrubBrowserEvent(payload))).not.toContain("private");
 	});
 
+	it("keeps only a known page name, and only on public page visits", () => {
+		const visit = (name: string, page: string) => {
+			const payload = event(name);
+			payload.properties.entry_page = page;
+			return scrubBrowserEvent(payload)?.properties;
+		};
+		expect(visit("landing_viewed", "pricing")).toHaveProperty(
+			"entry_page",
+			"pricing"
+		);
+		expect(visit("landing_viewed", "/expenses/private")).not.toHaveProperty(
+			"entry_page"
+		);
+		expect(visit("app_visited", "pricing")).not.toHaveProperty("entry_page");
+	});
+
 	it("does not capture until initialization finishes or replay pending interactions", async () => {
 		const sdk = createSdk();
 		let loaded: (() => void) | undefined;

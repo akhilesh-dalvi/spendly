@@ -2,6 +2,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
+import { ANALYTICS_NOTICE_VERSION } from "./domain/analyticsPolicy";
 import schema from "./schema";
 import { modules } from "./test.setup";
 
@@ -21,6 +22,13 @@ async function blockedRequest() {
 	const userId = await owner.mutation(api.users.create, {
 		email: "test@example.com",
 		name: "Test",
+	});
+	// Agreeing first is what makes the request need PostHog's confirmation.
+	await owner.mutation(api.consent.record, {
+		decision: "granted",
+		expectedGeneration: 0,
+		expectedSubject: "alice",
+		noticeVersion: ANALYTICS_NOTICE_VERSION,
 	});
 	await owner.mutation(api.analyticsDeletion.request, {
 		expectedSubject: "alice",
@@ -47,7 +55,7 @@ it("does not rebuild erased consent history when a newer denial arrives during e
 	const { t, owner } = await blockedRequest();
 	await owner.mutation(api.consent.record, {
 		decision: "denied",
-		noticeVersion: "1",
+		noticeVersion: ANALYTICS_NOTICE_VERSION,
 	});
 	await owner.mutation(api.consent.withdraw, { expectedSubject: "alice" });
 	expect(
@@ -58,7 +66,7 @@ it("does not rebuild erased consent history when a newer denial arrives during e
 	expect(await owner.query(api.consent.get, {})).toMatchObject({
 		allowed: false,
 		decision: "withdrawn",
-		generation: 3,
+		generation: 4,
 	});
 });
 
@@ -81,21 +89,21 @@ it("records explicit operator verification without opting in or retaining vendor
 	expect(consent).toMatchObject({
 		allowed: false,
 		decision: "withdrawn",
-		generation: 1,
+		generation: 2,
 		subject: "alice",
 	});
 	expect(consent.analyticsSubject).not.toBe("alice");
 	expect(await t.run(async (ctx) => await ctx.db.get(userId))).not.toBeNull();
 	await owner.mutation(api.consent.record, {
 		decision: "granted",
-		expectedGeneration: 1,
+		expectedGeneration: 2,
 		expectedSubject: "alice",
-		noticeVersion: "1",
+		noticeVersion: ANALYTICS_NOTICE_VERSION,
 	});
 	expect(await owner.query(api.consent.get, {})).toMatchObject({
 		allowed: true,
 		analyticsSubject: consent.analyticsSubject,
-		generation: 2,
+		generation: 3,
 	});
 });
 

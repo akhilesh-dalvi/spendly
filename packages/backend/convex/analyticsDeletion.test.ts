@@ -607,6 +607,56 @@ describe("analytics deletion ownership and local erasure", () => {
 			alice.client.mutation(api.users.create, { email: "new@example.test" })
 		).rejects.toThrow("USER_DELETED");
 	});
+	it.each([
+		["no choice", undefined],
+		["a no", "denied"],
+	] as const)(
+		"finishes without PostHog for an account with %s",
+		async (_name, decision) => {
+			const t = createTest();
+			const subject = "user_quiet";
+			const client = t.withIdentity({ subject });
+			const userId = await client.mutation(api.users.create, {
+				email: "quiet@example.test",
+			});
+			if (decision) {
+				await client.mutation(api.consent.record, {
+					decision,
+					noticeVersion: ANALYTICS_NOTICE_VERSION,
+				});
+			}
+			await t.mutation(internal.analyticsDeletion.accountDeleted, { subject });
+			await drain(t);
+			expect(await t.run(async (ctx) => await ctx.db.get(userId))).toBeNull();
+			const job = await deletion(t);
+			expect(job).toMatchObject({
+				attempts: 0,
+				localComplete: true,
+				status: "complete",
+				verificationMethod: "never_shared",
+			});
+			expect(job.distinctId).toBeUndefined();
+			expect(job.userId).toBeUndefined();
+			expect(fetchMock).not.toHaveBeenCalled();
+		}
+	);
+	it("still asks PostHog to erase an account that agreed and later withdrew", async () => {
+		const t = createTest();
+		const owner = await createOwner(t);
+		await owner.client.mutation(api.consent.withdraw, {
+			expectedSubject: owner.subject,
+		});
+		await t.mutation(internal.analyticsDeletion.accountDeleted, {
+			subject: owner.subject,
+		});
+		await drain(t);
+		expect(await deletion(t)).toMatchObject({
+			distinctId: owner.subject,
+			localComplete: true,
+			neverShared: false,
+			status: "pending",
+		});
+	});
 	it("blocks MCP sessions before cleanup and erases only the deleted owner's connection state", async () => {
 		vi.stubEnv("CLERK_JWT_ISSUER_DOMAIN", ISSUER);
 		vi.stubEnv("SPENDLY_MCP_RESOURCE_URL", MCP_RESOURCE);

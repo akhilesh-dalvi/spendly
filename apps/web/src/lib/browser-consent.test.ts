@@ -1,3 +1,4 @@
+import { ANALYTICS_NOTICE_VERSION } from "@spendly/backend/convex/domain/analyticsPolicy";
 import { run } from "vanilla-cookieconsent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -48,7 +49,7 @@ describe("browser measurement choice", () => {
 				cookie: { name: BROWSER_CONSENT_KEY, useLocalStorage: true },
 				manageScriptTags: false,
 				mode: "opt-in",
-				revision: 1,
+				revision: Number(ANALYTICS_NOTICE_VERSION),
 			});
 			expect(listener).toHaveBeenCalled();
 			const expiry = config.cookie?.expiresAfterDays;
@@ -66,7 +67,7 @@ describe("browser measurement choice", () => {
 		const grant = {
 			categories: ["necessary", "measurement"],
 			expirationTime: now + 1000,
-			revision: 1,
+			revision: Number(ANALYTICS_NOTICE_VERSION),
 		};
 		expect(measurementAllowed(JSON.stringify(grant), now)).toBe(true);
 		expect(
@@ -76,7 +77,7 @@ describe("browser measurement choice", () => {
 			)
 		).toBe(false);
 		expect(
-			measurementAllowed(JSON.stringify({ ...grant, revision: 0 }), now)
+			measurementAllowed(JSON.stringify({ ...grant, revision: 1 }), now)
 		).toBe(false);
 		expect(
 			measurementAllowed(JSON.stringify({ ...grant, expirationTime: now }), now)

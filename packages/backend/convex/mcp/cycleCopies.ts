@@ -11,6 +11,7 @@ import {
 	internalQuery,
 	type MutationCtx,
 } from "../_generated/server";
+import { recordCycleCreation } from "../domain/cycleOperations";
 import { requireAccess } from "./access";
 import { categoryFingerprint } from "./categoryWriteHelpers";
 import { cycleCopyEnabled, WRITE_SCOPE } from "./config";
@@ -249,6 +250,7 @@ const writeEntities = async (
 		revision: 1,
 	});
 	assertNewId(cycleId);
+	await recordCycleCreation(ctx, { cycleId, source: "mcp", userId });
 	const categoryMappings: { sourceCategoryId: string; categoryId: string }[] =
 		[];
 	for (const category of proposal.categories) {
