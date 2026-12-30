@@ -1,100 +1,216 @@
 import { env } from "@spendly/env/web";
+import { ArrowRight } from "lucide-react";
 import type { Metadata, Route } from "next";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import FooterSection from "@/components/footer";
 import { createMarketingMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = createMarketingMetadata({
 	description:
-		"How optional Spendly analytics works, what it excludes, and how to withdraw or request analytics deletion.",
+		"What Spendly keeps and why, who handles it, how optional usage analytics works, and how to delete your data.",
 	path: "/privacy",
-	title: "Privacy",
+	title: "Privacy Policy",
 });
 
-const sections = [
-	{
-		body: "Browser measurement starts only after an explicit browser grant. Rejecting it does not affect expense tracking. Signed-in browser tracking also needs your separate signed-in analytics preference. That preference covers successful web, CLI, and agent operations; a browser-only grant never permits CLI or agent analytics. Deployment enable flags are not consent.",
-		title: "Two separate, optional choices",
-	},
-	{
-		body: "Spendly sends allowlisted product events and operation outcomes, a pseudonymous browser identity or signed-in analytics identifier, and validated campaign attribution. It does not send expense amounts, balances, notes, names, or raw URLs. Automatic page capture, autocapture, session recordings, surveys, and analytics exception capture are disabled. The browser SDK uses memory rather than persistent vendor cookies; Spendly separately stores consent, limited expiring attribution, and session deduplication state.",
-		title: "What analytics sends",
-	},
-	{
-		body: "Optional analytics uses the EU PostHog service. Browser consent has a fixed six-month expiry from your choice, not a rolling expiry extended by visits. Expiry or a revised notice requires a new choice. Analytics events expire after 12 months. PostHog deletes expired events in batches, so removal can take longer, and deleted events can remain in its backups for about two weeks. Local consent expiry does not erase events already sent to PostHog.",
-		title: "Provider and retention",
-	},
-	{
-		body: "Privacy preferences can reject browser measurement on this device. Settings can withdraw the signed-in preference across web, CLI, and agents. Withdrawal stops future collection; it is not deletion of existing analytics. Requests already dispatched cannot be recalled. The separate Delete analytics data action in Settings requests erasure of your signed-in analytics, including linked PostHog identities and events, and blocks future capture and new grants until completion. It does not delete expenses, other financial data, or your Clerk account. Pending or blocked status is not completion; server or vendor configuration failures may require a later retry.",
-		title: "Withdrawal and analytics deletion",
-	},
-	{
-		body: "Deleting your account through Clerk account management starts a separate workflow that blocks access and removes your Spendly financial and analytics records. Vendor erasure is asynchronous and requires confirmation. Minimal one-way hashed guards and erasure receipts remain only to prevent deleted-account recreation and track erasure status, not for analytics. Pending requests retain the vendor identifiers needed to finish erasure; those identifiers are removed on completion. Analytics-only deletion keeps a minimal withdrawn preference and increasing generation so old queued work cannot revive. Any later explicit opt-in uses a fresh analytics identity.",
-		title: "Account deletion and erasure records",
-	},
-	{
-		body: "Authentication, application preferences, and storage remembering your privacy choice are necessary for the service and are not optional product analytics. Restricted Sentry error monitoring is separate from PostHog consent: it filters identity, financial payloads, cookies, request bodies, raw error messages, and breadcrumbs. Safe stacks, route templates, operation tags, and available request IDs may remain. Rejecting analytics does not sign you out or disable these necessary services.",
-		title: "Necessary services are separate",
-	},
-] as const;
+// Change this whenever the meaning of the page changes.
+const lastUpdated = { date: "2026-12-30", label: "30 December 2026" };
 
+/** Readers keep their place on this page, so links that leave it open a new tab. */
+function NewTabLink({ children, href }: { children: ReactNode; href: string }) {
+	return (
+		<Link href={href as Route} rel="noopener noreferrer" target="_blank">
+			{children}
+			<span className="sr-only"> (opens in a new tab)</span>
+		</Link>
+	);
+}
+
+/** Separates the places to click, such as Settings > Security. */
+function NextStep() {
+	return (
+		<>
+			<ArrowRight
+				aria-hidden
+				className="inline size-3.5 align-[-0.1em] text-muted-foreground"
+			/>
+			<span className="sr-only">then</span>
+		</>
+	);
+}
+
+// Every statement here must match what the code does.
 export default function PrivacyPage() {
+	const analyticsEnabled = env.NEXT_PUBLIC_POSTHOG_ENABLED === true;
+	const settingsLink = <NewTabLink href="/settings">Settings</NewTabLink>;
+
 	return (
 		<main className="flex-1" id="main-content">
-			<div className="mx-auto flex max-w-4xl flex-col gap-10 px-6 py-16">
-				<header className="flex flex-col gap-4">
-					<h1 className="font-semibold text-4xl tracking-tight">
-						Privacy and optional analytics
-					</h1>
-					<p className="text-muted-foreground">
-						Your financial records are not product analytics. This notice
-						describes Spendly's analytics choices and their limits.
-					</p>
-				</header>
-				{sections.map((section) => (
-					<section className="flex flex-col gap-3" key={section.title}>
-						<h2 className="font-semibold text-2xl">{section.title}</h2>
-						<p className="text-muted-foreground leading-7">{section.body}</p>
-					</section>
-				))}
-				<section className="flex flex-col gap-3">
-					<h2 className="font-semibold text-2xl">
-						Manage choices and get help
-					</h2>
-					<p>
-						{env.NEXT_PUBLIC_POSTHOG_ENABLED === true
-							? "Use Privacy preferences below for this browser, or"
-							: "Optional analytics is currently turned off, so there is no browser choice to make. Use"}{" "}
-						<Link className="underline" href={"/settings" as Route}>
-							Settings
-						</Link>{" "}
-						for signed-in withdrawal and analytics deletion. The{" "}
-						<Link
-							className="underline"
-							href={"/docs/cli#analytics-privacy" as Route}
-						>
-							CLI analytics status and withdrawal guide
-						</Link>{" "}
-						explains command-line usage and analytics controls.
-					</p>
-					<p>
-						For privacy questions or requests, email{" "}
-						<a className="underline" href="mailto:akhilesh@akhileshdalvi.com">
-							akhilesh@akhileshdalvi.com
-						</a>
-						. You can delete your signed-in analytics yourself in Settings. For
-						other problems, use{" "}
-						<a
-							className="underline"
-							href="https://github.com/akhilesh-dalvi/spendly/issues"
-						>
-							GitHub issues
-						</a>
-						. They are public, so do not post account identifiers, financial
-						records, or other private information there.
-					</p>
-				</section>
-			</div>
+			<article className="prose mx-auto max-w-3xl px-6 py-16 md:py-24">
+				<h1 className="not-prose mb-8 text-balance font-semibold text-4xl text-foreground tracking-tight md:text-6xl">
+					Privacy Policy
+				</h1>
+				<ul>
+					<li>We keep what you add so we can show it back to you.</li>
+					<li>
+						We don't sell your data, show ads or use your data to train AI
+						models.
+					</li>
+					<li>
+						Usage analytics is optional. It never includes your amounts,
+						balances, notes or names.
+					</li>
+					<li>You can delete your data at any time.</li>
+				</ul>
+				<p>
+					Last updated{" "}
+					<time dateTime={lastUpdated.date}>{lastUpdated.label}</time>. If we
+					change this page, we'll update this date.
+				</p>
+
+				<h2>What we keep and why</h2>
+				<ul>
+					<li>
+						<strong>Your account:</strong> your email signs you in. Your name
+						and photo show which account you're using.
+					</li>
+					<li>
+						<strong>What you add:</strong> expenses, accounts, balances,
+						transfers, notes, categories, tags and cycles, to show your
+						spending.
+					</li>
+					<li>
+						<strong>Your settings:</strong> currency, time zone and analytics
+						choice, so Spendly works the way you want.
+					</li>
+					<li>
+						<strong>Connected tools:</strong> sign-ins for the CLI and AI
+						agents, and short-lived records of their changes, so nothing is
+						saved twice.
+					</li>
+					<li>
+						<strong>In your browser:</strong> your sign-in, theme, table layout
+						and privacy choice, so you don't set them on every visit. With
+						analytics on, also which of our links brought you here, for up to
+						six months.
+					</li>
+				</ul>
+				<p>We keep what you add until you delete it or your account.</p>
+
+				<h2>Who handles it</h2>
+				<ul>
+					<li>
+						<NewTabLink href="https://www.convex.dev/legal/privacy">
+							Convex
+						</NewTabLink>{" "}
+						stores your account details, settings and what you add.
+					</li>
+					<li>
+						<NewTabLink href="https://clerk.com/legal/privacy">
+							Clerk
+						</NewTabLink>{" "}
+						signs you in. It holds your email, name, photo, and the devices and
+						IP addresses you use.
+					</li>
+					<li>
+						<NewTabLink href="https://vercel.com/legal/privacy-notice">
+							Vercel
+						</NewTabLink>{" "}
+						runs the website and sees your IP address.
+					</li>
+					<li>
+						<NewTabLink href="https://sentry.io/privacy/">Sentry</NewTabLink>{" "}
+						reports errors and slow pages, without your personal or financial
+						details.
+					</li>
+					<li>
+						<NewTabLink href="https://posthog.com/privacy">PostHog</NewTabLink>{" "}
+						handles usage analytics in the EU, only if you agree.
+					</li>
+				</ul>
+				<p>
+					Each name links to its privacy policy. These services may store data
+					outside your country. We share data with anyone else only if the law
+					requires it.
+				</p>
+				<p>
+					If you use an AI agent, what it reads, including your amounts, may go
+					to its AI provider. We can't delete those copies, so{" "}
+					<NewTabLink href="/docs/cli/ai-agents#before-you-start">
+						check its settings first
+					</NewTabLink>
+					.
+				</p>
+
+				<h2>Usage analytics</h2>
+				<p>
+					{analyticsEnabled
+						? "This shows us which features people use. It only runs if you say yes."
+						: "Usage analytics is currently turned off for everyone. When it's on, it only runs if you say yes."}
+				</p>
+				<ul>
+					<li>
+						<strong>We send</strong> which features you use, whether on the web,
+						the CLI or an AI agent, which of our links brought you here, and an
+						ID that isn't your name or email.
+					</li>
+					<li>
+						<strong>We never send</strong> amounts, balances, notes, names,
+						emails, full page addresses or screen recordings.
+					</li>
+					<li>
+						<strong>We keep it</strong> for 12 months. Removal can take a little
+						longer, and PostHog's backups keep it for about two more weeks.
+					</li>
+				</ul>
+				<p>
+					Turn it off any time in {settingsLink} <NextStep />{" "}
+					<strong>Help improve Spendly</strong>
+					{analyticsEnabled
+						? ", with Privacy preferences at the bottom of any page,"
+						: ""}{" "}
+					or{" "}
+					<NewTabLink href="/docs/cli#analytics-privacy">
+						from the CLI
+					</NewTabLink>
+					. This doesn't delete what was already sent. Each browser has its own
+					choice. We ask again after six months, or if what we collect changes.
+				</p>
+
+				<h2>Delete or copy your data</h2>
+				<ul>
+					<li>
+						<strong>Only analytics:</strong> {settingsLink} <NextStep />{" "}
+						<strong>Delete analytics data</strong>. It can take a week or more
+						to finish.
+					</li>
+					<li>
+						<strong>Your whole account:</strong> {settingsLink} <NextStep />{" "}
+						<strong>Manage profile</strong> <NextStep />{" "}
+						<strong>Security</strong> <NextStep />{" "}
+						<strong>Delete account</strong>. This can't be undone. We keep only
+						a code that stops the account from coming back and a record of the
+						deletion, without your name, email or spending.
+					</li>
+					<li>
+						<strong>Anything else:</strong> email us for a copy of your data, or
+						to have it corrected or deleted.
+					</li>
+				</ul>
+
+				<h2>Contact</h2>
+				<p>
+					Email{" "}
+					<a href="mailto:akhilesh@akhileshdalvi.com">
+						akhilesh@akhileshdalvi.com
+					</a>
+					. We keep your message so we can reply. You can also use{" "}
+					<NewTabLink href="https://github.com/akhilesh-dalvi/spendly/issues">
+						GitHub issues
+					</NewTabLink>
+					, but they're public, so leave out private details.
+				</p>
+			</article>
 			<FooterSection />
 		</main>
 	);

@@ -32,29 +32,26 @@ test("currency and theme persist after reload on a narrow keyboard path @compati
 	await expect(
 		page.getByRole("heading", { exact: true, name: "Settings" })
 	).toBeVisible();
-	await page
-		.getByRole("combobox")
-		.filter({ hasText: "US Dollar (USD)" })
-		.click();
-	await page.getByRole("option", { exact: true, name: "Euro (EUR)" }).click();
+	await page.getByRole("combobox").filter({ hasText: "US Dollar" }).click();
+	await page.getByRole("option", { exact: true, name: "Euro EUR" }).click();
 	const currencyDialog = page.getByRole("alertdialog", {
-		name: "Change preferred currency to EUR?",
+		name: "Show amounts in EUR?",
 	});
-	await expect(currencyDialog).toContainText("No amounts are converted.");
+	await expect(currencyDialog).toContainText("$100 becomes €100.");
 	await currencyDialog
 		.getByRole("button", { exact: true, name: "Change currency" })
 		.click();
 	await expect
 		.poll(async () => (await user.query(api.users.get, {})).currency)
 		.toBe("EUR");
-	const dark = page.getByRole("button", { exact: true, name: "Dark" });
+	const dark = page.getByRole("radio", { exact: true, name: "Dark" });
 	await dark.focus();
 	await expect(dark).toBeFocused();
 	await dark.press("Enter");
 	await expect(page.locator("html")).toHaveClass(DARK_CLASS);
 	await page.reload();
 	await expect(
-		page.getByRole("combobox").filter({ hasText: "Euro (EUR)" })
+		page.getByRole("combobox").filter({ hasText: "Euro" })
 	).toBeVisible();
 	await expect(page.locator("html")).toHaveClass(DARK_CLASS);
 	await page.goto("/expenses");
@@ -90,7 +87,7 @@ test("currency and theme persist after reload on a narrow keyboard path @compati
 		ledgerBefore
 	);
 	await page.goto("/settings");
-	await page.getByRole("button", { exact: true, name: "Light" }).press("Enter");
+	await page.getByRole("radio", { exact: true, name: "Light" }).press("Enter");
 	await page.reload();
 	await expect(page.locator("html")).toHaveClass(LIGHT_CLASS);
 });

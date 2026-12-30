@@ -273,7 +273,7 @@ describe("strict preference intent", () => {
 		{ currency: "USD", expectedRevision: Number.MAX_SAFE_INTEGER + 1 },
 		{ currency: "usd", expectedRevision: 1 },
 		{ currency: " USD", expectedRevision: 1 },
-		{ currency: "CHF", expectedRevision: 1 },
+		{ currency: "KWD", expectedRevision: 1 },
 		{ currency: null, expectedRevision: 1 },
 		{ expectedRevision: 1, timezone: "" },
 		{ expectedRevision: 1, timezone: "x".repeat(101) },
@@ -292,7 +292,7 @@ describe("strict preference intent", () => {
 	])("rejects malformed or out-of-scope input %#", (input) => {
 		expect(preparePreferencesSchema.safeParse(input).success).toBe(false);
 	});
-	it.each(["USD", "EUR", "GBP", "INR", "CAD", "AUD", "JPY", "AED"])(
+	it.each(["USD", "INR", "JPY", "SGD", "KRW"])(
 		"accepts only explicit supported %s",
 		async (currency) => {
 			const f = await fixture();

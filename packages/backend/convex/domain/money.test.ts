@@ -15,7 +15,15 @@ describe("verified money", () => {
 		for (const currency of [undefined, null]) {
 			expect(() => verifyCurrency(currency)).toThrow("MONEY_CURRENCY_UNKNOWN");
 		}
-		for (const currency of ["", "usd", " USD", "XXX", "BTC", "CHF"]) {
+		for (const currency of [
+			"",
+			"usd",
+			" USD",
+			"XXX",
+			"BTC",
+			"KWD",
+			"toString",
+		]) {
 			expect(() => verifyCurrency(currency)).toThrow(
 				"MONEY_CURRENCY_UNSUPPORTED"
 			);

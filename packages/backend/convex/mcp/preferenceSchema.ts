@@ -1,22 +1,12 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
+import { supportedCurrencyValidator } from "../domain/currencies";
 import { PREFERENCE_NOTICE } from "./preferenceContracts";
 
 const nullableString = v.union(v.string(), v.null());
 const nullableNumber = v.union(v.number(), v.null());
 export const preferenceInputValidator = v.object({
-	currency: v.optional(
-		v.union(
-			v.literal("USD"),
-			v.literal("EUR"),
-			v.literal("GBP"),
-			v.literal("INR"),
-			v.literal("CAD"),
-			v.literal("AUD"),
-			v.literal("JPY"),
-			v.literal("AED")
-		)
-	),
+	currency: v.optional(supportedCurrencyValidator),
 	expectedRevision: v.number(),
 	timezone: v.optional(nullableString),
 });

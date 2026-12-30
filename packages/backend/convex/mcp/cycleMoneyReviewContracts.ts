@@ -1,17 +1,9 @@
 import { z } from "zod";
+import { CURRENCY_CODES } from "../domain/currencies";
 import { cycleDateSchema } from "./cycleContracts";
 
 export const CYCLE_MONEY_REVIEW_LIMIT = 100;
-export const cycleMoneyCurrencySchema = z.enum([
-	"USD",
-	"EUR",
-	"GBP",
-	"INR",
-	"CAD",
-	"AUD",
-	"JPY",
-	"AED",
-]);
+export const cycleMoneyCurrencySchema = z.enum(CURRENCY_CODES);
 export const cycleMoneyHashSchema = z.string().regex(/^[a-f0-9]{64}$/u);
 const count = z.number().int().nonnegative().safe();
 export const ownerCycleConfirmationSchema = z.strictObject({

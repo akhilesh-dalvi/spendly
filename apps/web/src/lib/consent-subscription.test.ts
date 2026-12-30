@@ -9,7 +9,7 @@ describe("consent query failure isolation", () => {
 				throw new Error("Not deployed");
 			}, update)
 		).not.toThrow();
-		expect(update).toHaveBeenLastCalledWith(undefined);
+		expect(update).toHaveBeenLastCalledWith(undefined, true);
 		const stop = observeUserConsent(
 			() => ({
 				localQueryResult: () => {
@@ -21,7 +21,7 @@ describe("consent query failure isolation", () => {
 			}),
 			update
 		);
-		expect(update).toHaveBeenLastCalledWith(undefined);
+		expect(update).toHaveBeenLastCalledWith(undefined, true);
 		stop();
 	});
 
@@ -41,14 +41,14 @@ describe("consent query failure isolation", () => {
 			}),
 			update
 		);
-		expect(update).toHaveBeenLastCalledWith(state);
+		expect(update).toHaveBeenLastCalledWith(state, false);
 		read.mockImplementationOnce(() => {
 			throw new Error("Unavailable");
 		});
 		onUpdate?.();
-		expect(update).toHaveBeenLastCalledWith(undefined);
+		expect(update).toHaveBeenLastCalledWith(undefined, true);
 		onUpdate?.();
-		expect(update).toHaveBeenLastCalledWith(state);
+		expect(update).toHaveBeenLastCalledWith(state, false);
 		stop();
 		update.mockClear();
 		onUpdate?.();

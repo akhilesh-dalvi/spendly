@@ -29,7 +29,7 @@ test("does not ask for analytics consent while capture is disabled", async ({
 }) => {
 	await page.goto("/privacy");
 	await expect(
-		page.getByText("Optional analytics is currently turned off")
+		page.getByText("Usage analytics is currently turned off")
 	).toBeVisible();
 	// The prompt opened within a second of hydration when it was not gated.
 	await page.waitForTimeout(2000);

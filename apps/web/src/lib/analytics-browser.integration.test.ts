@@ -73,14 +73,10 @@ describe("real browser libraries", () => {
 		expect(document.querySelector("#cc-main")).not.toBeNull();
 		const buttons = Array.from(document.querySelectorAll("button"));
 		expect(
-			buttons.some((button) =>
-				button.textContent?.includes("Allow browser analytics")
-			)
+			buttons.some((button) => button.textContent?.includes("Share usage"))
 		).toBe(true);
 		expect(
-			buttons.some((button) =>
-				button.textContent?.includes("Reject browser analytics")
-			)
+			buttons.some((button) => button.textContent?.includes("No thanks"))
 		).toBe(true);
 		acceptCategory("all");
 		expect(readBrowserMeasurement()).toBe(true);

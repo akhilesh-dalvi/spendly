@@ -1,7 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
+import type { SupportedCurrency } from "../domain/currencies";
 import {
 	assertCompatibleCurrency,
-	type SupportedCurrency,
 	sumDerivedAmounts,
 	verifyCurrency,
 	verifyMoney,

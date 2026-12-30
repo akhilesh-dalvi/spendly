@@ -45,6 +45,7 @@ import type * as domain_actionSource from "../domain/actionSource.js";
 import type * as domain_analyticsEvents from "../domain/analyticsEvents.js";
 import type * as domain_analyticsPolicy from "../domain/analyticsPolicy.js";
 import type * as domain_analyticsQueue from "../domain/analyticsQueue.js";
+import type * as domain_currencies from "../domain/currencies.js";
 import type * as domain_cycleExpenses from "../domain/cycleExpenses.js";
 import type * as domain_cycleOperations from "../domain/cycleOperations.js";
 import type * as domain_dates from "../domain/dates.js";
@@ -178,7 +179,6 @@ import type * as mcp_tagWriteEffectHelpers from "../mcp/tagWriteEffectHelpers.js
 import type * as mcp_tagWriteHelpers from "../mcp/tagWriteHelpers.js";
 import type * as mcp_tagWriteSchema from "../mcp/tagWriteSchema.js";
 import type * as mcp_tagWrites from "../mcp/tagWrites.js";
-import type * as onboardingValidators from "../onboardingValidators.js";
 import type * as tags from "../tags.js";
 import type * as users from "../users.js";
 
@@ -223,6 +223,7 @@ declare const fullApi: ApiFromModules<{
   "domain/analyticsEvents": typeof domain_analyticsEvents;
   "domain/analyticsPolicy": typeof domain_analyticsPolicy;
   "domain/analyticsQueue": typeof domain_analyticsQueue;
+  "domain/currencies": typeof domain_currencies;
   "domain/cycleExpenses": typeof domain_cycleExpenses;
   "domain/cycleOperations": typeof domain_cycleOperations;
   "domain/dates": typeof domain_dates;
@@ -356,7 +357,6 @@ declare const fullApi: ApiFromModules<{
   "mcp/tagWriteHelpers": typeof mcp_tagWriteHelpers;
   "mcp/tagWriteSchema": typeof mcp_tagWriteSchema;
   "mcp/tagWrites": typeof mcp_tagWrites;
-  onboardingValidators: typeof onboardingValidators;
   tags: typeof tags;
   users: typeof users;
 }>;

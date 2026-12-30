@@ -1,20 +1,12 @@
 import { z } from "zod";
+import { CURRENCY_CODES } from "../domain/currencies";
 import { cycleDateSchema } from "./cycleContracts";
 
 export const expenseOperationIdSchema = z
 	.string()
 	.regex(/^[A-Za-z0-9_-]{43}$/u);
 const idSchema = z.string().min(1).max(200);
-export const expenseCurrencySchema = z.enum([
-	"USD",
-	"EUR",
-	"GBP",
-	"INR",
-	"CAD",
-	"AUD",
-	"JPY",
-	"AED",
-]);
+export const expenseCurrencySchema = z.enum(CURRENCY_CODES);
 const uniqueStrings = (values: string[]) =>
 	new Set(values).size === values.length;
 export const prepareExpenseCreateSchema = z.strictObject({

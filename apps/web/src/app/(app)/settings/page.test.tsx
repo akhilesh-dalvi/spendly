@@ -8,6 +8,7 @@ import SettingsPage from "./page";
 const mocks = vi.hoisted(() => ({
 	error: vi.fn(),
 	query: vi.fn(),
+	setTheme: vi.fn(),
 	success: vi.fn(),
 	update: vi.fn(),
 }));
@@ -21,7 +22,7 @@ vi.mock("convex/react", () => ({
 	useQuery: () => mocks.query(),
 }));
 vi.mock("next-themes", () => ({
-	useTheme: () => ({ setTheme: vi.fn(), theme: "system" }),
+	useTheme: () => ({ setTheme: mocks.setTheme, theme: "system" }),
 }));
 vi.mock("@/components/analytics-settings", () => ({
 	AnalyticsSettings: () => null,
@@ -30,7 +31,7 @@ vi.mock("sonner", () => ({
 	toast: { error: mocks.error, success: mocks.success },
 }));
 
-const EUR_OPTION = "Euro (EUR)";
+const EUR_OPTION = "Euro EUR";
 
 beforeEach(() => {
 	vi.resetAllMocks();
@@ -38,7 +39,56 @@ beforeEach(() => {
 	mocks.update.mockResolvedValue(undefined);
 });
 
+it("shows the page title while the settings load", () => {
+	mocks.query.mockReturnValue(undefined);
+	render(<SettingsPage />);
+	expect(screen.getByRole("heading", { name: "Settings" })).toBeVisible();
+	expect(screen.getByTestId("settings-loading")).toBeVisible();
+	expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+});
+
+it("changes the theme, and keeps it when the current one is chosen again", async () => {
+	const user = userEvent.setup();
+	render(<SettingsPage />);
+	const themes = screen.getByRole("radiogroup", { name: "Theme" });
+	expect(within(themes).getByRole("radio", { name: "System" })).toBeChecked();
+	await user.click(within(themes).getByRole("radio", { name: "System" }));
+	expect(mocks.setTheme).not.toHaveBeenCalled();
+	await user.click(within(themes).getByRole("radio", { name: "Dark" }));
+	expect(mocks.setTheme).toHaveBeenCalledExactlyOnceWith("dark");
+});
+
 describe("preferred currency confirmation", () => {
+	it("finds a currency by its name or code", async () => {
+		const user = userEvent.setup();
+		render(<SettingsPage />);
+		await user.click(screen.getByRole("combobox", { name: "Currency" }));
+		const search = screen.getByPlaceholderText("Search currencies...");
+		await user.type(search, "krw");
+		expect(
+			screen.getAllByRole("option").map(({ textContent }) => textContent)
+		).toEqual(["₩South Korean Won KRW"]);
+		await user.clear(search);
+		await user.type(search, "nothing");
+		expect(screen.getByText("No currencies found.")).toBeVisible();
+		await user.clear(search);
+		await user.type(search, "singapore{Enter}");
+		expect(
+			screen.getByRole("alertdialog", { name: "Show amounts in SGD?" })
+		).toBeVisible();
+		expect(mocks.update).not.toHaveBeenCalled();
+	});
+
+	it("says that yen amounts lose their decimals", async () => {
+		const user = userEvent.setup();
+		render(<SettingsPage />);
+		await user.click(screen.getByRole("combobox", { name: "Currency" }));
+		await user.click(screen.getByRole("option", { name: "Japanese Yen JPY" }));
+		expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription(
+			"Only the symbol changes: £100 becomes ¥100. Amounts show without decimals."
+		);
+	});
+
 	it("does not save a selection until confirmed and lets the user cancel", async () => {
 		const user = userEvent.setup();
 		render(<SettingsPage />);
@@ -47,16 +97,16 @@ describe("preferred currency confirmation", () => {
 		await user.click(screen.getByRole("option", { name: EUR_OPTION }));
 
 		const dialog = screen.getByRole("alertdialog", {
-			name: "Change preferred currency to EUR?",
+			name: "Show amounts in EUR?",
 		});
 		expect(dialog).toHaveAccessibleDescription(
-			"Spending, budgets, and all account balances will show EUR. No amounts are converted. Display example: 100 GBP may appear as 100 EUR."
+			"Only the symbol changes: £100 becomes €100."
 		);
 		expect(mocks.update).not.toHaveBeenCalled();
 		await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
 		expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-		expect(selector).toHaveTextContent("British Pound (GBP)");
+		expect(selector).toHaveTextContent("£British Pound");
 		expect(selector).toHaveFocus();
 		expect(mocks.update).not.toHaveBeenCalled();
 	});

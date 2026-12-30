@@ -1,12 +1,12 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc } from "../../_generated/dataModel";
 import { mutation, query } from "../../_generated/server";
+import { supportedCurrencyValidator } from "../../domain/currencies";
 import {
 	executeIdempotentMutation,
 	fingerprintRequest,
 } from "../../domain/idempotency";
 import { getCurrentUser } from "../../helpers";
-import { supportedCurrencyValidator } from "../../onboardingValidators";
 import { withCliErrors } from "./errors";
 
 const editSnapshotPattern = /^[a-f0-9]{64}$/u;
