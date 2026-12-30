@@ -1,5 +1,11 @@
 import { gunzipSync } from "node:zlib";
-import { expect, type Page, type Request, test } from "@playwright/test";
+import {
+	expect,
+	type Locator,
+	type Page,
+	type Request,
+	test,
+} from "@playwright/test";
 
 const PRIVATE_PAYLOAD =
 	/PRIVATE_NOTE|PRIVATE_NAME|91827|https?:|amount|balance|notes|\$current_url/;
@@ -51,19 +57,23 @@ function consentPrompt(page: Page) {
 	return page.getByRole("region", { name: "Help make Spendly better" });
 }
 
+/** CookieConsent focuses each surface after showing it; wait so it cannot steal focus. */
+async function waitUntilFocused(surface: Locator) {
+	await expect(surface).toBeVisible();
+	await expect
+		.poll(() =>
+			surface.evaluate((element) => element.contains(document.activeElement))
+		)
+		.toBe(true);
+}
+
 async function keyboardChoice(page: Page, name: string) {
 	// CookieConsent can retain the consent prompt behind preferences during transition.
 	const surface = consentPrompt(page)
 		.or(page.getByRole("dialog"))
 		.filter({ visible: true })
 		.last();
-	await expect(surface).toBeVisible();
-	// CookieConsent focuses each surface after showing it; wait so it cannot steal focus.
-	await expect
-		.poll(() =>
-			surface.evaluate((element) => element.contains(document.activeElement))
-		)
-		.toBe(true);
+	await waitUntilFocused(surface);
 	const button = surface.getByRole("button", { exact: true, name });
 	await button.focus();
 	await expect(button).toBeFocused();
@@ -259,7 +269,7 @@ test("keyboard-only preference toggle grants and rejects measurement", async ({
 	const requests = await isolate(page);
 	await page.goto("/");
 	// The prompt only asks yes or no; the toggles are behind the page's own button.
-	await expect(consentPrompt(page)).toBeVisible();
+	await waitUntilFocused(consentPrompt(page));
 	await page
 		.getByRole("button", { exact: true, name: "Privacy preferences" })
 		.focus();
