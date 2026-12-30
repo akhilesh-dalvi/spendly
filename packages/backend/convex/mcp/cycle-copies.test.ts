@@ -1,6 +1,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Doc } from "../_generated/dataModel";
+import { ANALYTICS_NOTICE_VERSION } from "../domain/analyticsPolicy";
 import schema from "../schema";
 import { modules } from "../test.setup";
 import { categoryFingerprint } from "./categoryWriteHelpers";
@@ -1099,4 +1100,32 @@ describe("cycle-copy bounds and compact recovery", () => {
 			await categoryFingerprint({ icon: "A", revision: 1 })
 		);
 	});
+});
+
+it("reports a copied MCP cycle as another cycle", async () => {
+	vi.useFakeTimers();
+	const f = await fixture();
+	vi.stubEnv("POSTHOG_ENABLED", "true");
+	vi.stubEnv("POSTHOG_PROJECT_TOKEN", "fake-token");
+	await f.t.run(async (ctx) => {
+		await ctx.db.insert("analytics_consent", {
+			decision: "granted",
+			generation: 1,
+			noticeVersion: ANALYTICS_NOTICE_VERSION,
+			updatedAt: Date.now(),
+			userId: f.userId,
+		});
+	});
+	await f.prepare();
+	await f.commit();
+	await f.commit();
+	const outcomes = await f.t.run(async (ctx) =>
+		(await ctx.db.system.query("_scheduled_functions").collect()).map(
+			(job) => job.args[0]
+		)
+	);
+	expect(outcomes).toMatchObject([
+		{ event: "cycle_created", flags: { is_repeat: true }, source: "mcp" },
+	]);
+	expect(outcomes).toHaveLength(1);
 });

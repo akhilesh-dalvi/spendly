@@ -12,6 +12,7 @@ import {
 	type MutationCtx,
 	type QueryCtx,
 } from "../_generated/server";
+import { recordCycleCreation } from "../domain/cycleOperations";
 import { getRevision, INITIAL_REVISION } from "../domain/revisions";
 import { requireAccess } from "./access";
 import { cycleWritesEnabled, WRITE_SCOPE } from "./config";
@@ -401,6 +402,7 @@ const writeEntity = async (
 			startDate: command.startDate,
 			userId,
 		});
+		await recordCycleCreation(ctx, { cycleId: id, source: "mcp", userId });
 		return {
 			noOp: false,
 			result: {

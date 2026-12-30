@@ -339,16 +339,35 @@ export const commitCycleDelete = async (
 	await ctx.db.delete(prepared.cycle._id);
 };
 
+/** Every way of creating a cycle must call this after saving it. */
+export const recordCycleCreation = async (
+	ctx: MutationCtx,
+	options: {
+		cycleId: Id<"expense_cycles">;
+		source: ActionSource;
+		userId: Id<"users">;
+	}
+): Promise<void> => {
+	const { cycleId, source, userId } = options;
+	const cycles = await ctx.db
+		.query("expense_cycles")
+		.withIndex("by_userId", (q) => q.eq("userId", userId))
+		.take(2);
+	await scheduleAnalyticsOutcome(ctx, {
+		deduplicationKey: `cycle:created:${cycleId}`,
+		event: "cycle_created",
+		flags: { is_repeat: cycles.length > 1 },
+		source,
+		userId,
+	});
+};
+
 export const commitCycleCreate = async (
 	ctx: MutationCtx,
 	userId: Id<"users">,
 	prepared: Awaited<ReturnType<typeof prepareCycleCreate>>,
 	source: ActionSource
 ): Promise<Doc<"expense_cycles">> => {
-	const existing = await ctx.db
-		.query("expense_cycles")
-		.withIndex("by_userId", (q) => q.eq("userId", userId))
-		.first();
 	const id = await ctx.db.insert("expense_cycles", {
 		createdAt: Date.now(),
 		createdSource: source,
@@ -377,12 +396,6 @@ export const commitCycleCreate = async (
 	if (!cycle) {
 		throw new Error("Created cycle was not found");
 	}
-	await scheduleAnalyticsOutcome(ctx, {
-		deduplicationKey: `cycle:created:${id}`,
-		event: "cycle_created",
-		flags: { is_repeat: existing !== null },
-		source,
-		userId,
-	});
+	await recordCycleCreation(ctx, { cycleId: id, source, userId });
 	return cycle;
 };
