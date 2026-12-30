@@ -193,3 +193,12 @@
 		--fd-layout-width: 100%;
 	}
 }
+
+/* The circle a new theme grows in replaces the default fade. */
+/* biome-ignore-start lint/suspicious/useBaseline: Browsers without view transitions ignore these rules and change the theme at once. */
+:root[data-theme-transition]::view-transition-old(root),
+:root[data-theme-transition]::view-transition-new(root) {
+	mix-blend-mode: normal;
+	animation: none;
+}
+/* biome-ignore-end lint/suspicious/useBaseline: Browsers without view transitions ignore these rules and change the theme at once. */

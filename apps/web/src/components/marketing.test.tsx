@@ -32,7 +32,10 @@ const UNSUPPORTED_ABOUT_CLAIMS =
 const UNSUPPORTED_PRICING_CLAIMS =
 	/donat|sponsor|ko-fi|paypal|stripe|future|premium|paid tier|forever|unlimited|credit card|zero setup|MCP|AI feature|export|No setup quiz|add cycles and plans when it helps/i;
 
-const auth = vi.hoisted(() => ({ setTheme: vi.fn(), signedIn: false }));
+const auth = vi.hoisted(() => ({
+	setTheme: vi.fn(),
+	signedIn: false,
+}));
 vi.mock("@clerk/nextjs", () => ({
 	SignedIn: ({ children }: { children: ReactNode }) =>
 		auth.signedIn ? children : null,
@@ -59,6 +62,7 @@ vi.mock("next/link", () => ({
 
 beforeEach(() => {
 	auth.signedIn = false;
+	document.documentElement.classList.remove("dark");
 	auth.setTheme.mockClear();
 });
 
@@ -904,7 +908,6 @@ describe("marketing navigation and help", () => {
 			const toggles = screen.getAllByRole("button", { name: "Toggle theme" });
 			expect(toggles).toHaveLength(2);
 			await user.click(toggles[toggleIndex]);
-			await user.click(screen.getByRole("menuitem", { name: "Dark" }));
 			expect(auth.setTheme).toHaveBeenCalledWith("dark");
 		}
 	);
@@ -921,14 +924,17 @@ describe("marketing navigation and help", () => {
 		).toHaveLength(2);
 	});
 
-	it.each(["Light", "Dark", "System"])(
-		"changes the theme to %s",
-		async (theme) => {
+	it.each([
+		{ next: "dark", shown: "light" },
+		{ next: "light", shown: "dark" },
+	])(
+		"switches from $shown to $next with one click",
+		async ({ next, shown }) => {
+			document.documentElement.classList.toggle("dark", shown === "dark");
 			const user = userEvent.setup();
 			render(<ModeToggle />);
 			await user.click(screen.getByRole("button", { name: "Toggle theme" }));
-			await user.click(screen.getByRole("menuitem", { name: theme }));
-			expect(auth.setTheme).toHaveBeenCalledWith(theme.toLowerCase());
+			expect(auth.setTheme).toHaveBeenCalledExactlyOnceWith(next);
 		}
 	);
 
