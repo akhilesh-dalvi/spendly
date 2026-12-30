@@ -22,6 +22,8 @@ import {
 	prepareAccountCreate,
 	prepareBalanceAdjustment,
 	prepareTransfer,
+	readRecordedAccountBalance,
+	recordedBalanceValidator,
 	withoutStoredAccountCurrency,
 } from "./domain/accountOperations";
 import { actionSourceValidator } from "./domain/actionSource";
@@ -243,6 +245,15 @@ export const get = query({
 		return await resolveAccount(ctx, account, user);
 	},
 	returns: resolvedAccountValidator,
+});
+
+export const getRecordedBalance = query({
+	args: { accountId: v.id("accounts") },
+	handler: async (ctx, args) => {
+		const user = await getCurrentUser(ctx);
+		return await readRecordedAccountBalance(ctx, user._id, args.accountId);
+	},
+	returns: recordedBalanceValidator,
 });
 
 export const create = mutation({

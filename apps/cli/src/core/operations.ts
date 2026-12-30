@@ -421,6 +421,34 @@ export const operationDefinitions = {
 		mode: "query",
 		outputSchema: accountReadSchema,
 	},
+	"accounts.getRecordedBalance": {
+		functionName: "cli/v1/accounts:getRecordedBalance",
+		inputSchema: z.object({ accountId: idSchema }).strict(),
+		mode: "query",
+		outputSchema: z.discriminatedUnion("moneyStatus", [
+			z.strictObject({
+				amount: z.number().finite(),
+				currency: preferredCurrencySchema,
+				id: idSchema,
+				moneyStatus: z.literal("known"),
+				name: z.string(),
+			}),
+			z.strictObject({
+				amount: z.number().finite(),
+				currency: z.null(),
+				id: idSchema,
+				moneyStatus: z.enum(["unknown", "unsupported"]),
+				name: z.string(),
+			}),
+			z.strictObject({
+				amount: z.null(),
+				currency: z.null(),
+				id: idSchema,
+				moneyStatus: z.literal("unavailable"),
+				name: z.string(),
+			}),
+		]),
+	},
 	"accounts.list": {
 		functionName: "cli/v1/accounts:list",
 		inputSchema: z.object({ includeArchived: z.boolean().optional() }).strict(),

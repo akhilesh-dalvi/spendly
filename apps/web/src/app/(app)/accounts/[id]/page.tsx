@@ -21,6 +21,7 @@ import { AccountActivity } from "@/components/account-activity";
 import { AccountForm } from "@/components/account-form";
 import { AccountTypeIcon } from "@/components/account-type-icon";
 import { ActionSourceIndicator } from "@/components/action-source-indicator";
+import { RecordedBalanceDialog } from "@/components/recorded-balance-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import {
 	AlertDialog,
@@ -102,6 +103,7 @@ function AccountBalance({
 				Opened at {formatAccountMoney(account.startingBalance, currency)}
 				{change ? ` · ${change}` : null}
 			</span>
+			<RecordedBalanceDialog accountId={account._id} />
 		</div>
 	);
 }

@@ -1,3 +1,4 @@
+import type { OperationOutput } from "../core/operations.js";
 import type {
 	Account,
 	AccountRead,
@@ -359,6 +360,34 @@ export const renderAccount = (
 		],
 		options
 	);
+
+export const renderRecordedBalance = (
+	balance: OperationOutput<"accounts.getRecordedBalance">,
+	options: HumanRenderOptions
+): string => {
+	let label: string;
+	switch (balance.moneyStatus) {
+		case "known":
+			label = `${balance.amount} ${balance.currency}`;
+			break;
+		case "unknown":
+			label = `${balance.amount} · currency unknown`;
+			break;
+		case "unsupported":
+			label = `${balance.amount} · unsupported currency`;
+			break;
+		default:
+			label = "Unavailable — stored values cannot be verified";
+	}
+	return renderHumanLines(
+		[
+			`Account: ${escapeTerminalText(balance.name)}`,
+			`ID: ${escapeTerminalText(balance.id)}`,
+			`Current balance: ${label}`,
+		],
+		options
+	);
+};
 
 export const renderAccounts = (
 	accounts: Account[],

@@ -494,6 +494,80 @@ describe("account action origin", () => {
 	});
 });
 
+describe("recorded balance pilot", () => {
+	const flags = ["accounts", "get", "account-wallet", "--recorded-balance"];
+	const account = { id: "account-wallet", name: "Daily Wallet" };
+
+	it.each([
+		[{ amount: 1000, currency: "INR", moneyStatus: "known" }, "1000 INR"],
+		[
+			{ amount: 0, currency: null, moneyStatus: "unknown" },
+			"0 · currency unknown",
+		],
+		[
+			{ amount: -10.125, currency: null, moneyStatus: "unsupported" },
+			"-10.125 · unsupported currency",
+		],
+		[
+			{ amount: null, currency: null, moneyStatus: "unavailable" },
+			"Unavailable — stored values cannot be verified",
+		],
+	])(
+		"reads and prints the saved evidence without a preferred label: %j",
+		async (balance, label) => {
+			const calls: Array<{
+				args: Readonly<Record<string, unknown>>;
+				name: string;
+			}> = [];
+			const data = { ...account, ...balance };
+			const backend = createFixtureQuery(
+				{ "cli/v1/accounts:getRecordedBalance": data },
+				calls
+			);
+			const human = createTestRuntime(backend);
+			expect(await runCli(flags, human.runtime)).toBe(CLI_EXIT_CODE.success);
+			expect(human.getStdout()).toContain(`Current balance: ${label}`);
+			expect(human.getStdout()).not.toContain("Opening balance");
+			const json = createTestRuntime(backend);
+			expect(await runCli([...flags, "--json"], json.runtime)).toBe(
+				CLI_EXIT_CODE.success
+			);
+			expect(JSON.parse(json.getStdout())).toEqual({
+				data,
+				meta: {},
+				schemaVersion: 1,
+			});
+			expect(calls.filter(({ name }) => name.endsWith("accounts:get"))).toEqual(
+				[]
+			);
+			expect(
+				calls.filter(({ name }) => name.endsWith("accounts:getRecordedBalance"))
+			).toHaveLength(2);
+		}
+	);
+
+	it("requires an explicit account rather than showing the preference-labelled picker", async () => {
+		const calls: Array<{
+			args: Readonly<Record<string, unknown>>;
+			name: string;
+		}> = [];
+		const setup = createTestRuntime(createFixtureQuery({}, calls));
+		expect(
+			await runCli(["accounts", "get", "--recorded-balance"], setup.runtime)
+		).toBe(CLI_EXIT_CODE.invalidInput);
+		expect(setup.getStderr()).toContain("Supply an account ID or exact name");
+		expect(calls).toEqual([]);
+	});
+
+	it("keeps the separate provenance view out of the pilot", async () => {
+		const setup = createTestRuntime(createFixtureQuery());
+		expect(await runCli([...flags, "--with-source"], setup.runtime)).not.toBe(
+			CLI_EXIT_CODE.success
+		);
+		expect(setup.getStderr()).toContain("--recorded-balance");
+	});
+});
+
 describe("ledger action origin", () => {
 	const page = transactionPageSchema.parse(accountsFixture.transactions);
 	const flags = ["accounts", "transactions", "account-wallet"];

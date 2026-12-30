@@ -61,6 +61,49 @@ export const verifyMoney = (input: MoneyInput): VerifiedMoney => {
 	return { amount: input.amount, currency };
 };
 
+/** Unlabelled storage can be read, but cannot provide a unit or minor precision. */
+export const readStoredMoneyEvidence = (
+	amounts: readonly number[],
+	snapshot: string | undefined
+) => {
+	const currency =
+		snapshot !== undefined && isSupportedCurrency(snapshot) ? snapshot : null;
+	for (const amount of amounts) {
+		if (
+			!Number.isFinite(amount) ||
+			Math.abs(amount) > Number.MAX_SAFE_INTEGER
+		) {
+			return {
+				error: "MONEY_AMOUNT_UNSAFE",
+				moneyStatus: "unavailable",
+			} as const;
+		}
+		if (currency === null) {
+			continue;
+		}
+		try {
+			minorUnits(amount, currency);
+		} catch (error) {
+			if (!(error instanceof ConvexError)) {
+				throw error;
+			}
+			return {
+				error:
+					error.data === "MONEY_PRECISION_INVALID"
+						? "MONEY_PRECISION_INVALID"
+						: "MONEY_AMOUNT_UNSAFE",
+				moneyStatus: "unavailable",
+			} as const;
+		}
+	}
+	return currency === null
+		? ({
+				currency,
+				moneyStatus: snapshot === undefined ? "unknown" : "unsupported",
+			} as const)
+		: ({ currency, moneyStatus: "known" } as const);
+};
+
 export const sumMoneyByCurrency = (
 	inputs: readonly MoneyInput[]
 ): VerifiedMoney[] => {

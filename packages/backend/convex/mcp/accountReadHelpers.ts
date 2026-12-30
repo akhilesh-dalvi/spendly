@@ -1,8 +1,7 @@
-import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { validateLocalDate } from "../domain/dates";
-import { sumMoneyByCurrency, verifyMoney } from "../domain/money";
+import { readStoredMoneyEvidence, sumMoneyByCurrency } from "../domain/money";
 import { getRevision } from "../domain/revisions";
 import {
 	type AccountMetadata,
@@ -16,7 +15,6 @@ import {
 	boundExpenseResult,
 	boundedText,
 	checkedAccount,
-	currencyContext,
 	namedRef,
 	ownedExpenseEntity,
 } from "./expenseReadHelpers";
@@ -64,34 +62,14 @@ const audit = (row: AuditFields) => ({
 	revision: getRevision(row.revision),
 	updatedAt: row.updatedAt ?? null,
 });
-/** Unknown unit remains readable, but cannot establish minor precision or support totals. */
 export const verifyAccountReadMoney = (
 	amounts: number[],
 	snapshot?: string
 ) => {
-	const context = currencyContext(snapshot);
-	for (const amount of amounts) {
-		if (
-			!Number.isFinite(amount) ||
-			Math.abs(amount) > Number.MAX_SAFE_INTEGER
-		) {
-			return fail("MONEY_AMOUNT_UNSAFE");
-		}
-		if (context.currency !== null) {
-			try {
-				verifyMoney({ amount, currency: context.currency });
-			} catch (error) {
-				if (
-					error instanceof ConvexError &&
-					error.data === "MONEY_PRECISION_INVALID"
-				) {
-					return fail("MONEY_PRECISION_INVALID");
-				}
-				return fail("MONEY_AMOUNT_UNSAFE");
-			}
-		}
-	}
-	return { currency: context.currency, moneyStatus: context.moneyStatus };
+	const evidence = readStoredMoneyEvidence(amounts, snapshot);
+	return evidence.moneyStatus === "unavailable"
+		? fail(evidence.error)
+		: evidence;
 };
 const typeRef = (row: Doc<"account_types">) => ({
 	...namedRef(row),

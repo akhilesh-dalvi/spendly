@@ -15,6 +15,8 @@ import {
 	prepareBalanceAdjustment,
 	prepareDefaultAccount,
 	prepareTransfer,
+	readRecordedAccountBalance,
+	recordedBalanceValidator,
 } from "../../domain/accountOperations";
 import {
 	type ActionSource,
@@ -147,6 +149,16 @@ export const get = query({
 			)
 		),
 	}),
+});
+
+export const getRecordedBalance = query({
+	args: { accountId: v.id("accounts") },
+	handler: async (ctx, args) =>
+		await withCliErrors(async () => {
+			const user = await getCurrentUser(ctx);
+			return await readRecordedAccountBalance(ctx, user._id, args.accountId);
+		}),
+	returns: recordedBalanceValidator,
 });
 
 const queryNewestTransactions = (ctx: QueryCtx, accountId: Id<"accounts">) =>

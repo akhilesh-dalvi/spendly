@@ -1,5 +1,5 @@
 // biome-ignore-all lint/style/useFilenamingConvention: Convex module filenames use camelCase.
-import { ConvexError } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { validateActiveAccountType } from "../accountTypeHelpers";
@@ -10,8 +10,9 @@ import {
 } from "../helpers";
 import type { ActionSource } from "./actionSource";
 import { scheduleAnalyticsOutcome } from "./analyticsQueue";
+import { supportedCurrencyValidator } from "./currencies";
 import { resolveLocalDate } from "./dates";
-import { sumDerivedAmounts } from "./money";
+import { readStoredMoneyEvidence, sumDerivedAmounts } from "./money";
 import { assertRevision, INITIAL_REVISION, nextRevision } from "./revisions";
 
 export const normalizeCurrencyCode = (currency?: string): string | undefined =>
@@ -24,6 +25,51 @@ export const withoutStoredAccountCurrency = (account: Doc<"accounts">) => {
 		return fields;
 	}
 	return account;
+};
+
+const recordedBalanceIdentity = { id: v.id("accounts"), name: v.string() };
+export const recordedBalanceValidator = v.union(
+	v.object({
+		...recordedBalanceIdentity,
+		amount: v.number(),
+		currency: supportedCurrencyValidator,
+		moneyStatus: v.literal("known"),
+	}),
+	v.object({
+		...recordedBalanceIdentity,
+		amount: v.number(),
+		currency: v.null(),
+		moneyStatus: v.union(v.literal("unknown"), v.literal("unsupported")),
+	}),
+	v.object({
+		...recordedBalanceIdentity,
+		amount: v.null(),
+		currency: v.null(),
+		moneyStatus: v.literal("unavailable"),
+	})
+);
+
+/** Same saved account evidence checks as MCP detail, without ledger inference. */
+export const readRecordedAccountBalance = async (
+	ctx: QueryCtx,
+	userId: Id<"users">,
+	accountId: Id<"accounts">
+) => {
+	const account = await validateAccountOwnership(ctx, accountId, userId);
+	const identity = { id: account._id, name: account.name };
+	const evidence = readStoredMoneyEvidence(
+		[account.currentBalance, account.startingBalance],
+		account.currency
+	);
+	if (evidence.moneyStatus === "unavailable") {
+		return {
+			...identity,
+			amount: null,
+			currency: null,
+			moneyStatus: "unavailable",
+		} as const;
+	}
+	return { ...identity, ...evidence, amount: account.currentBalance };
 };
 
 const normalizeName = (name: string): string => {

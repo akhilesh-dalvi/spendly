@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
 	push: vi.fn(),
 	query: vi.fn(),
 	queryOnce: vi.fn(),
+	recordedBalance: vi.fn(),
 	report: vi.fn(),
 	setDefault: vi.fn(),
 	success: vi.fn(),
@@ -49,6 +50,7 @@ vi.mock("sonner", () => ({
 vi.mock("@/lib/report-error", () => ({ reportError: mocks.report }));
 
 const OPEN_ENTRY = /^Open /;
+const OPENING_BALANCE_LABEL = /opening balance/i;
 const account: ResolvedAccount = {
 	_creationTime: 1,
 	_id: "account-1" as Id<"accounts">,
@@ -80,6 +82,7 @@ const queryValues = (
 		(reference: Parameters<typeof getFunctionName>[0]) =>
 			({
 				"accounts:get": currentAccount,
+				"accounts:getRecordedBalance": mocks.recordedBalance(),
 				"accounts:list": [currentAccount],
 				"accountTypes:getUsage": { accountCount: 1 },
 				"accountTypes:list": accountTypes,
@@ -123,6 +126,7 @@ beforeEach(() => {
 	vi.clearAllMocks();
 	window.sessionStorage.clear();
 	mocks.location = { pathname: "/accounts/account-1", search: "" };
+	mocks.recordedBalance.mockReturnValue(undefined);
 	queryValues();
 	mocks.paginated.mockReturnValue({
 		loadMore: mocks.loadMore,
@@ -199,6 +203,71 @@ describe("AccountDetailPage", () => {
 		expect(screen.getByLabelText("Account name")).toHaveValue("Checking");
 		expect(mocks.update).not.toHaveBeenCalled();
 	});
+
+	it("shows the recorded unit in an opt-in read-only view instead of the display preference", async () => {
+		const user = userEvent.setup();
+		queryValues(account, { currency: "USD" });
+		await renderPage();
+		const trigger = screen.getByRole("button", {
+			name: "Check recorded balance",
+		});
+		const recordedQueries = () =>
+			mocks.query.mock.calls
+				.filter(
+					([reference]) =>
+						getFunctionName(reference) === "accounts:getRecordedBalance"
+				)
+				.map(([, args]) => args);
+		expect(recordedQueries().every((args) => args === "skip")).toBe(true);
+		mocks.recordedBalance.mockReturnValue({
+			amount: 100,
+			currency: "INR",
+			moneyStatus: "known",
+		});
+		await user.click(trigger);
+		const dialog = screen.getByRole("dialog", { name: "Recorded balance" });
+		expect(within(dialog).getByText("100 INR")).toBeVisible();
+		expect(within(dialog).queryByText("$100.00")).not.toBeInTheDocument();
+		expect(
+			within(dialog).queryByText(OPENING_BALANCE_LABEL)
+		).not.toBeInTheDocument();
+		expect(recordedQueries()).toContainEqual({ accountId: account._id });
+		await user.keyboard("{Escape}");
+		expect(trigger).toHaveFocus();
+		expect(screen.getByText("$100.00")).toBeVisible();
+		expect(mocks.update).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		[
+			{ amount: 0, currency: null, moneyStatus: "unknown" },
+			"0 · currency unknown",
+		],
+		[
+			{ amount: -10.125, currency: null, moneyStatus: "unsupported" },
+			"-10.125 · unsupported currency",
+		],
+		[
+			{ amount: null, currency: null, moneyStatus: "unavailable" },
+			"Unavailable — stored values cannot be verified",
+		],
+	])(
+		"does not substitute display currency or zero for %j",
+		async (balance, label) => {
+			const user = userEvent.setup();
+			const { rerender } = await renderPage();
+			await user.click(
+				screen.getByRole("button", { name: "Check recorded balance" })
+			);
+			const dialog = screen.getByRole("dialog", { name: "Recorded balance" });
+			expect(within(dialog).getByRole("status")).toHaveTextContent(
+				"Checking recorded balance"
+			);
+			mocks.recordedBalance.mockReturnValue(balance);
+			rerender(page());
+			expect(within(dialog).getByRole("status")).toHaveTextContent(label);
+		}
+	);
 
 	it("starts an expense from this account", async () => {
 		await renderPage();

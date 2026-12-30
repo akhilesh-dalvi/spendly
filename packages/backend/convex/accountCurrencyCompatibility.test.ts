@@ -32,6 +32,118 @@ const setup = async (recordedIdentity = true) => {
 	return { account, owner, test, type, userId };
 };
 
+describe("read-only recorded balance", () => {
+	it("keeps the recorded unit after a preference change and leaves existing reads alone", async () => {
+		const { account, owner } = await setup();
+		await owner.mutation(api.users.updateCurrency, { currency: "EUR" });
+		const args = { accountId: account._id };
+		const expected = {
+			amount: 100,
+			currency: "USD",
+			id: account._id,
+			moneyStatus: "known",
+			name: account.name,
+		};
+		expect(await owner.query(api.accounts.getRecordedBalance, args)).toEqual(
+			expected
+		);
+		expect(
+			await owner.query(api.cli.v1.accounts.getRecordedBalance, args)
+		).toEqual(expected);
+		expect(await owner.query(api.accounts.get, args)).toEqual(account);
+		expect(await owner.query(api.cli.v1.accounts.get, args)).toMatchObject({
+			currency: "EUR",
+			currentBalance: 100,
+		});
+	});
+
+	it("does not use an opening ledger entry or preference to fill a missing account unit", async () => {
+		const { owner, type } = await setup(false);
+		await owner.mutation(api.users.updateCurrency, { currency: "INR" });
+		const legacy = await owner.mutation(api.accounts.create, {
+			accountTypeId: type._id,
+			date: "2026-09-01",
+			name: "Legacy cash",
+			startingBalance: 0,
+		});
+		const args = { accountId: legacy._id };
+		const ledger = await owner.query(api.accounts.listTransactions, args);
+		expect(ledger).toEqual([
+			expect.objectContaining({ amount: 0, currencySnapshot: "INR" }),
+		]);
+		const expected = {
+			amount: 0,
+			currency: null,
+			id: legacy._id,
+			moneyStatus: "unknown",
+			name: "Legacy cash",
+		};
+		expect(await owner.query(api.accounts.getRecordedBalance, args)).toEqual(
+			expected
+		);
+		expect(
+			await owner.query(api.cli.v1.accounts.getRecordedBalance, args)
+		).toEqual(expected);
+		expect(await owner.query(api.accounts.listTransactions, args)).toEqual(
+			ledger
+		);
+	});
+
+	it.each([
+		[
+			{ currency: "INR", currentBalance: -25.2 },
+			{ amount: -25.2, currency: "INR", moneyStatus: "known" },
+		],
+		[
+			{ currency: "XYZ", currentBalance: -0.125 },
+			{ amount: -0.125, currency: null, moneyStatus: "unsupported" },
+		],
+		[
+			{ currency: "JPY", startingBalance: 0.5 },
+			{ amount: null, currency: null, moneyStatus: "unavailable" },
+		],
+		[
+			{ currency: undefined, currentBalance: Number.MAX_SAFE_INTEGER + 1 },
+			{ amount: null, currency: null, moneyStatus: "unavailable" },
+		],
+	])(
+		"keeps signs and fails closed on unusable saved amounts: %j",
+		async (patch, expected) => {
+			const { account, owner, test } = await setup();
+			await test.run(async (ctx) => await ctx.db.patch(account._id, patch));
+			const args = { accountId: account._id };
+			const result = { ...expected, id: account._id, name: account.name };
+			expect(await owner.query(api.accounts.getRecordedBalance, args)).toEqual(
+				result
+			);
+			expect(
+				await owner.query(api.cli.v1.accounts.getRecordedBalance, args)
+			).toEqual(result);
+		}
+	);
+
+	it("does not disclose an owned balance to another user or a signed-out client", async () => {
+		const { account, test } = await setup();
+		const outsider = test.withIdentity({ subject: "outside-account-owner" });
+		await outsider.mutation(api.users.create, {
+			email: "outsider@example.com",
+		});
+		const args = { accountId: account._id };
+		await expect(
+			outsider.query(api.accounts.getRecordedBalance, args)
+		).rejects.toThrow("UNAUTHORIZED");
+		await expect(
+			outsider.query(api.cli.v1.accounts.getRecordedBalance, args)
+		).rejects.toThrow("RESOURCE_NOT_FOUND");
+		await expect(
+			test.query(api.accounts.getRecordedBalance, args)
+		).rejects.toThrow("UNAUTHENTICATED");
+		await expect(
+			test.query(api.cli.v1.accounts.getRecordedBalance, args)
+		).rejects.toThrow("AUTHENTICATION_REQUIRED");
+	});
+});
+
 describe("legacy writers and MCP recorded account currency", () => {
 	it("keeps Web-created accounts preference-based without inventing MCP account identity", async () => {
 		const { account, test } = await setup(false);
