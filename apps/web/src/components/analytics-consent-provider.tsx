@@ -54,6 +54,8 @@ const ConsentContext = createContext<{
 	browserAllowed: boolean;
 	userAllowed: boolean;
 	userReady: boolean;
+	/** The signed-in preference could not be read, so it is unknown. */
+	userFailed: boolean;
 	stop: () => void;
 	capture: (event: BrowserEvent) => void;
 } | null>(null);
@@ -116,6 +118,7 @@ export function AnalyticsConsentProvider({
 		requiredNoticeVersion?: string;
 	}>();
 
+	const [userFailed, setUserFailed] = useState(false);
 	const analyticsSubject = consent?.analyticsSubject ?? null;
 	const browserAllowed = useSyncExternalStore(
 		subscribeBrowserMeasurement,
@@ -176,13 +179,14 @@ export function AnalyticsConsentProvider({
 
 	useEffect(() => {
 		setConsent(undefined);
+		setUserFailed(false);
 		// Privacy-rights management remains available when capture is disabled.
 		if (!(isAuthenticated && userId)) {
 			return;
 		}
 		return observeUserConsent(
 			() => convex.watchQuery(api.consent.get, {}),
-			(next) => {
+			(next, failed) => {
 				if (
 					activeGrant.current !== null &&
 					(!next?.allowed ||
@@ -200,6 +204,7 @@ export function AnalyticsConsentProvider({
 					attributionStore.current?.clear();
 				}
 				setConsent(next);
+				setUserFailed(failed);
 			}
 		);
 	}, [adapter, convex, isAuthenticated, userId]);
@@ -443,6 +448,7 @@ export function AnalyticsConsentProvider({
 				clearAnalyticsSessions();
 			},
 			userAllowed,
+			userFailed,
 			userReady,
 		}),
 		[
@@ -450,6 +456,7 @@ export function AnalyticsConsentProvider({
 			enabled,
 			browserAllowed,
 			userAllowed,
+			userFailed,
 			userReady,
 			userId,
 			consentGeneration,

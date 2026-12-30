@@ -84,6 +84,9 @@ confusion with Spendly's financial accounts.
   disclose that it covers successful web, CLI, and agent operations.
 - A browser grant must not silently opt a signed-in user into cross-surface
   analytics without that disclosure and explicit choice.
+- The Help improve Spendly switch in Settings is one explicit choice for both: turning
+  it on grants the user preference and then this browser's measurement, turning it
+  off withdraws both. Settings says so when this browser's choice differs.
 - Derive preference ownership from authenticated Clerk/Convex identity. Clients
   cannot grant consent or send events on behalf of another user.
 - Unknown state, policy-version mismatch, and failed synchronization fail closed
@@ -242,10 +245,15 @@ All dashboards describe the observed opted-in population, not all Spendly users.
   follows the newest valid tagged observation. Use server-accepted observation
   timestamps and a deterministic tie-breaker across devices, not arbitrary
   caller timestamps. Never transfer attribution across signed-in users.
-- Use clear consent copy: "Allow product analytics to help improve Spendly.
-  Signed-in usage includes successful web, CLI, and agent operations. We do not
-  collect expense amounts, balances, or notes." Distinguish this user preference
-  from a browser-only measurement choice in the UI.
+- Use short, honest consent copy: say what is shared ("which features you use"),
+  why, and that it never includes amounts, balances, notes, or names. Never claim
+  it is anonymous or that Spendly cannot see amounts. Keep the yes and no buttons
+  equal in size and color, and never guilt people into sharing. Distinguish the
+  user preference from a browser-only choice in the UI.
+- Keep `/privacy` in plain language and true to the code: what Spendly keeps and
+  why, each service that handles it, analytics, AI agents, and both ways to
+  delete data.
+  Update the page and its "Last updated" date with any change to those facts.
 
 ## Remaining integration details
 

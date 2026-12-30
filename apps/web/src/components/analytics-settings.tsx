@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useAnalyticsConsent } from "@/components/analytics-consent-provider";
+import { SettingsRow } from "@/components/settings-row";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -21,23 +22,67 @@ import {
 	AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardFooter,
-	CardHeader,
-	CardTitle,
-} from "@/components/ui/card";
+import { Switch } from "@/components/ui/switch";
 import {
 	type DeletionObservation,
-	deletionStatusText,
 	observeAnalyticsDeletion,
 } from "@/lib/analytics-deletion-subscription";
 import {
+	allowBrowserMeasurement,
+	readBrowserMeasurement,
 	rejectBrowserMeasurement,
-	showBrowserPreferences,
 } from "@/lib/browser-consent";
+
+type Consent = ReturnType<typeof useAnalyticsConsent>;
+
+/** The one thing worth saying about the choice, or nothing when it is clear. */
+function getStatus(
+	consent: Consent,
+	deletion: DeletionObservation
+): string | null {
+	const deletionStatus =
+		deletion.state === "ready" ? deletion.value.status : undefined;
+	if (deletionStatus === "pending") {
+		return "Deleting your analytics data. Sharing stays off until it’s done.";
+	}
+	if (deletionStatus === "blocked") {
+		return "Your analytics data isn’t deleted yet. Sharing stays off until it is. Try deleting it again later.";
+	}
+	if (consent.userFailed) {
+		return "Your choice couldn’t be loaded. Reload the page to try again.";
+	}
+	if (!consent.userReady) {
+		return "Loading your choice…";
+	}
+	if (consent.userAllowed) {
+		return null;
+	}
+	if (!consent.enabled) {
+		return "Sharing isn’t available right now.";
+	}
+	if (deletion.state === "unavailable") {
+		return "Sharing can’t be turned on right now. Try again later.";
+	}
+	return deletionStatus === "complete"
+		? "Your analytics data was deleted."
+		: null;
+}
+
+/** This browser keeps its own choice, which can differ from the account's. */
+function getBrowserDifference(consent: Consent) {
+	if (
+		!(consent.enabled && consent.userReady) ||
+		consent.userAllowed === consent.browserAllowed
+	) {
+		return null;
+	}
+	return consent.userAllowed
+		? { action: "Include it", text: "This browser isn’t included." }
+		: {
+				action: "Stop",
+				text: "Visits while signed out are still shared from this browser.",
+			};
+}
 
 export function AnalyticsSettings() {
 	const consent = useAnalyticsConsent();
@@ -86,13 +131,11 @@ export function AnalyticsSettings() {
 			await rejectBrowserMeasurement();
 			await requestDeletion({ expectedSubject: subject });
 			// Accepted is not completed: only the server's status can confirm erasure.
-			toast.success(
-				"Analytics deletion requested. Check the status for completion."
-			);
+			toast.success("Deletion requested. Settings shows when it’s done.");
 		} catch {
 			setDeletion({ observation: { state: "unavailable" }, subject });
 			toast.error(
-				"Browser analytics is off here. Analytics deletion could not be requested; retry when the server is available."
+				"Your analytics data wasn’t deleted. Sharing is off in this browser. Try again."
 			);
 		} finally {
 			setPending(false);
@@ -125,20 +168,18 @@ export function AnalyticsSettings() {
 						expectedSubject: userId,
 						noticeVersion: ANALYTICS_NOTICE_VERSION,
 					});
+					// Only once the account's choice is saved, so a failure shares nothing.
+					await allowBrowserMeasurement();
 				} else {
 					await rejectBrowserMeasurement();
 					await withdraw({ expectedSubject: userId });
 				}
-				toast.success(
-					allow
-						? "Signed-in analytics allowed"
-						: "Signed-in analytics withdrawn"
-				);
+				toast.success(allow ? "Sharing turned on" : "Sharing turned off");
 			} catch {
 				toast.error(
 					allow
-						? "Could not allow signed-in analytics. Please retry."
-						: "Browser analytics is off here. Signed-in withdrawal failed; retry to stop CLI and other devices."
+						? "Sharing couldn’t be turned on. Try again."
+						: "Sharing is off in this browser only. Try again to turn it off everywhere."
 				);
 			} finally {
 				setPending(false);
@@ -147,84 +188,89 @@ export function AnalyticsSettings() {
 		[consent, convex, record, userId, withdraw]
 	);
 
-	const allowAnalytics = useCallback(async () => await save(true), [save]);
-	const withdrawAnalytics = useCallback(async () => await save(false), [save]);
+	/** Gives this browser the same choice as the account. */
+	const matchBrowser = useCallback(async () => {
+		const include = consent.userAllowed;
+		setPending(true);
+		await (include ? allowBrowserMeasurement() : rejectBrowserMeasurement());
+		setPending(false);
+		// A browser that blocks storage cannot keep the choice.
+		if (readBrowserMeasurement() === include) {
+			toast.success(
+				include ? "This browser is included" : "Sharing stopped in this browser"
+			);
+		} else {
+			toast.error("This browser couldn’t be changed. Try again.");
+		}
+	}, [consent.userAllowed]);
+	const turnOff = useCallback(async () => await save(false), [save]);
 	const changeDialog = useCallback(
 		(open: boolean) => setDialogSubject(open ? (userId ?? null) : null),
 		[userId]
 	);
 
-	let status = consent.enabled
-		? "Loading signed-in preference…"
-		: "Browser capture is disabled. Loading signed-in preference…";
-	if (consent.userReady) {
-		status = consent.userAllowed
-			? "Signed-in analytics is allowed."
-			: "Signed-in analytics is off.";
-	}
+	const status = getStatus(consent, observation);
+	const browserDifference = getBrowserDifference(consent);
+	const canTurnOn = consent.enabled && consent.userReady && !deletionBlocked;
 	return (
-		<Card>
-			<CardHeader>
-				<CardTitle>Product analytics</CardTitle>
-				<CardDescription>
-					Allow product analytics to help improve Spendly. Signed-in usage
-					includes successful web, CLI, and agent operations. We do not collect
-					expense amounts, balances, notes, names, or raw URLs. Analytics is
-					optional and never changes expense tracking.
-				</CardDescription>
-			</CardHeader>
-			<CardContent className="flex flex-col gap-3">
-				<p aria-live="polite" className="text-sm">
-					{status}
-				</p>
-				{!consent.enabled && (
-					<p className="text-muted-foreground text-sm">
-						Browser capture is disabled on this deployment. You can still
-						withdraw signed-in analytics or request analytics deletion.
-					</p>
-				)}
-				<p className="text-muted-foreground text-sm">
-					Browser measurement is {consent.browserAllowed ? "allowed" : "off"} on
-					this device. Signed-in browser tracking requires both choices. A
-					browser-only grant does not permit CLI or agent analytics. Withdrawal
-					stops future collection, not deletion of already-collected data.
-				</p>
-				<Link className="text-sm underline" href={"/privacy" as Route}>
-					Read the privacy notice
-				</Link>
-				<p aria-live="polite" className="text-sm">
-					{deletionStatusText(observation)}
-				</p>
-				{consent.enabled ? (
-					<Button onClick={showBrowserPreferences} variant="outline">
-						Browser privacy preferences
+		<SettingsRow
+			control={
+				consent.userFailed ? (
+					// The choice is unknown, but turning it off must still be possible.
+					<Button
+						disabled={pending || !userId}
+						onClick={turnOff}
+						size="sm"
+						variant="outline"
+					>
+						Turn off
 					</Button>
-				) : null}
-			</CardContent>
-			<CardFooter className="flex flex-wrap gap-2">
-				<Button
-					disabled={
-						pending ||
-						!consent.enabled ||
-						!consent.userReady ||
-						consent.userAllowed ||
-						deletionBlocked
-					}
-					onClick={allowAnalytics}
-					variant="outline"
+				) : (
+					<Switch
+						aria-describedby="settings-analytics-description"
+						aria-labelledby="settings-analytics-label"
+						checked={consent.userAllowed}
+						disabled={pending || !userId || !(consent.userAllowed || canTurnOn)}
+						onCheckedChange={save}
+					/>
+				)
+			}
+			description="Share which features you use on the web, in the CLI and with AI agents. This never includes your amounts, balances, notes or names."
+			id="settings-analytics"
+			title="Help improve Spendly"
+		>
+			<p aria-live="polite" className="empty:hidden">
+				{status}
+			</p>
+			{browserDifference ? (
+				<p>
+					{browserDifference.text}{" "}
+					<Button
+						className="h-auto p-0 align-baseline underline"
+						disabled={pending}
+						onClick={matchBrowser}
+						size="sm"
+						variant="link"
+					>
+						{browserDifference.action}
+					</Button>
+				</p>
+			) : null}
+			<div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
+				<Link
+					className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
+					href={"/privacy" as Route}
 				>
-					Allow signed-in analytics
-				</Button>
-				<Button
-					disabled={pending || !userId}
-					onClick={withdrawAnalytics}
-					variant="outline"
-				>
-					Withdraw signed-in analytics
-				</Button>
+					Privacy Policy
+				</Link>
 				<AlertDialog onOpenChange={changeDialog}>
 					<AlertDialogTrigger asChild>
-						<Button disabled={pending || !userId} variant="destructive">
+						<Button
+							className="h-auto p-0 text-destructive"
+							disabled={pending || !userId}
+							size="sm"
+							variant="link"
+						>
 							Delete analytics data
 						</Button>
 					</AlertDialogTrigger>
@@ -232,13 +278,8 @@ export function AnalyticsSettings() {
 						<AlertDialogHeader>
 							<AlertDialogTitle>Delete analytics data?</AlertDialogTitle>
 							<AlertDialogDescription>
-								This permanently erases this signed-in user's analytics,
-								including linked vendor identities and events. It does not
-								delete expenses, financial data, or your Clerk account. Browser
-								analytics stops here immediately; future capture and new grants
-								are blocked until server erasure completes. Requests already
-								dispatched cannot be recalled. Withdrawal alone does not erase
-								past data.
+								This permanently deletes the analytics linked to your account
+								and turns sharing off. Your expenses and your account stay.
 							</AlertDialogDescription>
 						</AlertDialogHeader>
 						<AlertDialogFooter>
@@ -248,12 +289,12 @@ export function AnalyticsSettings() {
 								onClick={erase}
 								variant="destructive"
 							>
-								Confirm analytics deletion
+								Delete data
 							</AlertDialogAction>
 						</AlertDialogFooter>
 					</AlertDialogContent>
 				</AlertDialog>
-			</CardFooter>
-		</Card>
+			</div>
+		</SettingsRow>
 	);
 }

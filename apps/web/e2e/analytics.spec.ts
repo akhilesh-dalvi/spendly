@@ -48,7 +48,7 @@ async function isolate(page: Page) {
 
 // The prompt leaves the page usable, so CookieConsent exposes it as a region.
 function consentPrompt(page: Page) {
-	return page.getByRole("region", { name: "Optional product analytics" });
+	return page.getByRole("region", { name: "Help make Spendly better" });
 }
 
 async function keyboardChoice(page: Page, name: string) {
@@ -105,13 +105,13 @@ test("real CookieConsent keyboard rejection and preferences leave network/storag
 	await page.evaluate(() =>
 		localStorage.setItem("necessary_preference", "keep")
 	);
-	await keyboardChoice(page, "Reject browser analytics");
+	await keyboardChoice(page, "No thanks");
 	await page.getByRole("button", { name: "Open expense form" }).click();
 	await page.reload();
 	await page
 		.getByRole("button", { exact: true, name: "Privacy preferences" })
 		.click();
-	await keyboardChoice(page, "Reject browser analytics");
+	await keyboardChoice(page, "No thanks");
 	await page.waitForTimeout(500);
 	expect(requests).toHaveLength(0);
 	expect(await optionalStorage(page)).toEqual({
@@ -131,7 +131,7 @@ test("opt-in payload allowlist, route/session dedup, fresh campaign, withdrawal"
 	await page.goto(
 		"/?utm_source=github&utm_medium=profile&utm_campaign=bio&note=PRIVATE_NOTE&amount=91827&name=PRIVATE_NAME"
 	);
-	await keyboardChoice(page, "Allow browser analytics");
+	await keyboardChoice(page, "Share usage");
 	await expect(page.getByRole("status")).toHaveText(
 		"Browser measurement: allowed"
 	);
@@ -239,7 +239,7 @@ test("opt-in payload allowlist, route/session dedup, fresh campaign, withdrawal"
 	await page
 		.getByRole("button", { exact: true, name: "Privacy preferences" })
 		.click();
-	await keyboardChoice(page, "Reject browser analytics");
+	await keyboardChoice(page, "No thanks");
 	await expect(page.getByRole("status")).toHaveText("Browser measurement: off");
 	const count = requests.length;
 	await page.getByRole("button", { name: "Open expense form" }).click();
@@ -258,11 +258,16 @@ test("keyboard-only preference toggle grants and rejects measurement", async ({
 }) => {
 	const requests = await isolate(page);
 	await page.goto("/");
-	await keyboardChoice(page, "Preferences");
+	// The prompt only asks yes or no; the toggles are behind the page's own button.
+	await expect(consentPrompt(page)).toBeVisible();
+	await page
+		.getByRole("button", { exact: true, name: "Privacy preferences" })
+		.focus();
+	await page.keyboard.press("Enter");
 	await expect(
 		page.getByRole("dialog", {
 			exact: true,
-			name: "Browser privacy preferences",
+			name: "Privacy preferences",
 		})
 	).toBeVisible();
 	// CookieConsent restores focus after its modal transition.
@@ -272,7 +277,7 @@ test("keyboard-only preference toggle grants and rejects measurement", async ({
 	await expect(measurement).toBeFocused();
 	await page.keyboard.press("Space");
 	await expect(measurement).toBeChecked();
-	await keyboardChoice(page, "Save preferences");
+	await keyboardChoice(page, "Save");
 	await expect.poll(() => requests.length).toBeGreaterThan(0);
 	await page
 		.getByRole("button", { exact: true, name: "Privacy preferences" })
@@ -281,7 +286,7 @@ test("keyboard-only preference toggle grants and rejects measurement", async ({
 	await expect(
 		page.getByRole("dialog", {
 			exact: true,
-			name: "Browser privacy preferences",
+			name: "Privacy preferences",
 		})
 	).toBeVisible();
 	await page.waitForTimeout(400);
@@ -289,7 +294,7 @@ test("keyboard-only preference toggle grants and rejects measurement", async ({
 	await expect(measurement).toBeChecked();
 	await page.keyboard.press("Space");
 	await expect(measurement).not.toBeChecked();
-	await keyboardChoice(page, "Save preferences");
+	await keyboardChoice(page, "Save");
 	await expect(page.getByRole("status")).toHaveText("Browser measurement: off");
 	const count = requests.length;
 	await page.getByRole("button", { name: "Open expense form" }).click();
@@ -316,13 +321,13 @@ test("withdrawal aborts an already pending SDK fetch and prevents retries", asyn
 		});
 	});
 	await page.goto("/");
-	await keyboardChoice(page, "Allow browser analytics");
+	await keyboardChoice(page, "Share usage");
 	await page.getByRole("button", { name: "Open expense form" }).click();
 	await expect.poll(() => dispatched).toBeGreaterThan(0);
 	await page
 		.getByRole("button", { exact: true, name: "Privacy preferences" })
 		.click();
-	await keyboardChoice(page, "Reject browser analytics");
+	await keyboardChoice(page, "No thanks");
 	await expect.poll(() => failed).toBeGreaterThan(0);
 	const count = dispatched;
 	await page.waitForTimeout(1800);

@@ -104,33 +104,32 @@ export async function initializeBrowserConsent(autoShow = true): Promise<void> {
 			translations: {
 				en: {
 					consentModal: {
-						acceptAllBtn: "Allow browser analytics",
-						acceptNecessaryBtn: "Reject browser analytics",
+						acceptAllBtn: "Share usage",
+						acceptNecessaryBtn: "No thanks",
 						description:
-							'Allow PostHog analytics to help improve Spendly. This browser choice is separate from signed-in analytics settings. We do not collect expense amounts, balances, notes, names, or raw URLs. Rejecting analytics does not affect expense tracking. <a href="/privacy">Privacy notice</a>.',
-						showPreferencesBtn: "Preferences",
-						title: "Optional product analytics",
+							'Share which features you use, so we know what to improve. This never includes your amounts, balances, notes or names. <a href="/privacy">Privacy Policy</a>',
+						title: "Help make Spendly better",
 					},
 					preferencesModal: {
-						acceptAllBtn: "Allow browser analytics",
-						acceptNecessaryBtn: "Reject browser analytics",
+						acceptAllBtn: "Share usage",
+						acceptNecessaryBtn: "No thanks",
 						closeIconLabel: "Close preferences",
-						savePreferencesBtn: "Save preferences",
+						savePreferencesBtn: "Save",
 						sections: [
 							{
 								description:
-									'Authentication, application preferences, and remembering this privacy choice. Restricted error monitoring is separate from optional analytics. <a href="/privacy">Privacy notice</a>.',
+									"Keeps you signed in, and remembers your settings and this choice. Error reports leave out your personal and financial details.",
 								linkedCategory: "necessary",
-								title: "Necessary storage",
+								title: "Needed for Spendly to work",
 							},
 							{
 								description:
-									'Optional EU PostHog product analytics with a fixed six-month browser choice. No tracking after rejection. Signed-in activity additionally requires a separate preference in Settings, covering web, CLI, and agents. Withdrawal is not deletion; dispatched requests cannot be recalled. <a href="/privacy">Privacy notice</a>.',
+									'Share which features you use, so we know what to improve. This never includes your amounts, balances, notes or names. We ask again after six months. Your account has its own choice in Settings. <a href="/privacy">Privacy Policy</a>',
 								linkedCategory: "measurement",
-								title: "Product measurement",
+								title: "Share usage from this browser",
 							},
 						],
-						title: "Browser privacy preferences",
+						title: "Privacy preferences",
 					},
 				},
 			},
@@ -195,6 +194,11 @@ async function applyBrowserChoice(allowed: boolean): Promise<void> {
 	} finally {
 		notify();
 	}
+}
+
+/** Call only for an explicit choice that says it covers this browser. */
+export async function allowBrowserMeasurement(): Promise<void> {
+	await applyBrowserChoice(true);
 }
 
 export async function rejectBrowserMeasurement(): Promise<void> {

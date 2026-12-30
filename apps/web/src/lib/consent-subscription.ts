@@ -16,7 +16,8 @@ interface ConsentWatch {
 /** Query errors must disable analytics, not throw through the application tree. */
 export function observeUserConsent(
 	createWatch: () => ConsentWatch,
-	update: (consent: UserConsent | undefined) => void
+	/** `failed` tells a preference that cannot be read from one still loading. */
+	update: (consent: UserConsent | undefined, failed: boolean) => void
 ): () => void {
 	let active = true;
 	let unsubscribe: (() => void) | undefined;
@@ -27,15 +28,15 @@ export function observeUserConsent(
 				return;
 			}
 			try {
-				update(watch.localQueryResult());
+				update(watch.localQueryResult(), false);
 			} catch {
-				update(undefined);
+				update(undefined, true);
 			}
 		};
 		unsubscribe = watch.onUpdate(refresh);
 		refresh();
 	} catch {
-		update(undefined);
+		update(undefined, true);
 	}
 	return () => {
 		active = false;
