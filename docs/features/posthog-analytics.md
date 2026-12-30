@@ -93,6 +93,9 @@ confusion with Spendly's financial accounts.
 - The Help improve Spendly switch in Settings is one explicit choice for both: turning
   it on grants the user preference and then this browser's measurement, turning it
   off withdraws both. Settings says so when this browser's choice differs.
+- The last setup screen asks the same question once, with equal yes and no buttons.
+  Either answer covers the account and this browser. It is skipped when the account
+  or this browser already answered the current notice, and ignoring it shares nothing.
 - Derive preference ownership from authenticated Clerk/Convex identity. Clients
   cannot grant consent or send events on behalf of another user.
 - Unknown state, policy-version mismatch, and failed synchronization fail closed

@@ -3,6 +3,7 @@ import { run } from "vanilla-cookieconsent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	BROWSER_CONSENT_KEY,
+	hasRejectedBrowserMeasurement,
 	initializeBrowserConsent,
 	measurementAllowed,
 	readBrowserMeasurement,
@@ -88,6 +89,25 @@ describe("browser measurement choice", () => {
 				now
 			)
 		).toBe(false);
+	});
+
+	it("tells a saved no from never being asked, or being asked about an older notice", () => {
+		const choice = {
+			categories: ["necessary"],
+			expirationTime: Date.now() + 60_000,
+			revision: Number(ANALYTICS_NOTICE_VERSION),
+		};
+		const getItem = vi.fn().mockReturnValue(null);
+		vi.stubGlobal("localStorage", { getItem });
+		const save = (value: object) =>
+			getItem.mockReturnValue(JSON.stringify(value));
+		expect(hasRejectedBrowserMeasurement()).toBe(false);
+		save(choice);
+		expect(hasRejectedBrowserMeasurement()).toBe(true);
+		save({ ...choice, revision: 1 });
+		expect(hasRejectedBrowserMeasurement()).toBe(false);
+		save({ ...choice, categories: ["necessary", "measurement"] });
+		expect(hasRejectedBrowserMeasurement()).toBe(false);
 	});
 
 	it("fails closed for missing or malformed storage without throwing", () => {

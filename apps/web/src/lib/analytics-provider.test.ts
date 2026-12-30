@@ -152,6 +152,9 @@ function Form({ editing = false }: { editing?: boolean }) {
 	useExpenseCreationAnalytics(editing);
 	return null;
 }
+function Undecided() {
+	return useAnalyticsConsent().undecided ? "Undecided" : null;
+}
 let root: ReturnType<typeof createRoot>;
 async function render(children: ReactNode = createElement("div")) {
 	await act(async () =>
@@ -660,6 +663,26 @@ it.each([
 		).toBe(false);
 	}
 );
+
+it.each([
+	["no answer yet", { decision: "unknown", stale: false }, true],
+	["an answer to an older notice", { decision: "granted", stale: true }, true],
+	["a current no", { decision: "denied", stale: false }, false],
+])("asks a signed-in person with %s: %#", async (_name, answer, expected) => {
+	state.subject = "alice";
+	state.consent = {
+		allowed: false,
+		generation: 0,
+		requiredNoticeVersion: "2",
+		subject: "alice",
+		...answer,
+	};
+	const view = document.createElement("div");
+	await act(async () => root.unmount());
+	root = createRoot(view);
+	await render(createElement(Undecided));
+	expect(view.textContent === "Undecided").toBe(expected);
+});
 
 it("observes query-only navigation once after consent, with new UUID even for the same campaign", async () => {
 	state.subject = "alice";
