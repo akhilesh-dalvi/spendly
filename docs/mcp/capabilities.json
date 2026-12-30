@@ -7482,7 +7482,7 @@
       "source": {
         "line": 408,
         "path": "docs/features/spendly-web-action-inventory.md",
-        "text": "- **W:** Change currency immediately: USD, EUR, GBP, INR, CAD, AUD, JPY, AED. No separate Save."
+        "text": "- **W:** Change currency, after a confirmation, to any code in `packages/backend/convex/domain/currencies.ts`."
       },
       "disposition": "mapped",
       "capabilityIds": ["P9.08", "P0.17"],
