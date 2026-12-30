@@ -1,6 +1,10 @@
 "use client";
 
 import { api } from "@spendly/backend/convex/_generated/api";
+import {
+	isSupportedCurrency,
+	type SupportedCurrency,
+} from "@spendly/backend/convex/domain/currencies";
 import { useMutation, useQuery } from "convex/react";
 import {
 	ArrowRight,
@@ -13,22 +17,11 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { CurrencyPicker } from "@/components/currency-picker";
 import { OnboardingStepControls } from "@/components/onboarding-shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/ui/select";
-import {
-	isSupportedCurrency,
-	SUPPORTED_CURRENCIES,
-	type SupportedCurrency,
-} from "@/lib/currencies";
 import { reportError } from "@/lib/report-error";
 import { cn } from "@/lib/utils";
 
@@ -154,22 +147,13 @@ export default function OnboardingStartPage() {
 				<div className="space-y-7 px-5 py-6 sm:px-8 sm:py-8">
 					<div className="space-y-2">
 						<Label htmlFor="onboarding-currency">Primary currency</Label>
-						<Select onValueChange={changeCurrency} value={currency}>
-							<SelectTrigger
-								aria-describedby="onboarding-currency-description"
-								className="w-full sm:max-w-sm"
-								id="onboarding-currency"
-							>
-								<SelectValue placeholder="Choose a currency" />
-							</SelectTrigger>
-							<SelectContent>
-								{SUPPORTED_CURRENCIES.map((item) => (
-									<SelectItem key={item.value} value={item.value}>
-										{item.label} ({item.value})
-									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
+						<CurrencyPicker
+							className="sm:max-w-sm"
+							describedBy="onboarding-currency-description"
+							id="onboarding-currency"
+							onChange={changeCurrency}
+							value={currency}
+						/>
 						<p
 							className="text-muted-foreground text-sm"
 							id="onboarding-currency-description"

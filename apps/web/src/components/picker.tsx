@@ -21,6 +21,7 @@ import {
 	PopoverTrigger,
 } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 
 /** Whether a picker is open, and what is searched for while it is. */
 export function usePicker() {
@@ -53,26 +54,37 @@ const stopWheel = (event: WheelEvent<HTMLDivElement>) =>
 
 /** A field that opens a searchable list as wide as itself. */
 export function Picker({
+	align = "start",
 	children,
+	className,
+	contentClassName,
 	describedBy,
 	id,
 	inputRef,
 	isLoading,
+	labelledBy,
 	picker,
 	searchPlaceholder,
 	selectedValue,
 	trigger,
+	triggerRef,
 }: {
+	/** The side of the field that the list lines up with. */
+	align?: "end" | "start";
 	children: ReactNode;
+	className?: string;
+	contentClassName?: string;
 	describedBy?: string;
 	id: string;
 	inputRef?: Ref<HTMLInputElement>;
 	isLoading: boolean;
+	labelledBy?: string;
 	picker: ReturnType<typeof usePicker>;
 	searchPlaceholder: string;
 	/** The option to open at. */
 	selectedValue?: string;
 	trigger: ReactNode;
+	triggerRef?: Ref<HTMLButtonElement>;
 }) {
 	return (
 		<Popover onOpenChange={picker.changeOpen} open={picker.isOpen}>
@@ -80,8 +92,10 @@ export function Picker({
 				<Button
 					aria-describedby={describedBy}
 					aria-expanded={picker.isOpen}
-					className="w-full justify-between"
+					aria-labelledby={labelledBy}
+					className={cn("w-full justify-between", className)}
 					id={id}
+					ref={triggerRef}
 					role="combobox"
 					type="button"
 					variant="outline"
@@ -93,8 +107,11 @@ export function Picker({
 				</Button>
 			</PopoverTrigger>
 			<PopoverContent
-				align="start"
-				className="w-(--radix-popover-trigger-width) p-0"
+				align={align}
+				className={cn(
+					"w-(--radix-popover-trigger-width) p-0",
+					contentClassName
+				)}
 			>
 				<Command defaultValue={selectedValue} shouldFilter={false}>
 					<CommandInput

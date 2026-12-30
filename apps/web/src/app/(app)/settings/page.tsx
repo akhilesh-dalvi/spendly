@@ -2,13 +2,18 @@
 
 import { useClerk, useUser } from "@clerk/nextjs";
 import { api } from "@spendly/backend/convex/_generated/api";
+import {
+	isSupportedCurrency,
+	type SupportedCurrency,
+} from "@spendly/backend/convex/domain/currencies";
 import { useMutation, useQuery } from "convex/react";
-import { BadgeCheck, ChevronLeft, Globe, Moon, Sun } from "lucide-react";
+import { ChevronLeft, Monitor, Moon, Sun } from "lucide-react";
 import Link from "next/link";
-import { useTheme } from "next-themes";
-import { useCallback, useRef, useState } from "react";
+import { type MouseEvent, useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AnalyticsSettings } from "@/components/analytics-settings";
+import { CurrencyPicker } from "@/components/currency-picker";
+import { SettingsRow } from "@/components/settings-row";
 import {
 	AlertDialog,
 	AlertDialogCancel,
@@ -20,39 +25,72 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/components/ui/card";
-import {
-	Select,
-	SelectContent,
-	SelectGroup,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/ui/select";
-import {
-	isSupportedCurrency,
-	SUPPORTED_CURRENCIES,
-	type SupportedCurrency,
-} from "@/lib/currencies";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useThemeSwitch } from "@/hooks/use-theme-switch";
+import { hasNoDecimals } from "@/lib/currencies";
+import { prepareThemeChange } from "@/lib/theme-transition";
+
+/** Whole amounts, to show what changing the currency does. */
+const formatExample = (currency: string) =>
+	new Intl.NumberFormat("en-US", {
+		currency,
+		maximumFractionDigits: 0,
+		style: "currency",
+	}).format(100);
+
+function SettingsHeader() {
+	return (
+		<div className="flex items-center gap-4">
+			<Button asChild size="icon" variant="ghost">
+				<Link aria-label="Back to dashboard" href="/dashboard">
+					<ChevronLeft className="h-5 w-5" />
+				</Link>
+			</Button>
+			<div>
+				<h1 className="font-bold text-3xl tracking-tight">Settings</h1>
+				<p className="text-muted-foreground text-sm max-sm:hidden">
+					Manage your account settings and preferences.
+				</p>
+			</div>
+		</div>
+	);
+}
+
+function SettingsSkeleton() {
+	return (
+		<div className="space-y-8 py-3">
+			<SettingsHeader />
+			<Skeleton className="h-72 rounded-md" data-testid="settings-loading" />
+		</div>
+	);
+}
 
 export default function SettingsPage() {
 	const { user: clerkUser } = useUser();
 	const convexUser = useQuery(api.users.get);
 	const updateCurrency = useMutation(api.users.updateCurrency);
-	const { theme, setTheme } = useTheme();
+	const { changeTheme, theme } = useThemeSwitch();
 	const { openUserProfile } = useClerk();
 	const manageProfile = useCallback(() => openUserProfile(), [openUserProfile]);
-	const lightTheme = useCallback(() => setTheme("light"), [setTheme]);
-	const darkTheme = useCallback(() => setTheme("dark"), [setTheme]);
-	const systemTheme = useCallback(() => setTheme("system"), [setTheme]);
+	const themeButtonRef = useRef<Element>(null);
+	const rememberThemeButton = useCallback((event: MouseEvent) => {
+		themeButtonRef.current =
+			event.target instanceof Element ? event.target.closest("button") : null;
+	}, []);
+	const chooseTheme = useCallback(
+		(value: string) => {
+			// Choosing the current theme again clears the group; keep it instead.
+			if (value) {
+				changeTheme(value, themeButtonRef.current);
+			}
+		},
+		[changeTheme]
+	);
 
-	const [pendingCurrency, setPendingCurrency] = useState<SupportedCurrency>();
+	const [pendingCurrency, setPendingCurrency] = useState<
+		SupportedCurrency | undefined
+	>();
 	const [isSavingCurrency, setIsSavingCurrency] = useState(false);
 	const currencyTriggerRef = useRef<HTMLButtonElement>(null);
 	const currentCurrency = convexUser?.currency || "USD";
@@ -97,142 +135,83 @@ export default function SettingsPage() {
 	};
 
 	if (convexUser === undefined) {
-		return null;
+		return <SettingsSkeleton />;
 	}
 
 	return (
 		<div className="space-y-8 py-3">
-			<div className="flex items-center gap-4">
-				<Button asChild size="icon" variant="ghost">
-					<Link href="/dashboard">
-						<ChevronLeft className="h-5 w-5" />
-					</Link>
-				</Button>
-				<div>
-					<h1 className="font-bold text-3xl tracking-tight">Settings</h1>
-					<p className="text-muted-foreground text-sm">
-						Manage your account settings and preferences.
-					</p>
-				</div>
-			</div>
+			<SettingsHeader />
 
-			<div className="grid gap-8">
-				<Card className="overflow-hidden border-none bg-accent/5 shadow-none">
-					<CardContent className="space-y-6">
-						<div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
-							<div className="flex items-center gap-4">
-								<Avatar className="h-16 w-16 border-2 border-background shadow-sm">
-									<AvatarImage src={clerkUser?.imageUrl} />
-									<AvatarFallback className="bg-primary/5 text-xl">
-										{clerkUser?.firstName?.[0] ||
-											clerkUser?.emailAddresses[0]?.emailAddress[0]}
-									</AvatarFallback>
-								</Avatar>
-								<div className="space-y-1">
-									<p className="font-medium text-lg leading-none">
-										{clerkUser?.fullName}
-									</p>
-									<p className="text-muted-foreground text-sm">
-										{clerkUser?.primaryEmailAddress?.emailAddress}
-									</p>
-								</div>
-							</div>
-							<Button onClick={manageProfile} variant="outline">
-								Manage profile
-							</Button>
+			<div className="divide-y rounded-md border">
+				<div className="flex items-center justify-between gap-4 px-4 py-3">
+					<div className="flex min-w-0 items-center gap-3">
+						<Avatar className="size-10">
+							<AvatarImage alt="" src={clerkUser?.imageUrl} />
+							<AvatarFallback>
+								{clerkUser?.firstName?.[0] ||
+									clerkUser?.emailAddresses[0]?.emailAddress[0]}
+							</AvatarFallback>
+						</Avatar>
+						<div className="min-w-0 text-sm">
+							<p className="truncate font-medium">{clerkUser?.fullName}</p>
+							<p className="truncate text-muted-foreground">
+								{clerkUser?.primaryEmailAddress?.emailAddress}
+							</p>
 						</div>
-					</CardContent>
-				</Card>
-
+					</div>
+					<Button onClick={manageProfile} size="sm" variant="outline">
+						<span>
+							Manage<span className="max-sm:sr-only"> profile</span>
+						</span>
+					</Button>
+				</div>
+				<SettingsRow
+					control={
+						<CurrencyPicker
+							align="end"
+							className="h-8 w-auto"
+							describedBy="settings-currency-description"
+							id="settings-currency"
+							labelledBy="settings-currency-label"
+							onChange={selectCurrency}
+							triggerRef={currencyTriggerRef}
+							value={currentCurrency}
+						/>
+					}
+					description="Amounts aren’t converted."
+					id="settings-currency"
+					title="Currency"
+				/>
+				<SettingsRow
+					control={
+						<ToggleGroup
+							aria-labelledby="settings-theme-label"
+							onClickCapture={rememberThemeButton}
+							onPointerEnter={prepareThemeChange}
+							onValueChange={chooseTheme}
+							size="sm"
+							type="single"
+							value={theme}
+							variant="outline"
+						>
+							<ToggleGroupItem value="light">
+								<Sun aria-hidden="true" className="max-sm:hidden" />
+								Light
+							</ToggleGroupItem>
+							<ToggleGroupItem value="dark">
+								<Moon aria-hidden="true" className="max-sm:hidden" />
+								Dark
+							</ToggleGroupItem>
+							<ToggleGroupItem value="system">
+								<Monitor aria-hidden="true" className="max-sm:hidden" />
+								System
+							</ToggleGroupItem>
+						</ToggleGroup>
+					}
+					id="settings-theme"
+					title="Theme"
+				/>
 				<AnalyticsSettings />
-
-				<section className="space-y-4">
-					<div className="flex items-center gap-2">
-						<BadgeCheck className="h-4 w-4 text-primary" />
-						<h2 className="font-semibold text-lg">Preferences</h2>
-					</div>
-					<div className="grid gap-4 sm:grid-cols-2">
-						<Card>
-							<CardHeader className="pb-3">
-								<div className="flex items-center gap-2">
-									<Globe className="h-4 w-4 text-muted-foreground" />
-									<CardTitle className="text-base" id="settings-currency-label">
-										Currency
-									</CardTitle>
-								</div>
-								<CardDescription id="settings-currency-description">
-									Preferred currency. Amounts aren’t converted.
-								</CardDescription>
-							</CardHeader>
-							<CardContent>
-								<Select onValueChange={selectCurrency} value={currentCurrency}>
-									<SelectTrigger
-										aria-describedby="settings-currency-description"
-										aria-labelledby="settings-currency-label"
-										ref={currencyTriggerRef}
-									>
-										<SelectValue placeholder="Select currency" />
-									</SelectTrigger>
-									<SelectContent>
-										<SelectGroup>
-											{SUPPORTED_CURRENCIES.map((c) => (
-												<SelectItem key={c.value} value={c.value}>
-													{c.label} ({c.value})
-												</SelectItem>
-											))}
-										</SelectGroup>
-									</SelectContent>
-								</Select>
-							</CardContent>
-						</Card>
-
-						<Card>
-							<CardHeader className="pb-3">
-								<div className="flex items-center gap-2">
-									{theme === "dark" ? (
-										<Moon className="h-4 w-4 text-muted-foreground" />
-									) : (
-										<Sun className="h-4 w-4 text-muted-foreground" />
-									)}
-									<CardTitle className="text-base">Theme</CardTitle>
-								</div>
-								<CardDescription>
-									Switch between light and dark mode.
-								</CardDescription>
-							</CardHeader>
-							<CardContent>
-								<div className="flex gap-2">
-									<Button
-										className="flex-1"
-										onClick={lightTheme}
-										size="sm"
-										variant={theme === "light" ? "secondary" : "ghost"}
-									>
-										<Sun className="mr-2 h-4 w-4" />
-										Light
-									</Button>
-									<Button
-										className="flex-1"
-										onClick={darkTheme}
-										size="sm"
-										variant={theme === "dark" ? "secondary" : "ghost"}
-									>
-										<Moon className="mr-2 h-4 w-4" />
-										Dark
-									</Button>
-									<Button
-										className="flex-1"
-										onClick={systemTheme}
-										size="sm"
-										variant={theme === "system" ? "secondary" : "ghost"}
-									>
-										System
-									</Button>
-								</div>
-							</CardContent>
-						</Card>
-					</div>
-				</section>
 			</div>
 			<AlertDialog
 				onOpenChange={handleCurrencyDialogOpenChange}
@@ -241,15 +220,12 @@ export default function SettingsPage() {
 				<AlertDialogContent onCloseAutoFocus={restoreCurrencyFocus}>
 					<AlertDialogHeader>
 						<AlertDialogTitle>
-							Change preferred currency to {pendingCurrency}?
+							Show amounts in {pendingCurrency}?
 						</AlertDialogTitle>
 						<AlertDialogDescription>
-							Spending, budgets, and all account balances will show{" "}
-							{pendingCurrency}. No amounts are converted.{" "}
-							<span className="mt-2 block">
-								Display example: 100 {currentCurrency} may appear as 100{" "}
-								{pendingCurrency}.
-							</span>
+							{pendingCurrency
+								? `Only the symbol changes: ${formatExample(currentCurrency)} becomes ${formatExample(pendingCurrency)}.${hasNoDecimals(pendingCurrency) ? " Amounts show without decimals." : ""}`
+								: null}
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter>

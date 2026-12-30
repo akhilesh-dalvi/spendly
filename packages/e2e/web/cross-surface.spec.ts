@@ -146,7 +146,7 @@ test("a CLI currency change reaches Web and rejects a stale balance preview", as
 	});
 	await page.goto("/settings");
 	await expect(
-		page.getByRole("combobox").filter({ hasText: "Euro (EUR)" })
+		page.getByRole("combobox").filter({ hasText: "Euro" })
 	).toBeVisible();
 
 	expect(reviewedBalance.account.revision).toBe(revision);

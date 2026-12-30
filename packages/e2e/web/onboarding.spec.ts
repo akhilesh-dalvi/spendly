@@ -2,7 +2,7 @@ import { expect } from "@playwright/test";
 import { api } from "../src/backend-api";
 import { test } from "../src/playwright-fixtures";
 
-const USD_OPTION = /\(USD\)$/u;
+const USD_OPTION = /USD$/u;
 const FREE_CHOICE = /^Start tracking freely/u;
 const PLAN_CHOICE = /^Plan & track/u;
 const CATEGORIES_URL = /\/onboarding\/categories\?cycleId=/u;
