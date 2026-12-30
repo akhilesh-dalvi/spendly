@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { AnalyticsQuestion } from "./analytics-question";
 
 const state = vi.hoisted(() => ({
 	choose: vi.fn(async (_allow: boolean) => undefined),
+	listeners: new Set<() => void>(),
 	rejected: false,
 	undecided: true,
 }));
@@ -14,6 +15,10 @@ vi.mock("@/components/analytics-consent-provider", () => ({
 }));
 vi.mock("@/lib/browser-consent", () => ({
 	hasRejectedBrowserMeasurement: () => state.rejected,
+	subscribeBrowserMeasurement: (listener: () => void) => {
+		state.listeners.add(listener);
+		return () => state.listeners.delete(listener);
+	},
 }));
 vi.mock("@/lib/use-analytics-choice", () => ({
 	useAnalyticsChoice: () => state.choose,
@@ -69,4 +74,16 @@ it("does not ask people who answered, or who said no in the banner", () => {
 	state.rejected = false;
 	rerender(<AnalyticsQuestion />);
 	expect(question()).toBeVisible();
+});
+
+it("goes away as soon as someone says no in the banner", () => {
+	render(<AnalyticsQuestion />);
+	expect(question()).toBeVisible();
+	act(() => {
+		state.rejected = true;
+		for (const listener of state.listeners) {
+			listener();
+		}
+	});
+	expect(question()).not.toBeInTheDocument();
 });

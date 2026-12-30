@@ -2,10 +2,13 @@
 
 import type { Route } from "next";
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import { useAnalyticsConsent } from "@/components/analytics-consent-provider";
 import { Button } from "@/components/ui/button";
-import { hasRejectedBrowserMeasurement } from "@/lib/browser-consent";
+import {
+	hasRejectedBrowserMeasurement,
+	subscribeBrowserMeasurement,
+} from "@/lib/browser-consent";
 import { useAnalyticsChoice } from "@/lib/use-analytics-choice";
 
 type Progress = "asking" | "saving" | "failed" | "shared" | "declined";
@@ -14,6 +17,11 @@ type Progress = "asking" | "saving" | "failed" | "shared" | "declined";
 export function AnalyticsQuestion() {
 	const { undecided } = useAnalyticsConsent();
 	const choose = useAnalyticsChoice();
+	const hasRejected = useSyncExternalStore(
+		subscribeBrowserMeasurement,
+		hasRejectedBrowserMeasurement,
+		() => false
+	);
 	const [progress, setProgress] = useState<Progress>("asking");
 
 	const answer = useCallback(
@@ -32,10 +40,7 @@ export function AnalyticsQuestion() {
 	const decline = useCallback(async () => await answer(false), [answer]);
 
 	// A no given in the banner already answers this.
-	if (
-		progress === "asking" &&
-		(!undecided || hasRejectedBrowserMeasurement())
-	) {
+	if (progress === "asking" && (!undecided || hasRejected)) {
 		return null;
 	}
 	const isAnswered = progress === "shared" || progress === "declined";
