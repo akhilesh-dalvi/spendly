@@ -48,7 +48,7 @@ vendor console privately; do not add raw HTTP logging to troubleshoot.
 
 ## Setup ownership and reruns
 
-`scripts/analytics/manifests.mjs` is authoritative. Five dashboards contain 14
+`scripts/analytics/manifests.mjs` is authoritative. Five dashboards contain 17
 insights. Apply uses documented dashboard/insight POST/PATCH endpoints, never
 project retention/billing settings. Discovery completes before writes and is
 bounded to 20 pages of 100 rows per resource. Unsafe pagination, duplicate owned
@@ -81,15 +81,23 @@ handing maintenance to an operator.
   does not fabricate identities or replay earlier activity.
 - Recording retention is an explicit HogQL table, not a vendor default
   retention preset: cohort denominator is genuine backend activation, segmented
-  by activation source `web` / `cli` / `cli_agent`. Returns are later
+  by activation source `web` / `cli` / `cli_agent` / `mcp`. Returns are later
   `expense_created` events across those sources. It shows week 1–11,
   zero-return cells, counts and fractions, only for completed follow-up weeks.
   Cohorts cover the last 12 Monday-start UTC weeks. Week boundaries are Monday
   00:00 UTC to next Monday exclusive. Week 0 is deliberately not called retention.
-- Weekly active recorder/source counts and event UUID counts make CLI/agent
+- Weekly active recorder/source counts and event UUID counts make CLI, agent and MCP
   recording adoption visible. A person using multiple sources can appear in
   multiple segments; never sum those people counts as a global unique total.
   `existing_user=true` is separately labeled observed recording, never activation.
+- `landing_viewed` covers the home, features, pricing, about, FAQ and docs pages,
+  once per tab visit. `entry_page` is a fixed page name, never an address. The
+  first-page table takes each person's earliest one and counts a first expense
+  within seven days.
+- `time_to_first_expense` is a range the backend works out from account creation,
+  sent only with a first expense. Exact durations are never sent.
+- `cycle_created` carries only `is_repeat`: whether the person already had another
+  cycle. The second-cycle table compares it with first-expense weeks.
 - Optional onboarding counts by backend `path` (`free`/`plan`), `step`
   (`cycle`/`categories`/`account`), and completion/account status are independent
   milestones. They are not a forced linear conversion funnel; skipped account
@@ -238,6 +246,11 @@ Vendor completion can take non-peak processing periods; no immediate erasure
 promise is made. Already-dispatched capture cannot be recalled, and vendor
 backups/contractual exceptions still require external verification.
 
+An account that never agreed to analytics has nothing in PostHog under its
+identity, so its request finishes after local cleanup without contacting PostHog
+(`verificationMethod: "never_shared"`). This applies only when it made no choice,
+or its single choice was not a yes. Every other request follows the steps above.
+
 An empty person lookup is not proof that historical events or identity links are
 absent. For a blocked empty-profile request, a trusted operator must independently
 verify no linked vendor data (including previously removed profiles/aliases) and
@@ -380,7 +393,7 @@ For the activation decision, retain dated, sanitized evidence for each item:
   signing secret, verify signatures and retry handling, and confirm erasure
   workers operate independently of capture. Do not mutate shared auth resources
   as part of a staging check.
-- [ ] Review all five dashboard/14 insight manifests for the approved production
+- [ ] Review all five dashboard/17 insight manifests for the approved production
   project before separately authorized apply. Check query compatibility without
   ingesting staging fixtures or real customer data as a shortcut.
 - [ ] Obtain reviewed commit/CI evidence and production deployment authorization.

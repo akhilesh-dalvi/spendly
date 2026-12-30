@@ -1,9 +1,17 @@
-import type { BrowserEvent } from "./posthog-adapter";
+import type { BrowserEvent, EntryPage } from "./posthog-adapter";
 
 const INACTIVITY_MS = 30 * 60 * 1000;
 const PREFIX = "spendly_analytics_session_v1_";
 const APP_ROUTE =
 	/^\/(dashboard|expenses|accounts|categories|cycles|settings|data|onboarding)(\/|$)/;
+const ENTRY_PAGES = new Map<string, EntryPage>([
+	["/", "home"],
+	["/about", "about"],
+	["/faqs", "faqs"],
+	["/features", "features"],
+	["/pricing", "pricing"],
+]);
+const DOCS_ROUTE = /^\/docs(\/|$)/;
 const EVENTS: BrowserEvent[] = ["landing_viewed", "app_visited"];
 interface Session {
 	events: Set<BrowserEvent>;
@@ -102,8 +110,15 @@ export const claimSessionEvent = tracker.claim;
 export const touchAnalyticsSession = tracker.touch;
 export const clearAnalyticsSessions = tracker.clear;
 
+/** A fixed name for a public page, never its address. */
+export function getEntryPage(pathname: string): EntryPage | null {
+	return DOCS_ROUTE.test(pathname)
+		? "docs"
+		: (ENTRY_PAGES.get(pathname) ?? null);
+}
+
 export function routeAnalyticsEvents(pathname: string): BrowserEvent[] {
-	if (pathname === "/") {
+	if (getEntryPage(pathname)) {
 		return ["landing_viewed"];
 	}
 	if (pathname === "/onboarding/start") {

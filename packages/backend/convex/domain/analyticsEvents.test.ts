@@ -5,6 +5,7 @@ import {
 	buildBackendProperties,
 	createAnalyticsEventId,
 	sanitizeOutcomeFlags,
+	timeToFirstExpense,
 	validatedCampaign,
 } from "./analyticsEvents";
 
@@ -149,6 +150,56 @@ describe("backend analytics payload boundary", () => {
 		expect(
 			buildBackendProperties({ ...input, event: "onboarding_completed" })
 		).toEqual({ ...base, account_status: "skipped", path: "plan" });
+	});
+
+	it.each([
+		[0, "under_10_minutes"],
+		[10 * 60_000 - 1, "under_10_minutes"],
+		[10 * 60_000, "under_1_hour"],
+		[60 * 60_000, "under_1_day"],
+		[24 * 60 * 60_000, "under_1_week"],
+		[7 * 24 * 60 * 60_000, "over_1_week"],
+	] as const)(
+		"reports %i ms to the first expense only as %s",
+		(elapsed, range) => {
+			expect(timeToFirstExpense(1000, 1000 + elapsed)).toBe(range);
+		}
+	);
+
+	it("sends the time range only with a first expense and drops unknown values", () => {
+		const flags = {
+			is_activation: true,
+			time_to_first_expense: "under_1_hour",
+		};
+		expect(sanitizeOutcomeFlags("expense_created", flags)).toEqual(flags);
+		expect(
+			sanitizeOutcomeFlags("expense_created", {
+				...flags,
+				is_activation: false,
+			})
+		).toEqual({ is_activation: false });
+		expect(
+			sanitizeOutcomeFlags("expense_created", {
+				...flags,
+				time_to_first_expense: "312 seconds",
+			})
+		).toEqual({ is_activation: true });
+		expect(sanitizeOutcomeFlags("expense_updated", flags)).toEqual({});
+	});
+
+	it("sends only whether a new cycle followed another one", () => {
+		expect(
+			buildBackendProperties({
+				event: "cycle_created",
+				existingUser: true,
+				flags: {
+					has_account: true,
+					is_repeat: true,
+					time_to_first_expense: "under_1_hour",
+				},
+				source: "cli_agent",
+			})
+		).toEqual({ ...base, is_repeat: true });
 	});
 
 	it.each([

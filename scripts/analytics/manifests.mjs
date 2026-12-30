@@ -12,6 +12,8 @@ const event = (name, properties = []) => ({
 	name,
 	properties,
 });
+/** Every way an expense can be recorded, in the order the charts list them. */
+const recordingSources = "'web', 'cli', 'cli_agent', 'mcp'";
 const activation = [
 	property("is_activation", true),
 	property("existing_user", false),
@@ -74,14 +76,14 @@ const retention = `WITH cohorts AS (
  GROUP BY person_id
 ), sizes AS (
  SELECT ${week("activated_at")} AS cohort_week, activation_source, count() AS cohort_size
- FROM cohorts WHERE activation_source IN ('web', 'cli', 'cli_agent') GROUP BY cohort_week, activation_source
+ FROM cohorts WHERE activation_source IN (${recordingSources}) GROUP BY cohort_week, activation_source
 ), returns AS (
  SELECT ${week("c.activated_at")} AS cohort_week, c.activation_source,
  dateDiff('week', ${week("c.activated_at")}, ${week("e.timestamp")}) AS week_number,
  count(DISTINCT c.person_id) AS retained
  FROM events e JOIN cohorts c ON e.person_id = c.person_id
  WHERE e.event = 'expense_created' AND e.timestamp > c.activated_at
- AND e.timestamp < ${week("now()")} AND e.properties.source IN ('web', 'cli', 'cli_agent')
+ AND e.timestamp < ${week("now()")} AND e.properties.source IN (${recordingSources})
  GROUP BY cohort_week, c.activation_source, week_number
 )
 SELECT s.cohort_week, s.activation_source, s.number AS week_number, s.cohort_size,
@@ -90,6 +92,39 @@ FROM (SELECT *, arrayJoin([1,2,3,4,5,6,7,8,9,10,11]) AS number FROM sizes) s
 LEFT JOIN returns r ON s.cohort_week = r.cohort_week AND s.activation_source = r.activation_source AND s.number = r.week_number
 WHERE addWeeks(s.cohort_week, s.number) < ${week("now()")}
 ORDER BY s.cohort_week, s.activation_source, week_number`;
+// One row per page: who saw it first, and how many recorded a first expense in 7 days.
+const entryPages = `WITH visits AS (
+ SELECT person_id, min(timestamp) AS visited_at,
+ argMin(properties.entry_page, timestamp) AS entry_page
+ FROM events WHERE event = 'landing_viewed' AND timestamp >= ${cutoff}
+ GROUP BY person_id
+), firsts AS (
+ SELECT person_id, min(timestamp) AS activated_at FROM events
+ WHERE event = 'expense_created' AND properties.is_activation = true
+ AND properties.existing_user = false GROUP BY person_id
+)
+SELECT v.entry_page AS entry_page, count() AS people,
+ countIf(f.activated_at > v.visited_at AND f.activated_at <= v.visited_at + INTERVAL 7 DAY) AS activated
+FROM visits v LEFT JOIN firsts f ON v.person_id = f.person_id
+WHERE v.entry_page IS NOT NULL
+GROUP BY entry_page ORDER BY people DESC, entry_page`;
+const timeToFirstExpense = `SELECT properties.time_to_first_expense AS time_to_first_expense,
+ count(DISTINCT person_id) AS people
+ FROM events WHERE event = 'expense_created' AND properties.is_activation = true
+ AND properties.existing_user = false AND properties.time_to_first_expense IS NOT NULL
+ AND timestamp >= ${cutoff} GROUP BY time_to_first_expense
+ ORDER BY indexOf(['under_10_minutes', 'under_1_hour', 'under_1_day', 'under_1_week', 'over_1_week'], time_to_first_expense)`;
+const secondCycle = `WITH cohorts AS (
+ SELECT person_id, min(timestamp) AS activated_at FROM events
+ WHERE event = 'expense_created' AND properties.is_activation = true
+ AND properties.existing_user = false AND timestamp >= ${cutoff} GROUP BY person_id
+), repeats AS (
+ SELECT DISTINCT person_id FROM events
+ WHERE event = 'cycle_created' AND properties.is_repeat = true
+)
+SELECT ${week("c.activated_at")} AS cohort_week, count() AS people,
+ countIf(c.person_id IN (SELECT person_id FROM repeats)) AS started_another_cycle
+FROM cohorts c GROUP BY cohort_week ORDER BY cohort_week`;
 const weekly = (name, extra = "") =>
 	sql(`SELECT ${week("timestamp")} AS week, properties.source AS source,
  count(DISTINCT person_id) AS people, count(DISTINCT uuid) AS events
@@ -107,6 +142,18 @@ export const dashboards = [
 				"Anonymous linking must have consent; no pre-consent backfill."
 			),
 			...touch("first"),
+			insight(
+				"entry-pages",
+				"First page seen → first expense within 7 days",
+				sql(entryPages),
+				"People by the first public page they saw after agreeing. Fixed page names, never addresses. Recent visitors may still activate."
+			),
+			insight(
+				"time-to-first-expense",
+				"Time from sign-up to first expense",
+				sql(timeToFirstExpense),
+				"Rough ranges measured by the backend from account creation. Only people who had agreed by their first expense."
+			),
 		],
 		key: "acquisition",
 		name: "Spendly · Acquisition to activation",
@@ -143,16 +190,16 @@ export const dashboards = [
 				"activation-retention",
 				"Activation-based weekly expense-recording retention",
 				sql(retention),
-				"Denominator = expense_created is_activation=true existing_user=false. Week 1+ repeats across web/cli/cli_agent; segmented by activation source. Incomplete weeks excluded."
+				"Denominator = expense_created is_activation=true existing_user=false. Week 1+ repeats across web/cli/cli_agent/mcp; segmented by activation source. Incomplete weeks excluded."
 			),
 			insight(
 				"recorders",
-				"Weekly active recorders / CLI adoption",
+				"Weekly active recorders by source",
 				weekly(
 					"expense_created",
-					"AND properties.source IN ('web', 'cli', 'cli_agent')"
+					`AND properties.source IN (${recordingSources})`
 				),
-				"CLI/agent adoption is backend successful recording, not browser visits. A person may appear in multiple source segments."
+				"CLI, agent and MCP adoption is backend successful recording, not browser visits. A person may appear in multiple source segments."
 			),
 			insight(
 				"legacy-recorders",
@@ -160,9 +207,15 @@ export const dashboards = [
 				weekly("expense_created", "AND properties.existing_user = true"),
 				"No reconstructed activation or pre-consent backfill."
 			),
+			insight(
+				"second-cycle",
+				"Started another cycle, by first-expense week",
+				sql(secondCycle),
+				"Created a cycle while already having one, from any source. Recent weeks look low because cycles take time to end."
+			),
 		],
 		key: "recording",
-		name: "Spendly · Recording retention and CLI adoption",
+		name: "Spendly · Recording retention and source",
 	},
 	{
 		description:
@@ -199,6 +252,9 @@ const SAFE_PROPERTIES = new Set([
 	"path",
 	"step",
 	"account_status",
+	"entry_page",
+	"is_repeat",
+	"time_to_first_expense",
 	...["first", "latest"].flatMap((prefix) =>
 		["source", "medium", "campaign"].map(
 			(dimension) => `${prefix}_utm_${dimension}`

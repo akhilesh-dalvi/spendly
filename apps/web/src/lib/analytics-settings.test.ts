@@ -211,7 +211,7 @@ it("saves the account's choice before this browser's when turned on", async () =
 			decision: "granted",
 			expectedGeneration: 3,
 			expectedSubject: "alice",
-			noticeVersion: "1",
+			noticeVersion: "2",
 		},
 		name: "consent:record",
 	});

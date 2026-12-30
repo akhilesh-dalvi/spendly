@@ -11,6 +11,7 @@ import {
 } from "../helpers";
 import { forEachSequential } from "../lib/async";
 import type { ActionSource } from "./actionSource";
+import { scheduleAnalyticsOutcome } from "./analyticsQueue";
 import { validateLocalDate } from "./dates";
 import { fingerprintRequest } from "./idempotency";
 import { assertRevision, INITIAL_REVISION, nextRevision } from "./revisions";
@@ -344,6 +345,10 @@ export const commitCycleCreate = async (
 	prepared: Awaited<ReturnType<typeof prepareCycleCreate>>,
 	source: ActionSource
 ): Promise<Doc<"expense_cycles">> => {
+	const existing = await ctx.db
+		.query("expense_cycles")
+		.withIndex("by_userId", (q) => q.eq("userId", userId))
+		.first();
 	const id = await ctx.db.insert("expense_cycles", {
 		createdAt: Date.now(),
 		createdSource: source,
@@ -372,5 +377,12 @@ export const commitCycleCreate = async (
 	if (!cycle) {
 		throw new Error("Created cycle was not found");
 	}
+	await scheduleAnalyticsOutcome(ctx, {
+		deduplicationKey: `cycle:created:${id}`,
+		event: "cycle_created",
+		flags: { is_repeat: existing !== null },
+		source,
+		userId,
+	});
 	return cycle;
 };

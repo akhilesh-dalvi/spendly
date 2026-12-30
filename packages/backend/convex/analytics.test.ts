@@ -1006,6 +1006,7 @@ it("does not replay the cycle milestone when an existing onboarding cycle is edi
 	);
 	await drain(t);
 	expect(await jobs(t)).toMatchObject([
+		{ event: "cycle_created", flags: { is_repeat: false } },
 		{ event: "onboarding_step_completed", flags: { step: "cycle" } },
 	]);
 	vi.setSystemTime(NOW + ANALYTICS_QUEUE_TTL_MS + 1000);
@@ -1021,6 +1022,30 @@ it("does not replay the cycle milestone when an existing onboarding cycle is edi
 	await drain(t);
 	expect(await jobs(t)).toEqual([]);
 	expect(fetchMock).not.toHaveBeenCalled();
+});
+
+describe("cycle creation", () => {
+	it("tells a first cycle from a later one without sending its details", async () => {
+		const t = createTest();
+		const owner = await createUser(t);
+		for (const month of ["01", "02"]) {
+			await owner.client.mutation(api.cycles.create, {
+				endDate: `2026-${month}-20`,
+				name: "Private cycle name",
+				startDate: `2026-${month}-01`,
+			});
+			vi.setSystemTime(Date.now() + 1000);
+		}
+		await drain(t);
+		const created = (await jobs(t))
+			.filter((job) => job.event === "cycle_created")
+			.sort((a, b) => a.occurredAt - b.occurredAt);
+		expect(created.map((job) => job.flags)).toEqual([
+			{ is_repeat: false },
+			{ is_repeat: true },
+		]);
+		expect(JSON.stringify(created)).not.toContain("Private");
+	});
 });
 
 describe("durable expense activation", () => {
@@ -1045,6 +1070,10 @@ describe("durable expense activation", () => {
 		const created = (await jobs(t))
 			.filter((job) => job.event === "expense_created")
 			.sort((a, b) => a.occurredAt - b.occurredAt);
+		expect(created.map((job) => job.flags.time_to_first_expense)).toEqual([
+			"under_10_minutes",
+			undefined,
+		]);
 		expect(created.map((job) => job.flags.is_activation)).toEqual([
 			true,
 			false,
@@ -1300,6 +1329,7 @@ describe("durable expense activation", () => {
 				has_category: false,
 				has_tags: false,
 				is_activation: true,
+				time_to_first_expense: "under_10_minutes",
 			},
 			occurredAt: transactionTime,
 			source: "web",

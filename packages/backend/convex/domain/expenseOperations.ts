@@ -12,6 +12,7 @@ import {
 } from "../helpers";
 import { forEachSequential } from "../lib/async";
 import type { ActionSource } from "./actionSource";
+import { timeToFirstExpense } from "./analyticsEvents";
 import { scheduleAnalyticsOutcome } from "./analyticsQueue";
 import { resolveLocalDate } from "./dates";
 import { applyExpenseLedgerChange } from "./expenseLedger";
@@ -362,6 +363,9 @@ export const commitExpenseCreate = async (
 			has_category: Boolean(expense.categoryId),
 			has_tags: Boolean(expense.tagIds?.length),
 			is_activation: firstCreation,
+			...(user && firstCreation
+				? { time_to_first_expense: timeToFirstExpense(user._creationTime, now) }
+				: {}),
 		},
 		source: options.source,
 		userId: options.userId,

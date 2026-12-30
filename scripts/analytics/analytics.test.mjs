@@ -18,7 +18,7 @@ const patterns = {
 	monday: /toStartOfWeek\(toTimeZone\([^)]*, 'UTC'\), 1\)/,
 	nonLegacy: /properties\.existing_user = false/,
 	private: /amount|balance|email|name|url|note|merchant|\$set/i,
-	sources: /'web', 'cli', 'cli_agent'/,
+	sources: /'web', 'cli', 'cli_agent', 'mcp'/,
 };
 const subject = "6f5e7777-0000-4000-8000-000000000001";
 const env = {
@@ -33,10 +33,13 @@ const env = {
 const json = (value, status = 200) =>
 	new Response(JSON.stringify(value), { status });
 test("five manifests encode backend breakdowns, ordered activation, UTC retention and legacy separation", () => {
-	assert.deepEqual(validateManifests(), { dashboards: 5, insights: 14 });
+	assert.deepEqual(validateManifests(), { dashboards: 5, insights: 17 });
 	for (const dashboard of [dashboards[0], dashboards[3]]) {
 		for (const item of dashboard.insights) {
 			const { source } = item.query;
+			if (source.kind === "HogQLQuery") {
+				continue;
+			}
 			assert.deepEqual(
 				source.series.map((entry) => entry.event),
 				["landing_viewed", "expense_created"]
@@ -55,6 +58,7 @@ test("five manifests encode backend breakdowns, ordered activation, UTC retentio
 		}
 	}
 	const retention = dashboards[2].insights[0].query.source.query;
+	assert.equal(retention.match(new RegExp(patterns.sources, "g")).length, 2);
 	assert.match(retention, patterns.activation);
 	assert.match(retention, patterns.nonLegacy);
 	assert.match(retention, patterns.monday);
@@ -203,9 +207,9 @@ test("apply creates, then is idempotent, updates only owned resources and preser
 		Object.assign(row, body);
 		return json(row);
 	});
-	assert.equal((await applyManifests(client)).created, 19);
-	assert.equal((await applyManifests(client)).unchanged, 19);
-	assert.equal(writes.length, 19);
+	assert.equal((await applyManifests(client)).created, 22);
+	assert.equal((await applyManifests(client)).unchanged, 22);
+	assert.equal(writes.length, 22);
 	store.insights[0].dashboards.push(99);
 	store.insights[0].tags.push("operator:keep");
 	store.insights[0].name = "drift";
@@ -216,7 +220,7 @@ test("apply creates, then is idempotent, updates only owned resources and preser
 	store.insights.push({ ...store.insights[0], id });
 	id += 1;
 	await assert.rejects(applyManifests(client), patterns.duplicate);
-	assert.equal(writes.length, 20);
+	assert.equal(writes.length, 23);
 	assert.ok(store.insights[0].tags.includes(OWNER));
 });
 test("staging fixtures skip onboarding, have no financial/URL/person fields and reuse exact retry UUID", () => {

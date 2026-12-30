@@ -55,7 +55,13 @@ describe("analytics policy", () => {
 			["github", "profile", "bio"],
 			["instagram", "profile", "bio"],
 			["x", "profile", "bio"],
+			["youtube", "profile", "bio"],
+			["instagram", "social", "launch"],
 			["x", "social", "launch"],
+			["youtube", "social", "launch"],
+			["instagram", "social", "post"],
+			["x", "social", "post"],
+			["youtube", "social", "post"],
 		]) {
 			expect(
 				parseAnalyticsCampaign(

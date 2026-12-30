@@ -25,6 +25,7 @@ import { resolveAnalyticsPermission } from "../lib/analytics-permission";
 import {
 	claimSessionEvent,
 	clearAnalyticsSessions,
+	getEntryPage,
 	routeAnalyticsEvents,
 	touchAnalyticsSession,
 } from "../lib/analytics-session";
@@ -46,6 +47,9 @@ import {
 	createPostHogAdapter,
 } from "../lib/posthog-adapter";
 import { useAnalyticsEntry } from "../lib/use-analytics-entry";
+
+/** A form that reappears this soon is the same opening, not another one. */
+const REOPEN_MS = 5000;
 
 const ConsentContext = createContext<{
 	enabled: boolean;
@@ -102,6 +106,7 @@ export function AnalyticsConsentProvider({
 	currentIdentity.current = userId ?? null;
 	const syncTransport = useRef<AbortController | null>(null);
 	const synced = useRef<string | null>(null);
+	const formOpenedAt = useRef(Number.NEGATIVE_INFINITY);
 	const { isLoading, isAuthenticated } = useConvexAuth();
 	const connection = useConvexConnectionState();
 	const enabled = env.NEXT_PUBLIC_POSTHOG_ENABLED === true;
@@ -278,6 +283,13 @@ export function AnalyticsConsentProvider({
 		if (!browserAllowed || (userReady && !userAllowed)) {
 			clearAnalyticsSessions();
 		}
+		const captureEvent = (event: BrowserEvent) => {
+			adapter.capture(
+				event,
+				attribution.current,
+				event === "landing_viewed" ? getEntryPage(pathname) : null
+			);
+		};
 		const captureRoute = () => {
 			for (const event of routeAnalyticsEvents(pathname)) {
 				const isVisit = event === "app_visited" || event === "landing_viewed";
@@ -287,7 +299,7 @@ export function AnalyticsConsentProvider({
 						? claimSessionEvent(sessionScope, event)
 						: entry.allowed && !entry.captured)
 				) {
-					adapter.capture(event, attribution.current);
+					captureEvent(event);
 					if (!isVisit) {
 						entry.captured = true;
 					}
@@ -389,7 +401,7 @@ export function AnalyticsConsentProvider({
 						(event === "app_visited" || event === "landing_viewed") &&
 						claimSessionEvent(sessionScope, event)
 					) {
-						adapter.capture(event, attribution.current);
+						captureEvent(event);
 					}
 				}
 				touchAnalyticsSession(sessionScope);
@@ -425,8 +437,19 @@ export function AnalyticsConsentProvider({
 		() => ({
 			browserAllowed,
 			capture: (event: BrowserEvent) => {
-				if (adapter.isReady()) {
-					adapter.capture(event, attribution.current);
+				const now = Date.now();
+				if (
+					event === "expense_form_opened" &&
+					now - formOpenedAt.current < REOPEN_MS
+				) {
+					return;
+				}
+				if (
+					adapter.isReady() &&
+					adapter.capture(event, attribution.current) &&
+					event === "expense_form_opened"
+				) {
+					formOpenedAt.current = now;
 				}
 			},
 			enabled,
