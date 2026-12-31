@@ -32,10 +32,21 @@ const ACCOUNT_ACTION_ERROR_MESSAGES = {
 	ACCOUNT_TYPE_NAME_REQUIRED: "Enter an account type name.",
 	ACCOUNT_TYPE_NAME_TAKEN: "An account type with this name already exists.",
 	ACCOUNT_TYPE_NOT_FOUND: "This account type no longer exists.",
+	BALANCE_ADJUSTMENT_CURRENCY_CHANGED:
+		"This account’s currency changed. Open Adjust balance again before saving.",
+	BALANCE_ADJUSTMENT_CURRENCY_UNAVAILABLE:
+		"This account’s saved balance can’t be read. Nothing was changed.",
 	INVALID_ACCOUNT_TYPE_COLOR: "Choose a valid six-digit hex color.",
 	INVALID_ACCOUNT_TYPE_ICON: "Choose a supported account type icon.",
 	INVALID_BALANCE: "Enter a valid account balance.",
 	INVALID_TRANSFER_AMOUNT: "Enter a transfer amount greater than zero.",
+	LEGACY_CURRENCY_CONFIRMATION_BLOCKED:
+		"This account’s entries don’t match that currency.",
+	LEGACY_CURRENCY_REVIEW_STALE:
+		"This account changed. Check its currency again before saving.",
+	MONEY_AMOUNT_UNSAFE: "That balance change is too large to record exactly.",
+	MONEY_PRECISION_INVALID:
+		"That balance has more decimals than this currency uses.",
 	TRANSFER_SAME_ACCOUNT: "Choose a different destination account.",
 	UNAUTHENTICATED: "Sign in again before updating an account.",
 	UNAUTHORIZED: "You do not have access to this account.",

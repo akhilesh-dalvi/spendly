@@ -211,6 +211,7 @@ describe("read-only account detail over MCP HTTP", () => {
 		await f.native.mutation(api.accounts.updateBalance, {
 			accountId,
 			date: ADJUSTED,
+			expectedRecordedCurrency: "INR",
 			newBalance: 1000,
 		});
 		await f.native.mutation(api.users.updateCurrency, { currency: "USD" });
@@ -367,10 +368,12 @@ describe("read-only account detail over MCP HTTP", () => {
 			],
 		});
 
+		await f.native.mutation(api.users.updateCurrency, { currency: "INR" });
 		await f.native.mutation(cli.adjustBalance, {
 			accountId,
 			agent: true,
 			date: ADJUSTED,
+			expectedPreferredCurrency: "INR",
 			expectedRevision: 1,
 			idempotencyKey: "provenance-balance-adjustment",
 			newBalance: 850,

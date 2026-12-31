@@ -94,6 +94,7 @@ describe("CLI financial preview currency guard", () => {
 		const web = await client.mutation(api.accounts.updateBalance, {
 			accountId,
 			date: DATE,
+			expectedRecordedCurrency: "USD",
 			newBalance: 0.3,
 		});
 		expect(web.currentBalance).toBe(0.3);

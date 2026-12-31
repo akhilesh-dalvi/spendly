@@ -1,7 +1,11 @@
 "use client";
 
 import { api } from "@spendly/backend/convex/_generated/api";
-import { useMutation } from "convex/react";
+import {
+	CURRENCY_DECIMALS,
+	type SupportedCurrency,
+} from "@spendly/backend/convex/domain/currencies";
+import { useMutation, useQuery } from "convex/react";
 import { format, parseISO } from "date-fns";
 import {
 	ArrowLeftRight,
@@ -68,7 +72,7 @@ interface DialogControlProps {
 
 interface BalanceAdjustmentDialogProps extends DialogControlProps {
 	account: Account;
-	currency: string;
+	preferredCurrency: string;
 }
 
 interface MoveMoneyDialogProps extends DialogControlProps {
@@ -131,14 +135,85 @@ function NegativeBalanceWarning({
 
 function BalanceAdjustmentDialog({
 	account,
-	currency,
 	onOpenChange,
 	open,
+	preferredCurrency,
 }: BalanceAdjustmentDialogProps) {
+	const balance = useQuery(api.accounts.getBalanceAdjustmentContext, {
+		accountId: account._id,
+	});
+	const known = balance?.status === "recorded";
+	const currency = known ? balance.currency : preferredCurrency;
+	const canAdjust = known || balance?.status === "legacy";
+	return (
+		<Dialog onOpenChange={onOpenChange} open={open}>
+			<DialogContent>
+				<DialogHeader>
+					<DialogTitle>Adjust {account.name}</DialogTitle>
+					<DialogDescription>
+						{isOwedAccount(account)
+							? "Enter what you owe right now, as your bank shows it."
+							: "Enter the balance your bank or wallet shows."}{" "}
+						Spendly records the difference.
+						{known && currency !== preferredCurrency
+							? ` This account is in ${currency}.`
+							: null}
+					</DialogDescription>
+				</DialogHeader>
+				{canAdjust ? (
+					<BalanceAdjustmentForm
+						account={
+							known ? { ...account, currentBalance: balance.amount } : account
+						}
+						currency={currency}
+						key={
+							known
+								? `recorded:${balance.currency}`
+								: `legacy:${preferredCurrency}`
+						}
+						onOpenChange={onOpenChange}
+						recordedCurrency={known ? balance.currency : undefined}
+					/>
+				) : null}
+				{balance && !canAdjust ? (
+					<Alert>
+						<TriangleAlert />
+						<AlertTitle>This balance can’t be adjusted</AlertTitle>
+						<AlertDescription>
+							The saved balance or its currency can’t be read.
+						</AlertDescription>
+					</Alert>
+				) : null}
+				{balance ? null : (
+					<p className="text-muted-foreground text-sm" role="status">
+						Checking saved balance…
+					</p>
+				)}
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+function BalanceAdjustmentForm({
+	account,
+	currency,
+	onOpenChange,
+	recordedCurrency,
+}: {
+	account: Account;
+	currency: string;
+	onOpenChange: DialogControlProps["onOpenChange"];
+	recordedCurrency?: SupportedCurrency;
+}) {
 	const updateBalance = useMutation(api.accounts.updateBalance);
 	const isOwed = isOwedAccount(account);
 	const [enteredBalance, setEnteredBalance] = useState(() =>
-		flipIfOwed(roundToCents(account.currentBalance), isOwed).toString()
+		flipIfOwed(
+			recordedCurrency
+				? account.currentBalance
+				: roundToCents(account.currentBalance),
+			isOwed
+		).toString()
 	);
 	const [date, setDate] = useState(format(new Date(), "yyyy-MM-dd"));
 	const [note, setNote] = useState("");
@@ -178,7 +253,11 @@ function BalanceAdjustmentDialog({
 			}
 
 			setBalanceError(undefined);
-			if (adjustment === 0) {
+			if (
+				recordedCurrency
+					? newBalance === account.currentBalance
+					: adjustment === 0
+			) {
 				toast.info("The account balance already matches");
 				onOpenChange(false);
 				return;
@@ -189,6 +268,9 @@ function BalanceAdjustmentDialog({
 				await updateBalance({
 					accountId: account._id,
 					date,
+					...(recordedCurrency
+						? { expectedRecordedCurrency: recordedCurrency }
+						: {}),
 					newBalance,
 					note: note.trim() || undefined,
 				});
@@ -217,6 +299,7 @@ function BalanceAdjustmentDialog({
 			adjustment,
 			updateBalance,
 			account._id,
+			account.currentBalance,
 			account.name,
 			date,
 			isOwed,
@@ -224,96 +307,85 @@ function BalanceAdjustmentDialog({
 			note,
 			currency,
 			onOpenChange,
+			recordedCurrency,
 		]
 	);
 
 	return (
-		<Dialog onOpenChange={onOpenChange} open={open}>
-			<DialogContent>
-				<DialogHeader>
-					<DialogTitle>Adjust {account.name}</DialogTitle>
-					<DialogDescription>
-						{isOwed
-							? "Enter what you owe right now, as your bank shows it."
-							: "Enter the balance your bank or wallet shows."}{" "}
-						Spendly records the difference.
-					</DialogDescription>
-				</DialogHeader>
+		<form className="flex flex-col gap-6" onSubmit={handleSubmit}>
+			<FieldGroup>
+				<Field data-invalid={Boolean(balanceError)}>
+					<FieldLabel htmlFor="adjusted-balance">
+						{isOwed ? "Amount owed" : "Actual balance"} ({currency})
+					</FieldLabel>
+					<BalanceInput
+						aria-describedby="adjusted-balance-description"
+						aria-invalid={Boolean(balanceError)}
+						autoFocus
+						currency={currency}
+						id="adjusted-balance"
+						onChange={changeBalance}
+						step={
+							recordedCurrency && CURRENCY_DECIMALS[recordedCurrency] === 0
+								? "1"
+								: "0.01"
+						}
+						value={enteredBalance}
+					/>
+					<FieldDescription id="adjusted-balance-description">
+						{describeAdjustment(account, adjustment, currency)}
+					</FieldDescription>
+					<FieldError>{balanceError}</FieldError>
+				</Field>
 
-				<form className="flex flex-col gap-6" onSubmit={handleSubmit}>
-					<FieldGroup>
-						<Field data-invalid={Boolean(balanceError)}>
-							<FieldLabel htmlFor="adjusted-balance">
-								{isOwed ? "Amount owed" : "Actual balance"} ({currency})
-							</FieldLabel>
-							<BalanceInput
-								aria-describedby="adjusted-balance-description"
-								aria-invalid={Boolean(balanceError)}
-								autoFocus
-								currency={currency}
-								id="adjusted-balance"
-								onChange={changeBalance}
-								value={enteredBalance}
-							/>
-							<FieldDescription id="adjusted-balance-description">
-								{describeAdjustment(account, adjustment, currency)}
-							</FieldDescription>
-							<FieldError>{balanceError}</FieldError>
-						</Field>
+				<Field>
+					<FieldLabel htmlFor="adjustment-date">Date</FieldLabel>
+					<DatePicker
+						date={parseISO(date)}
+						hasShortcuts
+						id="adjustment-date"
+						label="Date"
+						maxDate={new Date()}
+						onDateChange={changeDate}
+					/>
+				</Field>
 
-						<Field>
-							<FieldLabel htmlFor="adjustment-date">Date</FieldLabel>
-							<DatePicker
-								date={parseISO(date)}
-								hasShortcuts
-								id="adjustment-date"
-								label="Date"
-								maxDate={new Date()}
-								onDateChange={changeDate}
-							/>
-						</Field>
+				<Field>
+					<FieldLabel htmlFor="adjustment-note">
+						Note <span className="text-muted-foreground">(optional)</span>
+					</FieldLabel>
+					<Input
+						id="adjustment-note"
+						onChange={changeNote}
+						placeholder="ATM correction, bank reconciliation…"
+						value={note}
+					/>
+				</Field>
+			</FieldGroup>
 
-						<Field>
-							<FieldLabel htmlFor="adjustment-note">
-								Note <span className="text-muted-foreground">(optional)</span>
-							</FieldLabel>
-							<Input
-								id="adjustment-note"
-								onChange={changeNote}
-								placeholder="ATM correction, bank reconciliation…"
-								value={note}
-							/>
-						</Field>
-					</FieldGroup>
+			{hasValidBalance && newBalance < 0 && !isOwed ? (
+				<NegativeBalanceWarning balance={newBalance} currency={currency} />
+			) : null}
 
-					{hasValidBalance && newBalance < 0 && !isOwed ? (
-						<NegativeBalanceWarning balance={newBalance} currency={currency} />
-					) : null}
-
-					<DialogFooter>
-						<Button
-							disabled={isSubmitting}
-							onClick={close}
-							type="button"
-							variant="outline"
-						>
-							Cancel
-						</Button>
-						<Button disabled={isSubmitting} type="submit">
-							{isSubmitting ? (
-								<LoaderCircle
-									className="animate-spin"
-									data-icon="inline-start"
-								/>
-							) : (
-								<SlidersHorizontal data-icon="inline-start" />
-							)}
-							Update balance
-						</Button>
-					</DialogFooter>
-				</form>
-			</DialogContent>
-		</Dialog>
+			<DialogFooter>
+				<Button
+					disabled={isSubmitting}
+					onClick={close}
+					type="button"
+					variant="outline"
+				>
+					Cancel
+				</Button>
+				<Button disabled={isSubmitting} type="submit">
+					{isSubmitting ? (
+						<LoaderCircle className="animate-spin" data-icon="inline-start" />
+					) : (
+						<SlidersHorizontal data-icon="inline-start" />
+					)}
+					Update balance
+				</Button>
+			</DialogFooter>
+		</form>
 	);
 }
 
@@ -686,9 +758,9 @@ export function AccountActionDialogs({
 			{activeDialog === "adjust" ? (
 				<BalanceAdjustmentDialog
 					account={account}
-					currency={currency}
 					onOpenChange={closeDialog}
 					open
+					preferredCurrency={currency}
 				/>
 			) : null}
 

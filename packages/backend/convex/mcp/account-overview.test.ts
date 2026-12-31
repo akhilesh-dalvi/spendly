@@ -580,28 +580,43 @@ describe("native account money compatibility in current balance reads", () => {
 						await native.mutation(api.accounts.updateBalance, {
 							accountId: f.accountId,
 							date: "2026-03-02",
+							expectedRecordedCurrency: "INR",
 							newBalance: change.balance,
 						});
 					} else {
-						await native.mutation(api.cli.v1.accounts.adjustBalance, {
-							accountId: f.accountId,
-							date: "2026-03-02",
-							expectedPreferredCurrency: change.currency,
-							expectedRevision: change.revision,
-							idempotencyKey: `overview-adjust-${change.currency}`,
-							newBalance: change.balance,
-						});
+						const adjust = () =>
+							native.mutation(api.cli.v1.accounts.adjustBalance, {
+								accountId: f.accountId,
+								date: "2026-03-02",
+								expectedPreferredCurrency: change.currency,
+								expectedRevision: change.revision,
+								idempotencyKey: `overview-adjust-${change.currency}`,
+								newBalance: change.balance,
+							});
+						if (change.currency === "EUR") {
+							await expect(adjust()).rejects.toThrow(
+								"recorded currency differs"
+							);
+							expect(
+								await f.t.query(accountReadRefs.get, {
+									...f.credential,
+									accountId: f.accountId,
+								})
+							).toEqual(before);
+							return;
+						}
+						await adjust();
 					}
 					const after = await f.t.query(accountReadRefs.get, {
 						...f.credential,
 						accountId: f.accountId,
 					});
 					expect(after.account).toMatchObject({
-						currency: change.currency === "INR" ? "INR" : null,
+						currency: "INR",
 						currentBalance: change.balance,
 						isDefault: true,
 						lastModifiedSource: source,
-						moneyStatus: change.currency === "INR" ? "known" : "unknown",
+						moneyStatus: "known",
 						openingBalance: 1000,
 					});
 				}
@@ -611,18 +626,22 @@ describe("native account money compatibility in current balance reads", () => {
 				accountId: f.accountId,
 			});
 			expect(ledger.account).toMatchObject({
-				currency: null,
-				currentBalance: 500,
-				moneyStatus: "unknown",
+				currency: "INR",
+				currentBalance: source === "web" ? 500 : 750,
+				moneyStatus: "known",
 			});
 			expect(ledger.balanceAfterKind).toBe("recorded_historical_not_current");
 			expect(ledger.entries).toEqual([
-				expect.objectContaining({
-					amount: -250,
-					balanceAfter: 500,
-					currency: null,
-					moneyStatus: "unknown",
-				}),
+				...(source === "web"
+					? [
+							expect.objectContaining({
+								amount: -250,
+								balanceAfter: 500,
+								currency: "INR",
+								moneyStatus: "known",
+							}),
+						]
+					: []),
 				expect.objectContaining({
 					amount: -250,
 					balanceAfter: 750,

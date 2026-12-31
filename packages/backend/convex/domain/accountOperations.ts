@@ -6,11 +6,15 @@ import { validateActiveAccountType } from "../accountTypeHelpers";
 import {
 	applyAccountBalanceChange,
 	getVerifiedCurrencySnapshot,
+	recordAccountBalanceChange,
 	validateAccountOwnership,
 } from "../helpers";
 import type { ActionSource } from "./actionSource";
 import { scheduleAnalyticsOutcome } from "./analyticsQueue";
-import { supportedCurrencyValidator } from "./currencies";
+import {
+	type SupportedCurrency,
+	supportedCurrencyValidator,
+} from "./currencies";
 import { resolveLocalDate } from "./dates";
 import { readStoredMoneyEvidence, sumDerivedAmounts } from "./money";
 import { assertRevision, INITIAL_REVISION, nextRevision } from "./revisions";
@@ -49,6 +53,12 @@ export const recordedBalanceValidator = v.union(
 	})
 );
 
+const readAccountBalanceMoney = (account: Doc<"accounts">) =>
+	readStoredMoneyEvidence(
+		[account.currentBalance, account.startingBalance],
+		account.currency
+	);
+
 /** Same saved account evidence checks as MCP detail, without ledger inference. */
 export const readRecordedAccountBalance = async (
 	ctx: QueryCtx,
@@ -57,10 +67,7 @@ export const readRecordedAccountBalance = async (
 ) => {
 	const account = await validateAccountOwnership(ctx, accountId, userId);
 	const identity = { id: account._id, name: account.name };
-	const evidence = readStoredMoneyEvidence(
-		[account.currentBalance, account.startingBalance],
-		account.currency
-	);
+	const evidence = readAccountBalanceMoney(account);
 	if (evidence.moneyStatus === "unavailable") {
 		return {
 			...identity,
@@ -390,10 +397,74 @@ export const commitDefaultAccount = async (
 	return updated;
 };
 
+export const balanceAdjustmentContextValidator = v.union(
+	v.object({ status: v.literal("legacy") }),
+	v.object({ status: v.literal("blocked") }),
+	v.object({
+		amount: v.number(),
+		currency: supportedCurrencyValidator,
+		status: v.literal("recorded"),
+	})
+);
+
+export const readBalanceAdjustmentContext = async (
+	ctx: QueryCtx,
+	userId: Id<"users">,
+	accountId: Id<"accounts">
+) => {
+	const account = await validateAccountOwnership(ctx, accountId, userId);
+	if (account.currency === undefined) {
+		return { status: "legacy" } as const;
+	}
+	const money = readAccountBalanceMoney(account);
+	return money.moneyStatus === "known"
+		? ({
+				amount: account.currentBalance,
+				currency: money.currency,
+				status: "recorded",
+			} as const)
+		: ({ status: "blocked" } as const);
+};
+
+type BalanceCurrencyReview =
+	| { surface: "web"; expectedRecordedCurrency?: SupportedCurrency }
+	| { surface: "cli" };
+
+const resolveAdjustmentCurrency = (
+	account: Doc<"accounts">,
+	preferredCurrency: string,
+	review: BalanceCurrencyReview
+): SupportedCurrency | undefined => {
+	if (account.currency === undefined) {
+		if (
+			review.surface === "web" &&
+			review.expectedRecordedCurrency !== undefined
+		) {
+			throw new ConvexError("BALANCE_ADJUSTMENT_CURRENCY_CHANGED");
+		}
+		return undefined;
+	}
+	const money = readAccountBalanceMoney(account);
+	if (money.moneyStatus !== "known") {
+		throw new ConvexError("BALANCE_ADJUSTMENT_CURRENCY_UNAVAILABLE");
+	}
+	if (review.surface === "web") {
+		if (review.expectedRecordedCurrency !== money.currency) {
+			throw new ConvexError("BALANCE_ADJUSTMENT_CURRENCY_CHANGED");
+		}
+	} else if (preferredCurrency !== money.currency) {
+		// The CLI presents and accepts amounts in the preferred unit, so it can
+		// only adjust a recorded balance when those two units agree.
+		throw new ConvexError("BALANCE_ADJUSTMENT_CLI_CURRENCY_MISMATCH");
+	}
+	return money.currency;
+};
+
 export interface PreparedBalanceAdjustment {
 	account: Doc<"accounts">;
 	adjustment: number;
 	currency: string;
+	currencySnapshot?: SupportedCurrency;
 	date: string;
 	note?: string;
 	resultingBalance: number;
@@ -404,6 +475,7 @@ export const prepareBalanceAdjustment = async (
 	ctx: QueryCtx | MutationCtx,
 	options: {
 		accountId: Id<"accounts">;
+		currencyReview: BalanceCurrencyReview;
 		date?: string;
 		expectedRevision?: number;
 		newBalance: number;
@@ -428,29 +500,25 @@ export const prepareBalanceAdjustment = async (
 		);
 	}
 	assertFiniteAmount(options.newBalance, "INVALID_BALANCE");
-	let adjustment = options.newBalance - account.currentBalance;
-	const currencySnapshot = getVerifiedCurrencySnapshot(options.user.currency, [
-		account.currentBalance,
-		options.newBalance,
-	]);
-	if (currencySnapshot !== undefined && account.currency === currencySnapshot) {
-		try {
-			adjustment = sumDerivedAmounts(
-				[options.newBalance, -account.currentBalance],
-				currencySnapshot
-			);
-		} catch (error) {
-			if (!(error instanceof ConvexError)) {
-				throw error;
-			}
-			// A delta that is not exactly representable retains native behavior
-			// without making the new balance/entry verified MCP evidence.
-		}
-	}
+	const preferredCurrency =
+		normalizeCurrencyCode(options.user.currency) ?? "USD";
+	const currencySnapshot = resolveAdjustmentCurrency(
+		account,
+		preferredCurrency,
+		options.currencyReview
+	);
+	const adjustment =
+		currencySnapshot === undefined
+			? options.newBalance - account.currentBalance
+			: sumDerivedAmounts(
+					[options.newBalance, -account.currentBalance],
+					currencySnapshot
+				);
 	return {
 		account,
 		adjustment,
-		currency: normalizeCurrencyCode(options.user.currency) ?? "USD",
+		currency: currencySnapshot ?? preferredCurrency,
+		currencySnapshot,
 		date: resolveLocalDate(options.date, options.now),
 		note: normalizeOptionalNote(options.note),
 		resultingBalance: options.newBalance,
@@ -468,15 +536,25 @@ export const commitBalanceAdjustment = async (
 }> => {
 	let transactionId: Id<"account_transactions"> | undefined;
 	if (prepared.adjustment !== 0) {
-		transactionId = await applyAccountBalanceChange(ctx, {
-			accountId: prepared.account._id,
-			amount: prepared.adjustment,
-			date: prepared.date,
-			note: prepared.note,
-			source,
-			type: "manual_adjustment",
-			userId: prepared.account.userId,
-		});
+		transactionId = await recordAccountBalanceChange(
+			ctx,
+			prepared.account,
+			{
+				amount: prepared.adjustment,
+				date: prepared.date,
+				note: prepared.note,
+				source,
+				type: "manual_adjustment",
+			},
+			{
+				// Legacy adjustments keep their original arithmetic and have no unit.
+				balanceAfter:
+					prepared.currencySnapshot === undefined
+						? prepared.account.currentBalance + prepared.adjustment
+						: prepared.resultingBalance,
+				currencySnapshot: prepared.currencySnapshot,
+			}
+		);
 	}
 	const [account, transaction] = await Promise.all([
 		ctx.db.get(prepared.account._id),

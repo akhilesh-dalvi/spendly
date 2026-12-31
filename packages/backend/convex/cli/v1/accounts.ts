@@ -765,7 +765,11 @@ export const previewBalanceAdjustment = mutation({
 	handler: async (ctx, args) =>
 		await withCliErrors(async () => {
 			const user = await getCurrentUser(ctx);
-			const prepared = await prepareBalanceAdjustment(ctx, { ...args, user });
+			const prepared = await prepareBalanceAdjustment(ctx, {
+				...args,
+				currencyReview: { surface: "cli" },
+				user,
+			});
 			return {
 				account: await presentAccount(ctx, prepared.account, user),
 				adjustment: prepared.adjustment,
@@ -801,6 +805,7 @@ export const adjustBalance = mutation({
 					);
 					const prepared = await prepareBalanceAdjustment(ctx, {
 						...input,
+						currencyReview: { surface: "cli" },
 						user,
 					});
 					const { account, transaction } = await commitBalanceAdjustment(

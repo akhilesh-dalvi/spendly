@@ -18,6 +18,7 @@ import {
 	saveLegacyCurrencyConfirmation,
 } from "./domain/accountCurrencyReview";
 import {
+	balanceAdjustmentContextValidator,
 	commitAccountArchive,
 	commitAccountCreate,
 	commitAccountUpdate,
@@ -27,6 +28,7 @@ import {
 	prepareAccountCreate,
 	prepareBalanceAdjustment,
 	prepareTransfer,
+	readBalanceAdjustmentContext,
 	readRecordedAccountBalance,
 	recordedBalanceValidator,
 	withoutStoredAccountCurrency,
@@ -380,16 +382,30 @@ export const archive = mutation({
 	returns: resolvedAccountValidator,
 });
 
+export const getBalanceAdjustmentContext = query({
+	args: { accountId: v.id("accounts") },
+	handler: async (ctx, { accountId }) => {
+		const user = await getCurrentUser(ctx);
+		return await readBalanceAdjustmentContext(ctx, user._id, accountId);
+	},
+	returns: balanceAdjustmentContextValidator,
+});
+
 export const updateBalance = mutation({
 	args: {
 		accountId: v.id("accounts"),
 		date: v.optional(v.string()),
+		expectedRecordedCurrency: v.optional(supportedCurrencyValidator),
 		newBalance: v.number(),
 		note: v.optional(v.string()),
 	},
-	handler: async (ctx, args) => {
+	handler: async (ctx, { expectedRecordedCurrency, ...args }) => {
 		const user = await getCurrentUser(ctx);
-		const prepared = await prepareBalanceAdjustment(ctx, { ...args, user });
+		const prepared = await prepareBalanceAdjustment(ctx, {
+			...args,
+			currencyReview: { expectedRecordedCurrency, surface: "web" },
+			user,
+		});
 		const { account } = await commitBalanceAdjustment(ctx, prepared, "web");
 		return await resolveAccount(ctx, account, user);
 	},

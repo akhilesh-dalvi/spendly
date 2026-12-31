@@ -656,6 +656,7 @@ describe("legacy writers and MCP recorded account currency", () => {
 		await owner.mutation(api.accounts.updateBalance, {
 			accountId: account._id,
 			date: "2026-09-02",
+			expectedRecordedCurrency: "USD",
 			newBalance: 90,
 		});
 		expect(
@@ -674,48 +675,213 @@ describe("legacy writers and MCP recorded account currency", () => {
 		);
 	});
 
-	it.each(["web", "cli"] as const)(
-		"%s balance correction invalidates mismatched identity without changing arithmetic",
-		async (source) => {
-			const { account, owner, test } = await setup();
-			await owner.mutation(api.users.updateCurrency, { currency: "EUR" });
-			if (source === "web") {
-				await owner.mutation(api.accounts.updateBalance, {
-					accountId: account._id,
-					date: "2026-09-02",
-					newBalance: 75,
-				});
-			} else {
-				const result = await owner.mutation(api.cli.v1.accounts.adjustBalance, {
-					accountId: account._id,
-					date: "2026-09-02",
-					expectedRevision: 1,
-					idempotencyKey: "currency-adjustment",
-					newBalance: 75,
-				});
-				expect(result.account).toMatchObject({
-					currency: "EUR",
-					currentBalance: 75,
-				});
-			}
-			const stored = await test.run(
-				async (ctx) => await ctx.db.get(account._id)
-			);
-			expect(stored).toMatchObject({
-				currentBalance: 75,
-				lastModifiedSource: source,
-				revision: 2,
-			});
-			expect(stored?.currency).toBeUndefined();
-			const ledger = await owner.query(api.accounts.listTransactions, {
+	it("requires a matching recorded unit in Web and preserves it across preference changes", async () => {
+		const { account, owner } = await setup();
+		await owner.mutation(api.users.updateCurrency, { currency: "EUR" });
+		const input = {
+			accountId: account._id,
+			date: "2026-09-02",
+			newBalance: 75,
+		};
+		const opening = await owner.query(api.accounts.listTransactions, {
+			accountId: account._id,
+		});
+		expect(
+			await owner.query(api.accounts.getBalanceAdjustmentContext, {
 				accountId: account._id,
-			});
+			})
+		).toEqual({ amount: 100, currency: "USD", status: "recorded" });
+		await expect(
+			owner.mutation(api.accounts.updateBalance, input)
+		).rejects.toThrow("BALANCE_ADJUSTMENT_CURRENCY_CHANGED");
+		await expect(
+			owner.mutation(api.accounts.updateBalance, {
+				...input,
+				expectedRecordedCurrency: "EUR",
+			})
+		).rejects.toThrow("BALANCE_ADJUSTMENT_CURRENCY_CHANGED");
+		expect(
+			await owner.query(api.accounts.get, { accountId: account._id })
+		).toEqual(account);
+		expect(
+			await owner.query(api.accounts.listTransactions, {
+				accountId: account._id,
+			})
+		).toEqual(opening);
+		await owner.mutation(api.accounts.updateBalance, {
+			...input,
+			expectedRecordedCurrency: "USD",
+		});
+		await owner.mutation(api.accounts.updateBalance, {
+			...input,
+			expectedRecordedCurrency: "USD",
+		});
+		expect(
+			await owner.query(api.accounts.getRecordedBalance, {
+				accountId: account._id,
+			})
+		).toMatchObject({ amount: 75, currency: "USD", moneyStatus: "known" });
+		expect(
+			await owner.query(api.accounts.get, { accountId: account._id })
+		).toMatchObject({ lastModifiedSource: "web", revision: 2 });
+		const ledger = await owner.query(api.accounts.listTransactions, {
+			accountId: account._id,
+		});
+		expect(ledger.filter((row) => row.type === "opening_balance")).toEqual(
+			opening
+		);
+		expect(
+			ledger.filter((row) => row.type === "manual_adjustment")
+		).toMatchObject([
+			{ amount: -25, balanceAfter: 75, currencySnapshot: "USD", source: "web" },
+		]);
+	});
+
+	it.each([
+		{ guard: { expectedPreferredCurrency: "USD" }, name: "a guarded" },
+		{ guard: {}, name: "an unguarded" },
+	])(
+		"refuses a CLI adjustment in another currency, then saves $name one that matches",
+		async ({ guard }) => {
+			const { account, owner } = await setup();
+			const args = { accountId: account._id };
+			const preview = {
+				...args,
+				date: "2026-09-02",
+				expectedRevision: 1,
+				newBalance: 75,
+			};
+			const commit = { ...preview, idempotencyKey: "guarded-cli-adjustment" };
+			const opening = await owner.query(api.accounts.listTransactions, args);
+			await owner.mutation(api.users.updateCurrency, { currency: "EUR" });
+			await expect(
+				owner.mutation(api.cli.v1.accounts.previewBalanceAdjustment, preview)
+			).rejects.toThrow("recorded currency differs");
+			await expect(
+				owner.mutation(api.cli.v1.accounts.adjustBalance, {
+					...commit,
+					expectedPreferredCurrency: "EUR",
+				})
+			).rejects.toThrow("recorded currency differs");
+			await expect(
+				owner.mutation(api.cli.v1.accounts.adjustBalance, commit)
+			).rejects.toThrow("recorded currency differs");
+			await owner.mutation(api.users.updateCurrency, { currency: "USD" });
+			await expect(
+				owner.mutation(api.cli.v1.accounts.adjustBalance, {
+					...commit,
+					expectedPreferredCurrency: "EUR",
+				})
+			).rejects.toThrow("PREFERRED_CURRENCY_CONFLICT");
+			expect(await owner.query(api.accounts.get, args)).toEqual(account);
+			expect(await owner.query(api.accounts.listTransactions, args)).toEqual(
+				opening
+			);
 			expect(
-				ledger.find((row) => row.type === "opening_balance")?.currencySnapshot
-			).toBe("USD");
-			const adjustment = ledger.find((row) => row.type === "manual_adjustment");
-			expect(adjustment).toMatchObject({ amount: -25, balanceAfter: 75 });
-			expect(adjustment?.currencySnapshot).toBeUndefined();
+				await owner.mutation(
+					api.cli.v1.accounts.previewBalanceAdjustment,
+					preview
+				)
+			).toMatchObject({
+				adjustment: -25,
+				currency: "USD",
+				preferredCurrency: "USD",
+				resultingBalance: 75,
+			});
+			const reviewed = { ...commit, ...guard };
+			const result = await owner.mutation(
+				api.cli.v1.accounts.adjustBalance,
+				reviewed
+			);
+			expect(result).toMatchObject({
+				account: { currency: "USD", revision: 2 },
+				adjustment: -25,
+				currency: "USD",
+				resultingBalance: 75,
+			});
+			await owner.mutation(api.users.updateCurrency, { currency: "EUR" });
+			expect(
+				await owner.mutation(api.cli.v1.accounts.adjustBalance, reviewed)
+			).toEqual(result);
+			expect(
+				await owner.query(api.cli.v1.accounts.getRecordedBalance, args)
+			).toMatchObject({ amount: 75, currency: "USD", moneyStatus: "known" });
+			const ledger = await owner.query(api.accounts.listTransactions, args);
+			expect(
+				ledger.filter((row) => row.type === "manual_adjustment")
+			).toMatchObject([
+				{
+					amount: -25,
+					balanceAfter: 75,
+					currencySnapshot: "USD",
+					source: "cli",
+				},
+			]);
+		}
+	);
+
+	it.each([
+		{ currency: "JPY", error: "MONEY_PRECISION_INVALID", newBalance: 75.25 },
+		{
+			currency: "USD",
+			error: "MONEY_AMOUNT_UNSAFE",
+			newBalance: Number.MAX_SAFE_INTEGER,
+		},
+		{
+			currency: "USD",
+			error: "MONEY_AMOUNT_UNSAFE",
+			newBalance: -90_071_992_547_400,
+		},
+	] as const)(
+		"rejects invalid $currency target or delta atomically: $newBalance",
+		async ({ currency, newBalance, error }) => {
+			const { account, owner, test } = await setup();
+			await test.run(
+				async ({ db }) => await db.patch(account._id, { currency })
+			);
+			const args = { accountId: account._id };
+			const opening = await owner.query(api.accounts.listTransactions, args);
+			await expect(
+				owner.mutation(api.accounts.updateBalance, {
+					...args,
+					expectedRecordedCurrency: currency,
+					newBalance,
+				})
+			).rejects.toThrow(error);
+			expect(
+				await owner.query(api.accounts.getRecordedBalance, args)
+			).toMatchObject({ amount: 100, currency });
+			expect(await owner.query(api.accounts.listTransactions, args)).toEqual(
+				opening
+			);
+		}
+	);
+
+	it.each([undefined, "XXX", "USD"] as const)(
+		"blocks a stale reviewed unit or untrusted stored money: %s",
+		async (currency) => {
+			const { account, owner, test } = await setup();
+			await test.run(
+				async ({ db }) =>
+					await db.patch(account._id, { currency, currentBalance: 100.001 })
+			);
+			const args = { accountId: account._id };
+			const before = await owner.query(api.accounts.get, args);
+			expect(
+				await owner.query(api.accounts.getBalanceAdjustmentContext, args)
+			).toEqual({ status: currency === undefined ? "legacy" : "blocked" });
+			await expect(
+				owner.mutation(api.accounts.updateBalance, {
+					...args,
+					expectedRecordedCurrency: "USD",
+					newBalance: 75,
+				})
+			).rejects.toThrow(
+				currency === undefined
+					? "BALANCE_ADJUSTMENT_CURRENCY_CHANGED"
+					: "BALANCE_ADJUSTMENT_CURRENCY_UNAVAILABLE"
+			);
+			expect(await owner.query(api.accounts.get, args)).toEqual(before);
 		}
 	);
 

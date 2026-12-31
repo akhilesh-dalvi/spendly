@@ -127,19 +127,22 @@ export function getVerifiedCurrencySnapshot(
 	}
 }
 
+interface AccountBalanceEntry {
+	amount: number;
+	date: string;
+	expenseId?: Id<"expenses">;
+	note?: string;
+	source: ActionSource;
+	transferId?: Id<"account_transfers">;
+	type: Doc<"account_transactions">["type"];
+}
+
 export async function applyAccountBalanceChange(
 	ctx: MutationCtx,
-	args: {
+	args: AccountBalanceEntry & {
 		userId: Id<"users">;
 		accountId: Id<"accounts">;
-		type: Doc<"account_transactions">["type"];
-		amount: number;
-		date: string;
-		note?: string;
-		expenseId?: Id<"expenses">;
-		transferId?: Id<"account_transfers">;
 		allowArchived?: boolean;
-		source: ActionSource;
 	}
 ) {
 	const account = await validateAccountOwnership(
@@ -189,7 +192,21 @@ export async function applyAccountBalanceChange(
 			}
 		}
 	}
-	await ctx.db.patch(args.accountId, {
+	return await recordAccountBalanceChange(ctx, account, args, {
+		balanceAfter,
+		currencySnapshot,
+	});
+}
+
+/** Persist both sides of a balance change already checked in this mutation. */
+export async function recordAccountBalanceChange(
+	ctx: MutationCtx,
+	account: Doc<"accounts">,
+	args: AccountBalanceEntry,
+	change: { balanceAfter: number; currencySnapshot?: SupportedCurrency }
+) {
+	const { balanceAfter, currencySnapshot } = change;
+	await ctx.db.patch(account._id, {
 		currency: currencySnapshot,
 		currentBalance: balanceAfter,
 		lastModifiedSource: args.source,
@@ -198,7 +215,7 @@ export async function applyAccountBalanceChange(
 	});
 
 	return await ctx.db.insert("account_transactions", {
-		accountId: args.accountId,
+		accountId: account._id,
 		amount: args.amount,
 		balanceAfter,
 		createdAt: Date.now(),
@@ -209,7 +226,7 @@ export async function applyAccountBalanceChange(
 		source: args.source,
 		transferId: args.transferId,
 		type: args.type,
-		userId: args.userId,
+		userId: account.userId,
 	});
 }
 
