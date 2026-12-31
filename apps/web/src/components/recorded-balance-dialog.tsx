@@ -5,6 +5,7 @@ import type { Id } from "@spendly/backend/convex/_generated/dataModel";
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { useState } from "react";
+import { AccountCurrencyReview } from "@/components/account-currency-review";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -23,8 +24,6 @@ function describeRecordedBalance(balance: RecordedBalance | undefined) {
 	switch (balance?.moneyStatus) {
 		case "known":
 			return `${balance.amount} ${balance.currency}`;
-		case "unknown":
-			return `${balance.amount} · currency unknown`;
 		case "unsupported":
 			return `${balance.amount} · unsupported currency`;
 		case "unavailable":
@@ -44,6 +43,7 @@ export function RecordedBalanceDialog({
 		api.accounts.getRecordedBalance,
 		open ? { accountId } : "skip"
 	);
+	const needsReview = balance?.moneyStatus === "unknown";
 	return (
 		<Dialog onOpenChange={setOpen} open={open}>
 			<DialogTrigger asChild>
@@ -55,18 +55,25 @@ export function RecordedBalanceDialog({
 					Check recorded balance
 				</Button>
 			</DialogTrigger>
-			<DialogContent>
-				<DialogHeader>
+			<DialogContent className="max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto max-sm:p-4">
+				<DialogHeader className="pr-7 text-left">
 					<DialogTitle>Recorded balance</DialogTitle>
 					<DialogDescription>
-						This read-only check uses the account’s recorded currency, not your
-						display preference. It does not verify past balances or ledger
-						entries.
+						{needsReview
+							? "Compare with your own records. Nothing is saved."
+							: "Uses the account’s saved currency, not your display preference."}
 					</DialogDescription>
 				</DialogHeader>
-				<p className="font-medium tabular-nums" role="status">
-					{describeRecordedBalance(balance)}
-				</p>
+				{balance?.moneyStatus === "unknown" ? (
+					<AccountCurrencyReview
+						accountId={accountId}
+						currentBalance={balance.amount}
+					/>
+				) : (
+					<p className="font-medium tabular-nums" role="status">
+						{describeRecordedBalance(balance)}
+					</p>
+				)}
 			</DialogContent>
 		</Dialog>
 	);

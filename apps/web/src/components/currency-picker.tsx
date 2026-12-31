@@ -14,6 +14,7 @@ import { getCurrencySymbol, SUPPORTED_CURRENCIES } from "@/lib/currencies";
 /** Picks one of the supported currencies, by name or code. */
 export function CurrencyPicker({
 	onChange,
+	placeholder,
 	value,
 	...props
 }: Pick<
@@ -21,6 +22,7 @@ export function CurrencyPicker({
 	"align" | "className" | "describedBy" | "id" | "labelledBy" | "triggerRef"
 > & {
 	onChange: (currency: string) => void;
+	placeholder?: string;
 	value: string;
 }) {
 	const picker = usePicker();
@@ -45,15 +47,19 @@ export function CurrencyPicker({
 			searchPlaceholder="Search currencies..."
 			selectedValue={value}
 			trigger={
-				<>
-					<span aria-hidden="true" className="text-muted-foreground">
-						{getCurrencySymbol(value)}
-					</span>
-					<span className="truncate">
-						{SUPPORTED_CURRENCIES.find((item) => item.value === value)?.label ??
-							value}
-					</span>
-				</>
+				!value && placeholder ? (
+					<span className="truncate text-muted-foreground">{placeholder}</span>
+				) : (
+					<>
+						<span aria-hidden="true" className="text-muted-foreground">
+							{getCurrencySymbol(value)}
+						</span>
+						<span className="truncate">
+							{SUPPORTED_CURRENCIES.find((item) => item.value === value)
+								?.label ?? value}
+						</span>
+					</>
+				)
 			}
 		>
 			{matches.length === 0 ? (

@@ -13,6 +13,10 @@ import {
 import { resolveAccountTypeMetadata } from "./accountTypeHelpers";
 import { resolvedAccountTypeFields } from "./accountTypeValidators";
 import {
+	legacyCurrencyReviewValidator,
+	loadLegacyCurrencyReview,
+} from "./domain/accountCurrencyReview";
+import {
 	commitAccountArchive,
 	commitAccountCreate,
 	commitAccountUpdate,
@@ -254,6 +258,15 @@ export const getRecordedBalance = query({
 		return await readRecordedAccountBalance(ctx, user._id, args.accountId);
 	},
 	returns: recordedBalanceValidator,
+});
+
+export const getLegacyCurrencyReview = query({
+	args: { accountId: v.id("accounts") },
+	handler: async (ctx, args) => {
+		const user = await getCurrentUser(ctx);
+		return await loadLegacyCurrencyReview(ctx, user._id, args.accountId);
+	},
+	returns: legacyCurrencyReviewValidator,
 });
 
 export const create = mutation({

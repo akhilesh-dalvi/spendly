@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
 	archive: vi.fn(),
 	error: vi.fn(),
 	info: vi.fn(),
+	legacyCurrencyReview: vi.fn(),
 	loadMore: vi.fn(),
 	location: { pathname: "/accounts/account-1", search: "" },
 	paginated: vi.fn(),
@@ -51,6 +52,7 @@ vi.mock("@/lib/report-error", () => ({ reportError: mocks.report }));
 
 const OPEN_ENTRY = /^Open /;
 const OPENING_BALANCE_LABEL = /opening balance/i;
+const VIEW_SAVED_RECORDS = /^View saved records/u;
 const account: ResolvedAccount = {
 	_creationTime: 1,
 	_id: "account-1" as Id<"accounts">,
@@ -82,6 +84,7 @@ const queryValues = (
 		(reference: Parameters<typeof getFunctionName>[0]) =>
 			({
 				"accounts:get": currentAccount,
+				"accounts:getLegacyCurrencyReview": mocks.legacyCurrencyReview(),
 				"accounts:getRecordedBalance": mocks.recordedBalance(),
 				"accounts:list": [currentAccount],
 				"accountTypes:getUsage": { accountCount: 1 },
@@ -127,6 +130,7 @@ beforeEach(() => {
 	window.sessionStorage.clear();
 	mocks.location = { pathname: "/accounts/account-1", search: "" };
 	mocks.recordedBalance.mockReturnValue(undefined);
+	mocks.legacyCurrencyReview.mockReturnValue(undefined);
 	queryValues();
 	mocks.paginated.mockReturnValue({
 		loadMore: mocks.loadMore,
@@ -240,10 +244,6 @@ describe("AccountDetailPage", () => {
 
 	it.each([
 		[
-			{ amount: 0, currency: null, moneyStatus: "unknown" },
-			"0 · currency unknown",
-		],
-		[
 			{ amount: -10.125, currency: null, moneyStatus: "unsupported" },
 			"-10.125 · unsupported currency",
 		],
@@ -268,6 +268,153 @@ describe("AccountDetailPage", () => {
 			expect(within(dialog).getByRole("status")).toHaveTextContent(label);
 		}
 	);
+
+	it("shows an unknown zero as a saved amount, not a currency-labelled balance", async () => {
+		const user = userEvent.setup();
+		mocks.recordedBalance.mockReturnValue({
+			amount: 0,
+			currency: null,
+			moneyStatus: "unknown",
+		});
+		await renderPage();
+		await user.click(
+			screen.getByRole("button", { name: "Check recorded balance" })
+		);
+		const dialog = screen.getByRole("dialog", { name: "Recorded balance" });
+		expect(within(dialog).getByText("0", { exact: true })).toBeVisible();
+		expect(within(dialog).getByText("Currency not recorded")).toBeVisible();
+	});
+
+	it("compares currency in one view and clears stale comparisons without remounting the picker", async () => {
+		const user = userEvent.setup();
+		const opening = { amount: 100, currency: null, moneyStatus: "unknown" };
+		const saved = { amount: 75.25, currency: null, moneyStatus: "unknown" };
+		const result = {
+			account: { current: saved, opening },
+			expenses: [],
+			ledger: [
+				{
+					amount: { ...opening, currency: "INR", moneyStatus: "known" },
+					balanceAfter: { ...opening, currency: "INR", moneyStatus: "known" },
+					date: "2026-09-01",
+					id: "opening-1",
+					type: "opening_balance",
+				},
+			],
+			limitations: [],
+			snapshot: "snapshot-one",
+			status: "preview",
+		};
+		mocks.recordedBalance.mockReturnValue(saved);
+		mocks.legacyCurrencyReview.mockReturnValue(result);
+		queryValues(account, { currency: "USD" });
+		const { rerender } = await renderPage();
+		expect(
+			mocks.query.mock.calls.some(
+				([reference]) =>
+					getFunctionName(reference) === "accounts:getLegacyCurrencyReview"
+			)
+		).toBe(false);
+		await user.click(
+			screen.getByRole("button", { name: "Check recorded balance" })
+		);
+		const region = screen.getByRole("region", {
+			name: "Currency evidence preview",
+		});
+		const select = within(region).getByRole("combobox", {
+			name: "Compare with",
+		});
+		expect(select).toHaveTextContent("Choose a currency");
+		expect(within(region).getByText("75.25", { exact: true })).toBeVisible();
+		expect(within(region).getByText("Currency not recorded")).toBeVisible();
+		expect(
+			within(region).queryByRole("heading", { name: "Ledger entries" })
+		).not.toBeInTheDocument();
+		await user.click(select);
+		await user.type(
+			screen.getByPlaceholderText("Search currencies..."),
+			"Japanese"
+		);
+		await user.click(screen.getByRole("option", { name: "Japanese Yen JPY" }));
+		expect(within(region).getByRole("status")).toHaveTextContent(
+			"JPY conflicts with saved INR entries"
+		);
+		expect(within(region).getByRole("status")).toHaveTextContent(
+			"Some amounts cannot be checked exactly in JPY."
+		);
+		await user.click(
+			within(region).getByRole("button", { name: VIEW_SAVED_RECORDS })
+		);
+		expect(
+			within(region).getByRole("heading", { name: "Ledger entries" })
+		).toBeVisible();
+		expect(within(region).getByText("Currency differs")).toBeVisible();
+		await user.click(select);
+		await user.type(screen.getByPlaceholderText("Search currencies..."), "INR");
+		await user.click(screen.getByRole("option", { name: "Indian Rupee INR" }));
+		expect(within(region).getByRole("status")).toHaveTextContent(
+			"No conflict found in these records"
+		);
+		expect(within(region).getByRole("status")).toHaveTextContent(
+			"This does not establish the account’s currency."
+		);
+		expect(
+			within(region).queryByText("Currency differs")
+		).not.toBeInTheDocument();
+		expect(within(region).getByText("Currency not recorded")).toBeVisible();
+		expect(
+			within(region).queryByRole("button", { name: "Save" })
+		).not.toBeInTheDocument();
+
+		mocks.legacyCurrencyReview.mockReturnValue({
+			...result,
+			account: { ...result.account, current: { ...saved, amount: 70.25 } },
+			limitations: ["expense_links_incomplete"],
+			snapshot: "snapshot-two",
+		});
+		select.focus();
+		rerender(page());
+		expect(select).toHaveFocus();
+		expect(select).toHaveTextContent("Choose a currency");
+		expect(within(region).getByText("70.25", { exact: true })).toBeVisible();
+		expect(within(region).getByRole("status")).toHaveTextContent(
+			"Saved records changed. Choose a currency again."
+		);
+		await user.click(select);
+		await user.type(screen.getByPlaceholderText("Search currencies..."), "INR");
+		await user.click(screen.getByRole("option", { name: "Indian Rupee INR" }));
+		expect(within(region).getByRole("status")).toHaveTextContent(
+			"This comparison is incomplete"
+		);
+		expect(within(region).getByRole("status")).toHaveTextContent(
+			"Some expenses could not be matched to the ledger."
+		);
+		expect(mocks.update).not.toHaveBeenCalled();
+	});
+
+	it("does not offer a candidate comparison for a history beyond the review limit", async () => {
+		const user = userEvent.setup();
+		mocks.recordedBalance.mockReturnValue({
+			amount: 100,
+			currency: null,
+			moneyStatus: "unknown",
+		});
+		mocks.legacyCurrencyReview.mockReturnValue({
+			rowLimit: 50,
+			status: "row_limit",
+		});
+		await renderPage();
+		await user.click(
+			screen.getByRole("button", { name: "Check recorded balance" })
+		);
+		const region = screen.getByRole("region", {
+			name: "Currency evidence preview",
+		});
+		expect(within(region).getByRole("status")).toHaveTextContent(
+			"More than 50 saved records. A partial comparison would be misleading."
+		);
+		expect(within(region).queryByRole("combobox")).not.toBeInTheDocument();
+	});
 
 	it("starts an expense from this account", async () => {
 		await renderPage();

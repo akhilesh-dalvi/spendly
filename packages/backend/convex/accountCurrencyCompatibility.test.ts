@@ -144,6 +144,239 @@ describe("read-only recorded balance", () => {
 	});
 });
 
+describe("legacy currency evidence preview", () => {
+	it("keeps the saved account amount unlabelled while showing recorded ledger and expense evidence", async () => {
+		const { owner, type } = await setup(false);
+		await owner.mutation(api.users.updateCurrency, { currency: "INR" });
+		const account = await owner.mutation(api.accounts.create, {
+			accountTypeId: type._id,
+			date: "2026-09-01",
+			name: "Legacy cash",
+			startingBalance: 100,
+		});
+		await owner.mutation(api.expenses.create, {
+			accountId: account._id,
+			amount: 25,
+			date: "2026-09-02",
+			spentOn: "Fictional expense",
+		});
+		const args = { accountId: account._id };
+		const expected = {
+			account: {
+				current: { amount: 75, currency: null, moneyStatus: "unknown" },
+				opening: { amount: 100, currency: null, moneyStatus: "unknown" },
+			},
+			expenses: [
+				expect.objectContaining({
+					date: "2026-09-02",
+					money: { amount: 25, currency: "INR", moneyStatus: "known" },
+				}),
+			],
+			ledger: [
+				expect.objectContaining({
+					amount: { amount: 100, currency: "INR", moneyStatus: "known" },
+					type: "opening_balance",
+				}),
+				expect.objectContaining({
+					amount: { amount: -25, currency: null, moneyStatus: "unknown" },
+					balanceAfter: { amount: 75, currency: null, moneyStatus: "unknown" },
+				}),
+			],
+			limitations: [],
+			status: "preview",
+		};
+		const result = await owner.query(
+			api.accounts.getLegacyCurrencyReview,
+			args
+		);
+		expect(result).toMatchObject(expected);
+		await owner.mutation(api.users.updateCurrency, { currency: "USD" });
+		expect(
+			await owner.query(api.accounts.getLegacyCurrencyReview, args)
+		).toEqual(result);
+		expect(
+			await owner.query(api.accounts.getRecordedBalance, args)
+		).toMatchObject({
+			currency: null,
+			moneyStatus: "unknown",
+		});
+	});
+
+	it("updates the preview when a raw record changes and withholds unsafe amounts", async () => {
+		const { account, owner, test } = await setup(false);
+		const args = { accountId: account._id };
+		const before = await owner.query(
+			api.accounts.getLegacyCurrencyReview,
+			args
+		);
+		const [opening] = await owner.query(api.accounts.listTransactions, args);
+		if (!(before.status === "preview" && opening)) {
+			throw new Error("Expected opening evidence");
+		}
+		await test.run(async (ctx) => {
+			await ctx.db.patch(opening._id, {
+				balanceAfter: Number.POSITIVE_INFINITY,
+				currencySnapshot: "JPY",
+			});
+		});
+		const after = await owner.query(api.accounts.getLegacyCurrencyReview, args);
+		expect(after).toMatchObject({
+			ledger: [
+				expect.objectContaining({
+					amount: { amount: 100, currency: "JPY", moneyStatus: "known" },
+					balanceAfter: {
+						amount: null,
+						currency: null,
+						moneyStatus: "unavailable",
+					},
+				}),
+			],
+			limitations: ["opening_incomplete"],
+			status: "preview",
+		});
+		if (after.status !== "preview") {
+			throw new Error("Expected changed evidence");
+		}
+		expect(after.snapshot).not.toBe(before.snapshot);
+	});
+
+	it("flags unlinked expenses and does not read the other side of transfers", async () => {
+		const { account, owner, test, userId } = await setup(false);
+		await test.run(async (ctx) => {
+			await ctx.db.insert("expenses", {
+				accountId: account._id,
+				amount: 5,
+				createdAt: 1,
+				date: "2026-09-02",
+				userId,
+			});
+			await ctx.db.insert("account_transactions", {
+				accountId: account._id,
+				amount: 25,
+				balanceAfter: 125,
+				createdAt: 1,
+				date: "2026-09-03",
+				type: "transfer_in",
+				userId,
+			});
+		});
+		expect(
+			await owner.query(api.accounts.getLegacyCurrencyReview, {
+				accountId: account._id,
+			})
+		).toMatchObject({
+			limitations: [
+				"expense_links_incomplete",
+				"transfer_counterparts_not_reviewed",
+			],
+			status: "preview",
+		});
+	});
+
+	it("marks negative expense amounts invalid without rounding or replacing them with zero", async () => {
+		const { account, owner, test, userId } = await setup(false);
+		await test.run(async (ctx) => {
+			await ctx.db.insert("expenses", {
+				accountId: account._id,
+				amount: -5,
+				createdAt: 1,
+				currencySnapshot: "USD",
+				date: "2026-09-02",
+				userId,
+			});
+		});
+		expect(
+			await owner.query(api.accounts.getLegacyCurrencyReview, {
+				accountId: account._id,
+			})
+		).toMatchObject({
+			expenses: [
+				expect.objectContaining({
+					money: { amount: null, currency: null, moneyStatus: "unavailable" },
+				}),
+			],
+			status: "preview",
+		});
+	});
+
+	it("refuses a partial preview when the combined account sources exceed the row limit", async () => {
+		const { account, owner, test, userId } = await setup(false);
+		await test.run(async (ctx) => {
+			await Promise.all(
+				Array.from({ length: 49 }, (_, index) =>
+					ctx.db.insert("account_transactions", {
+						accountId: account._id,
+						amount: 1,
+						balanceAfter: 101 + index,
+						createdAt: index,
+						date: "2026-09-02",
+						type: "manual_adjustment",
+						userId,
+					})
+				)
+			);
+		});
+		const args = { accountId: account._id };
+		expect(
+			await owner.query(api.accounts.getLegacyCurrencyReview, args)
+		).toMatchObject({ status: "preview" });
+		await test.run(async (ctx) => {
+			await ctx.db.insert("expenses", {
+				accountId: account._id,
+				amount: 5,
+				createdAt: 1,
+				date: "2026-09-03",
+				userId,
+			});
+		});
+		expect(
+			await owner.query(api.accounts.getLegacyCurrencyReview, args)
+		).toEqual({ rowLimit: 50, status: "row_limit" });
+	});
+
+	it("does not expose evidence from foreign accounts or cross-owner links", async () => {
+		const { account, owner, test } = await setup(false);
+		const outsider = test.withIdentity({ subject: "outsider-review" });
+		const otherUserId = await outsider.mutation(api.users.create, {
+			email: "outside-review@example.com",
+		});
+		const args = { accountId: account._id };
+		await expect(
+			outsider.query(api.accounts.getLegacyCurrencyReview, args)
+		).rejects.toThrow("UNAUTHORIZED");
+		await expect(
+			test.query(api.accounts.getLegacyCurrencyReview, args)
+		).rejects.toThrow("UNAUTHENTICATED");
+		await test.run(async (ctx) => {
+			await ctx.db.insert("expenses", {
+				accountId: account._id,
+				amount: 5,
+				createdAt: 1,
+				date: "2026-09-03",
+				userId: otherUserId,
+			});
+		});
+		expect(
+			await owner.query(api.accounts.getLegacyCurrencyReview, args)
+		).toEqual({ status: "invalid_links" });
+	});
+
+	it.each(["INR", "XYZ"])(
+		"does not offer legacy review to replace a stored unit: %s",
+		async (currency) => {
+			const { account, owner, test } = await setup();
+			await test.run(
+				async (ctx) => await ctx.db.patch(account._id, { currency })
+			);
+			expect(
+				await owner.query(api.accounts.getLegacyCurrencyReview, {
+					accountId: account._id,
+				})
+			).toEqual({ status: "not_legacy" });
+		}
+	);
+});
+
 describe("legacy writers and MCP recorded account currency", () => {
 	it("keeps Web-created accounts preference-based without inventing MCP account identity", async () => {
 		const { account, test } = await setup(false);
