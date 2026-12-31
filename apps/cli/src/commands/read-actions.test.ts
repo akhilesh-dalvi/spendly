@@ -494,23 +494,23 @@ describe("account action origin", () => {
 	});
 });
 
-describe("recorded balance pilot", () => {
+describe("recorded balance", () => {
 	const flags = ["accounts", "get", "account-wallet", "--recorded-balance"];
 	const account = { id: "account-wallet", name: "Daily Wallet" };
 
 	it.each([
-		[{ amount: 1000, currency: "INR", moneyStatus: "known" }, "1000 INR"],
+		[{ amount: 1000, currency: "INR", moneyStatus: "known" }, "INR 1,000"],
 		[
 			{ amount: 0, currency: null, moneyStatus: "unknown" },
-			"0 · currency unknown",
+			"0 (no currency saved)",
 		],
 		[
 			{ amount: -10.125, currency: null, moneyStatus: "unsupported" },
-			"-10.125 · unsupported currency",
+			"-10.125 (unsupported currency)",
 		],
 		[
 			{ amount: null, currency: null, moneyStatus: "unavailable" },
-			"Unavailable — stored values cannot be verified",
+			"Unavailable (the saved values cannot be read)",
 		],
 	])(
 		"reads and prints the saved evidence without a preferred label: %j",
@@ -526,7 +526,7 @@ describe("recorded balance pilot", () => {
 			);
 			const human = createTestRuntime(backend);
 			expect(await runCli(flags, human.runtime)).toBe(CLI_EXIT_CODE.success);
-			expect(human.getStdout()).toContain(`Current balance: ${label}`);
+			expect(human.getStdout()).toContain(`Balance: ${label}`);
 			expect(human.getStdout()).not.toContain("Opening balance");
 			const json = createTestRuntime(backend);
 			expect(await runCli([...flags, "--json"], json.runtime)).toBe(
@@ -559,7 +559,7 @@ describe("recorded balance pilot", () => {
 		expect(calls).toEqual([]);
 	});
 
-	it("keeps the separate provenance view out of the pilot", async () => {
+	it("keeps the separate provenance view separate from the saved balance", async () => {
 		const setup = createTestRuntime(createFixtureQuery());
 		expect(await runCli([...flags, "--with-source"], setup.runtime)).not.toBe(
 			CLI_EXIT_CODE.success

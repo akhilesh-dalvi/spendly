@@ -368,22 +368,22 @@ export const renderRecordedBalance = (
 	let label: string;
 	switch (balance.moneyStatus) {
 		case "known":
-			label = `${balance.amount} ${balance.currency}`;
+			label = formatMoney(balance.amount, balance.currency);
 			break;
 		case "unknown":
-			label = `${balance.amount} · currency unknown`;
+			label = `${balance.amount} (no currency saved)`;
 			break;
 		case "unsupported":
-			label = `${balance.amount} · unsupported currency`;
+			label = `${balance.amount} (unsupported currency)`;
 			break;
 		default:
-			label = "Unavailable — stored values cannot be verified";
+			label = "Unavailable (the saved values cannot be read)";
 	}
 	return renderHumanLines(
 		[
 			`Account: ${escapeTerminalText(balance.name)}`,
 			`ID: ${escapeTerminalText(balance.id)}`,
-			`Current balance: ${label}`,
+			`Balance: ${label}`,
 		],
 		options
 	);

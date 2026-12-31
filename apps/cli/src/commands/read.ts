@@ -469,7 +469,7 @@ export const registerReadCommands = (
 		.addOption(
 			new Option(
 				"--recorded-balance",
-				"show only the recorded current balance (read-only pilot; requires account ID or exact name)"
+				"show the balance in the currency saved with the account, not your preferred one (requires an account)"
 			).conflicts("withSource")
 		)
 		.action(

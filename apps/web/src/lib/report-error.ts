@@ -17,6 +17,7 @@ interface ErrorOperation {
 		| "update"
 		| "delete"
 		| "adjust-balance"
+		| "confirm-currency"
 		| "transfer"
 		| "set-default"
 		| "open"

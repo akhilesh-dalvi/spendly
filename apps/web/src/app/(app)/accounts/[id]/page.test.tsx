@@ -53,8 +53,6 @@ vi.mock("sonner", () => ({
 vi.mock("@/lib/report-error", () => ({ reportError: mocks.report }));
 
 const OPEN_ENTRY = /^Open /;
-const OPENING_BALANCE_LABEL = /opening balance/i;
-const VIEW_SAVED_RECORDS = /^View saved records/u;
 const account: ResolvedAccount = {
 	_creationTime: 1,
 	_id: "account-1" as Id<"accounts">,
@@ -122,6 +120,28 @@ async function openEditor(user: ReturnType<typeof userEvent.setup>) {
 		within(menu).getByRole("menuitem", { name: "Edit account" })
 	);
 }
+async function openCurrency(user: ReturnType<typeof userEvent.setup>) {
+	const menu = await openMenu(user);
+	await user.click(
+		within(menu).getByRole("menuitem", { name: "Check currency" })
+	);
+	return screen.getByRole("dialog", { name: "Checking currency" });
+}
+async function chooseCurrency(
+	user: ReturnType<typeof userEvent.setup>,
+	name: string
+) {
+	await user.click(screen.getByRole("combobox", { name: "Currency" }));
+	await user.click(screen.getByRole("option", { name }));
+}
+const currencyQueries = () =>
+	mocks.query.mock.calls
+		.map(([reference]) => getFunctionName(reference))
+		.filter(
+			(name) =>
+				name === "accounts:getRecordedBalance" ||
+				name === "accounts:getLegacyCurrencyReview"
+		);
 async function chooseArchive(user: ReturnType<typeof userEvent.setup>) {
 	const menu = await openMenu(user);
 	await user.click(within(menu).getByRole("menuitem", { name: "Archive" }));
@@ -211,256 +231,243 @@ describe("AccountDetailPage", () => {
 		expect(mocks.update).not.toHaveBeenCalled();
 	});
 
-	it("shows the recorded unit in an opt-in read-only view instead of the display preference", async () => {
+	it("shows an account's own currency from the menu, whatever currency amounts are shown in", async () => {
 		const user = userEvent.setup();
 		queryValues(account, { currency: "USD" });
 		await renderPage();
-		const trigger = screen.getByRole("button", {
-			name: "Check recorded balance",
-		});
-		const recordedQueries = () =>
-			mocks.query.mock.calls
-				.filter(
-					([reference]) =>
-						getFunctionName(reference) === "accounts:getRecordedBalance"
-				)
-				.map(([, args]) => args);
-		expect(recordedQueries().every((args) => args === "skip")).toBe(true);
+		expect(currencyQueries()).toEqual([]);
 		mocks.recordedBalance.mockReturnValue({
 			amount: 100,
 			currency: "INR",
 			moneyStatus: "known",
 		});
-		await user.click(trigger);
-		const dialog = screen.getByRole("dialog", { name: "Recorded balance" });
-		expect(within(dialog).getByText("100 INR")).toBeVisible();
+		const dialog = await openCurrency(user);
+		expect(within(dialog).getByText("₹100.00")).toBeVisible();
+		expect(within(dialog).getByText("INR")).toBeVisible();
 		expect(within(dialog).queryByText("$100.00")).not.toBeInTheDocument();
-		expect(
-			within(dialog).queryByText(OPENING_BALANCE_LABEL)
-		).not.toBeInTheDocument();
-		expect(recordedQueries()).toContainEqual({ accountId: account._id });
+		expect(within(dialog).queryByRole("combobox")).not.toBeInTheDocument();
+		expect(currencyQueries()).toContain("accounts:getRecordedBalance");
+		expect(currencyQueries()).not.toContain("accounts:getLegacyCurrencyReview");
 		await user.keyboard("{Escape}");
-		expect(trigger).toHaveFocus();
+		expect(screen.getByRole("button", { name: "More actions" })).toHaveFocus();
 		expect(screen.getByText("$100.00")).toBeVisible();
-		expect(mocks.update).not.toHaveBeenCalled();
 	});
 
 	it.each([
 		[
 			{ amount: -10.125, currency: null, moneyStatus: "unsupported" },
-			"-10.125 · unsupported currency",
+			"It uses a currency Spendly doesn’t support.",
 		],
 		[
 			{ amount: null, currency: null, moneyStatus: "unavailable" },
-			"Unavailable — stored values cannot be verified",
+			"The saved balance or its currency can’t be read.",
 		],
-	])(
-		"does not substitute display currency or zero for %j",
-		async (balance, label) => {
-			const user = userEvent.setup();
-			const { rerender } = await renderPage();
-			await user.click(
-				screen.getByRole("button", { name: "Check recorded balance" })
-			);
-			const dialog = screen.getByRole("dialog", { name: "Recorded balance" });
-			expect(within(dialog).getByRole("status")).toHaveTextContent(
-				"Checking recorded balance"
-			);
-			mocks.recordedBalance.mockReturnValue(balance);
-			rerender(page());
-			expect(within(dialog).getByRole("status")).toHaveTextContent(label);
-		}
-	);
-
-	it("shows an unknown zero as a saved amount, not a currency-labelled balance", async () => {
+	])("says why a currency can't be shown for %j", async (balance, reason) => {
 		const user = userEvent.setup();
-		mocks.recordedBalance.mockReturnValue({
-			amount: 0,
-			currency: null,
-			moneyStatus: "unknown",
-		});
-		await renderPage();
-		await user.click(
-			screen.getByRole("button", { name: "Check recorded balance" })
+		const { rerender } = await renderPage();
+		const dialog = await openCurrency(user);
+		expect(within(dialog).getByRole("status")).toHaveTextContent(
+			"Checking saved currency"
 		);
-		const dialog = screen.getByRole("dialog", { name: "Recorded balance" });
-		expect(within(dialog).getByText("0", { exact: true })).toBeVisible();
-		expect(within(dialog).getByText("Currency not recorded")).toBeVisible();
+		mocks.recordedBalance.mockReturnValue(balance);
+		rerender(page());
+		expect(within(dialog).getByText(reason)).toBeVisible();
+		expect(within(dialog).queryByText("$100.00")).not.toBeInTheDocument();
 	});
 
-	it("compares currency in one view and clears stale comparisons without remounting the picker", async () => {
-		const user = userEvent.setup();
-		const opening = { amount: 100, currency: null, moneyStatus: "unknown" };
-		const saved = { amount: 75.25, currency: null, moneyStatus: "unknown" };
-		const result = {
-			account: { current: saved, opening },
-			confirmation: null,
-			expenses: [],
-			ledger: [
-				{
-					amount: { ...opening, currency: "INR", moneyStatus: "known" },
-					balanceAfter: { ...opening, currency: "INR", moneyStatus: "known" },
-					date: "2026-09-01",
-					id: "opening-1",
-					type: "opening_balance",
-				},
-			],
-			limitations: [],
-			reviewVersion: "review-one",
-			snapshot: "snapshot-one",
-			status: "preview",
-		};
+	const opening = { amount: 1000, currency: null, moneyStatus: "unknown" };
+	const saved = { amount: 1075.25, currency: null, moneyStatus: "unknown" };
+	const preview = {
+		account: { current: saved, opening },
+		confirmation: null as object | null,
+		expenses: [] as object[],
+		ledger: [
+			{
+				amount: opening,
+				balanceAfter: opening,
+				date: "2026-09-01",
+				id: "opening-1",
+				type: "opening_balance",
+			},
+		],
+		limitations: [] as string[],
+		reviewVersion: "review-one",
+		snapshot: "snapshot-one",
+		status: "preview",
+	};
+	const inRupees = { ...opening, currency: "INR", moneyStatus: "known" };
+	const showReview = (review: object) => {
 		mocks.recordedBalance.mockReturnValue(saved);
-		mocks.legacyCurrencyReview.mockReturnValue(result);
+		mocks.legacyCurrencyReview.mockReturnValue(review);
 		queryValues(account, { currency: "USD" });
-		const { rerender } = await renderPage();
-		expect(
-			mocks.query.mock.calls.some(
-				([reference]) =>
-					getFunctionName(reference) === "accounts:getLegacyCurrencyReview"
-			)
-		).toBe(false);
-		await user.click(
-			screen.getByRole("button", { name: "Check recorded balance" })
-		);
-		const region = screen.getByRole("region", {
-			name: "Currency evidence preview",
-		});
-		const select = within(region).getByRole("combobox", {
-			name: "Compare with",
-		});
-		expect(select).toHaveTextContent("Choose a currency");
-		expect(within(region).getByText("75.25", { exact: true })).toBeVisible();
-		expect(within(region).getByText("Currency not recorded")).toBeVisible();
-		expect(
-			within(region).queryByRole("heading", { name: "Ledger entries" })
-		).not.toBeInTheDocument();
-		await user.click(select);
-		await user.type(
-			screen.getByPlaceholderText("Search currencies..."),
-			"Japanese"
-		);
-		await user.click(screen.getByRole("option", { name: "Japanese Yen JPY" }));
-		expect(within(region).getByRole("status")).toHaveTextContent(
-			"JPY conflicts with saved INR entries"
-		);
-		expect(within(region).getByRole("status")).toHaveTextContent(
-			"Some amounts cannot be checked exactly in JPY."
-		);
-		expect(
-			within(region).queryByRole("button", { name: "Save confirmation" })
-		).not.toBeInTheDocument();
-		await user.click(
-			within(region).getByRole("button", { name: VIEW_SAVED_RECORDS })
-		);
-		expect(
-			within(region).getByRole("heading", { name: "Ledger entries" })
-		).toBeVisible();
-		expect(within(region).getByText("Currency differs")).toBeVisible();
-		await user.click(select);
-		await user.type(screen.getByPlaceholderText("Search currencies..."), "INR");
-		await user.click(screen.getByRole("option", { name: "Indian Rupee INR" }));
-		expect(within(region).getByRole("status")).toHaveTextContent(
-			"No conflict found in these records"
-		);
-		expect(within(region).getByRole("status")).toHaveTextContent(
-			"This does not establish the account’s currency."
-		);
-		expect(
-			within(region).queryByText("Currency differs")
-		).not.toBeInTheDocument();
-		expect(within(region).getByText("Currency not recorded")).toBeVisible();
-		const save = within(region).getByRole("button", {
-			name: "Save confirmation",
-		});
-		expect(save).toBeDisabled();
-		await user.click(
-			within(region).getByRole("checkbox", {
-				name: "I checked that this balance is 75.25 INR against my own records.",
-			})
-		);
-		await user.click(save);
+	};
+	const RUPEES_CHECK = "My own records show ₹1,075.25";
+
+	it("confirms a missing currency only after the owner checked their records", async () => {
+		const user = userEvent.setup();
+		showReview(preview);
+		await renderPage();
+		const dialog = within(await openCurrency(user));
+		expect(dialog.getByText("1,075.25")).toBeVisible();
+		expect(dialog.getByText("No currency saved")).toBeVisible();
+		const submit = dialog.getByRole("button", { name: "Confirm currency" });
+		expect(submit).toBeDisabled();
+		await chooseCurrency(user, "Indian Rupee INR");
+		expect(submit).toBeDisabled();
+		await user.click(dialog.getByRole("checkbox", { name: RUPEES_CHECK }));
+		await user.click(submit);
 		expect(mocks.confirmCurrency).toHaveBeenCalledExactlyOnceWith({
 			accountId: account._id,
 			checkedOwnRecords: true,
 			currency: "INR",
 			reviewVersion: "review-one",
 		});
-		expect(
-			within(region).queryByText("Owner confirmed")
-		).not.toBeInTheDocument();
-		mocks.legacyCurrencyReview.mockReturnValue({
-			...result,
-			confirmation: { confirmedAt: 1, currency: "INR", status: "current" },
-			reviewVersion: "review-saved",
+		expect(mocks.success).toHaveBeenCalledWith("Currency confirmed", {
+			description: "Checking has ₹1,075.25.",
 		});
-		rerender(page());
-		expect(within(region).getByText("Owner confirmed")).toBeVisible();
-		expect(
-			within(region).getByText("75.25 INR", { exact: true })
-		).toBeVisible();
-		expect(
-			within(region).queryByRole("button", { name: "Save confirmation" })
-		).not.toBeInTheDocument();
-
-		mocks.legacyCurrencyReview.mockReturnValue({
-			...result,
-			account: { ...result.account, current: { ...saved, amount: 70.25 } },
-			confirmation: { status: "stale" },
-			limitations: ["expense_links_incomplete"],
-			reviewVersion: "review-two",
-			snapshot: "snapshot-two",
-		});
-		select.focus();
-		rerender(page());
-		expect(select).toHaveFocus();
-		expect(select).toHaveTextContent("Choose a currency");
-		expect(within(region).getByText("70.25", { exact: true })).toBeVisible();
-		expect(within(region).getByText("Currency not recorded")).toBeVisible();
-		expect(
-			within(region).queryByText("Owner confirmed")
-		).not.toBeInTheDocument();
-		expect(within(region).getByRole("status")).toHaveTextContent(
-			"Saved records changed. Choose a currency again."
-		);
-		await user.click(select);
-		await user.type(screen.getByPlaceholderText("Search currencies..."), "INR");
-		await user.click(screen.getByRole("option", { name: "Indian Rupee INR" }));
-		expect(within(region).getByRole("status")).toHaveTextContent(
-			"This comparison is incomplete"
-		);
-		expect(within(region).getByRole("status")).toHaveTextContent(
-			"Some expenses could not be matched to the ledger."
-		);
-		expect(
-			within(region).queryByRole("button", { name: "Save confirmation" })
-		).not.toBeInTheDocument();
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 		expect(mocks.update).not.toHaveBeenCalled();
 	});
 
-	it("does not offer a candidate comparison for a history beyond the review limit", async () => {
+	it("shows a confirmed currency and does not ask to confirm it again", async () => {
 		const user = userEvent.setup();
-		mocks.recordedBalance.mockReturnValue({
-			amount: 100,
-			currency: null,
-			moneyStatus: "unknown",
-		});
-		mocks.legacyCurrencyReview.mockReturnValue({
-			rowLimit: 50,
-			status: "row_limit",
+		showReview({
+			...preview,
+			confirmation: { confirmedAt: 1, currency: "INR", status: "current" },
 		});
 		await renderPage();
-		await user.click(
-			screen.getByRole("button", { name: "Check recorded balance" })
-		);
-		const region = screen.getByRole("region", {
-			name: "Currency evidence preview",
-		});
-		expect(within(region).getByRole("status")).toHaveTextContent(
-			"More than 50 saved records. A partial comparison would be misleading."
-		);
-		expect(within(region).queryByRole("combobox")).not.toBeInTheDocument();
+		const dialog = within(await openCurrency(user));
+		expect(dialog.getByText("Confirmed by you")).toBeVisible();
+		expect(dialog.getByText("₹1,075.25")).toBeVisible();
+		await chooseCurrency(user, "Indian Rupee INR");
+		expect(dialog.queryByRole("checkbox")).not.toBeInTheDocument();
 	});
+
+	it("points at the entries that rule a currency out and does not let it be confirmed", async () => {
+		const user = userEvent.setup();
+		showReview({
+			...preview,
+			expenses: [
+				{ date: "2026-09-02", id: "expense-1", money: inRupees },
+				{ date: "not-a-day", id: "expense-2", money: opening },
+			],
+			ledger: [
+				{ ...preview.ledger[0], amount: inRupees, balanceAfter: inRupees },
+				{
+					...preview.ledger[0],
+					amount: { amount: null, currency: null, moneyStatus: "unsupported" },
+					date: "not-a-day",
+					id: "adjustment-1",
+					type: "manual_adjustment",
+				},
+			],
+			limitations: ["transfer_counterparts_not_reviewed"],
+		});
+		await renderPage();
+		const dialog = within(await openCurrency(user));
+		expect(
+			dialog.getByText("This account’s currency can’t be confirmed")
+		).toBeVisible();
+		await chooseCurrency(user, "Japanese Yen JPY");
+		const status = dialog.getByRole("status");
+		expect(status).toHaveTextContent("JPY doesn’t match this account");
+		expect(status).toHaveTextContent("Some entries are saved in INR.");
+		expect(status).toHaveTextContent("Some amounts aren’t possible in JPY.");
+		expect(status).toHaveTextContent(
+			"Some entries use a currency Spendly doesn’t support."
+		);
+		expect(status).toHaveTextContent(
+			"It has transfers, and the other accounts can’t be checked here."
+		);
+		expect(dialog.queryByRole("checkbox")).not.toBeInTheDocument();
+		expect(
+			dialog.getByRole("button", { name: "Confirm currency" })
+		).toBeDisabled();
+		await user.click(dialog.getByRole("button", { name: "Saved entries (2)" }));
+		const entries = dialog.getAllByRole("listitem");
+		// The expense saved without a currency only repeats its ledger entry.
+		expect(entries).toHaveLength(3);
+		expect(entries[0]).toHaveTextContent("Opening balance");
+		expect(entries[0]).toHaveTextContent("Not JPY");
+		expect(entries[1]).toHaveTextContent("No date");
+		expect(entries[1]).toHaveTextContent("Can’t be read");
+		expect(entries[1]).not.toHaveTextContent("Not JPY");
+		expect(entries[2]).toHaveTextContent("Expense details");
+		await chooseCurrency(user, "Indian Rupee INR");
+		expect(status).toHaveTextContent("INR can’t be confirmed");
+	});
+
+	it("clears the choice when the account changes, keeping the focus", async () => {
+		const user = userEvent.setup();
+		showReview(preview);
+		const { rerender } = await renderPage();
+		const dialog = within(await openCurrency(user));
+		await chooseCurrency(user, "Indian Rupee INR");
+		await user.click(dialog.getByRole("checkbox", { name: RUPEES_CHECK }));
+		const picker = dialog.getByRole("combobox", { name: "Currency" });
+		picker.focus();
+		showReview({
+			...preview,
+			account: { ...preview.account, current: { ...saved, amount: 1070.25 } },
+			confirmation: { status: "stale" },
+			reviewVersion: "review-two",
+		});
+		rerender(page());
+		expect(picker).toHaveFocus();
+		expect(picker).toHaveTextContent("Choose a currency");
+		expect(dialog.getByText("1,070.25")).toBeVisible();
+		expect(dialog.getByRole("status")).toHaveTextContent(
+			"This account changed. Choose its currency again."
+		);
+		expect(
+			dialog.getByRole("button", { name: "Confirm currency" })
+		).toBeDisabled();
+	});
+
+	it.each([
+		[
+			new ConvexError("LEGACY_CURRENCY_REVIEW_STALE"),
+			"This account changed. Check its currency again before saving.",
+		],
+		[new Error("offline"), "Failed to confirm the currency"],
+	])("keeps the dialog open when confirming fails: %s", async (error, text) => {
+		const user = userEvent.setup();
+		showReview(preview);
+		mocks.confirmCurrency.mockRejectedValueOnce(error);
+		await renderPage();
+		const dialog = within(await openCurrency(user));
+		await chooseCurrency(user, "Indian Rupee INR");
+		await user.click(dialog.getByRole("checkbox", { name: RUPEES_CHECK }));
+		await user.click(dialog.getByRole("button", { name: "Confirm currency" }));
+		await waitFor(() => expect(mocks.error).toHaveBeenCalledWith(text));
+		expect(mocks.report).toHaveBeenCalledWith(error, {
+			feature: "accounts",
+			operation: "confirm-currency",
+		});
+		expect(mocks.success).not.toHaveBeenCalled();
+		expect(
+			dialog.getByRole("button", { name: "Confirm currency" })
+		).toBeEnabled();
+	});
+
+	it.each([
+		[
+			{ rowLimit: 50, status: "row_limit" },
+			"It has more than 50 entries, too many to check here.",
+		],
+		[{ status: "invalid_links" }, "Some of its entries can’t be read."],
+	])(
+		"offers no choice when entries can't all be checked: %j",
+		async (review, reason) => {
+			const user = userEvent.setup();
+			showReview(review);
+			await renderPage();
+			const dialog = within(await openCurrency(user));
+			expect(dialog.getByText("1,075.25")).toBeVisible();
+			expect(dialog.getByText(reason)).toBeVisible();
+			expect(dialog.queryByRole("combobox")).not.toBeInTheDocument();
+		}
+	);
 
 	it("starts an expense from this account", async () => {
 		await renderPage();
@@ -608,7 +615,7 @@ describe("AccountDetailPage", () => {
 				within(menu)
 					.getAllByRole("menuitem")
 					.map((item) => item.textContent)
-			).toEqual(["Edit account"]);
+			).toEqual(["Edit account", "Check currency"]);
 			await user.keyboard("{Escape}");
 			await user.click(screen.getByRole("button", { name: "Reactivate" }));
 			expect(mocks.archive).toHaveBeenCalledWith({
