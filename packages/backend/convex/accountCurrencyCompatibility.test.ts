@@ -377,6 +377,258 @@ describe("legacy currency evidence preview", () => {
 	);
 });
 
+describe("display-only account currency confirmation", () => {
+	it("saves owner evidence for the reviewed balance without changing recorded money", async () => {
+		const { account, owner, test } = await setup(false);
+		const args = { accountId: account._id };
+		await owner.mutation(api.expenses.create, {
+			...args,
+			amount: 25,
+			date: "2026-09-02",
+		});
+		await owner.mutation(api.users.updateCurrency, { currency: "EUR" });
+		const before = await owner.query(
+			api.accounts.getLegacyCurrencyReview,
+			args
+		);
+		if (before.status !== "preview") {
+			throw new Error("Expected a reviewable legacy balance");
+		}
+		const ledger = await owner.query(api.accounts.listTransactions, args);
+		await owner.mutation(api.accounts.confirmLegacyCurrency, {
+			...args,
+			checkedOwnRecords: true,
+			currency: "USD",
+			reviewVersion: before.reviewVersion,
+		});
+		expect(
+			await owner.query(api.accounts.getLegacyCurrencyReview, args)
+		).toMatchObject({
+			account: {
+				current: { amount: 75, currency: null, moneyStatus: "unknown" },
+			},
+			confirmation: { currency: "USD", status: "current" },
+			expenses: before.expenses,
+			snapshot: before.snapshot,
+		});
+		expect(
+			await owner.query(api.accounts.getRecordedBalance, args)
+		).toMatchObject({
+			amount: 75,
+			currency: null,
+			moneyStatus: "unknown",
+		});
+		expect(
+			await owner.query(api.cli.v1.accounts.getRecordedBalance, args)
+		).toMatchObject({
+			amount: 75,
+			currency: null,
+			moneyStatus: "unknown",
+		});
+		expect(await owner.query(api.accounts.listTransactions, args)).toEqual(
+			ledger
+		);
+		const [expense] = before.expenses;
+		if (!expense) {
+			throw new Error("Expected a linked expense in the review");
+		}
+		await test.run(
+			async (ctx) => await ctx.db.patch(expense.id, { currencySnapshot: "EUR" })
+		);
+		const changed = await owner.query(
+			api.accounts.getLegacyCurrencyReview,
+			args
+		);
+		if (changed.status !== "preview") {
+			throw new Error("Expected a review of changed records");
+		}
+		expect(changed.confirmation).toEqual({ status: "stale" });
+		await expect(
+			owner.mutation(api.accounts.confirmLegacyCurrency, {
+				...args,
+				checkedOwnRecords: true,
+				currency: "USD",
+				reviewVersion: changed.reviewVersion,
+			})
+		).rejects.toThrow("LEGACY_CURRENCY_CONFIRMATION_BLOCKED");
+	});
+
+	it("withdraws the display confirmation after a native balance change and requires a fresh review", async () => {
+		const { account, owner } = await setup(false);
+		const args = { accountId: account._id };
+		const original = await owner.query(
+			api.accounts.getLegacyCurrencyReview,
+			args
+		);
+		if (original.status !== "preview") {
+			throw new Error("Expected a reviewable legacy balance");
+		}
+		const confirm = {
+			...args,
+			checkedOwnRecords: true,
+			currency: "USD",
+			reviewVersion: original.reviewVersion,
+		} as const;
+		await owner.mutation(api.accounts.confirmLegacyCurrency, confirm);
+		const saved = await owner.query(api.accounts.getLegacyCurrencyReview, args);
+		if (saved.status !== "preview") {
+			throw new Error("Expected a saved confirmation");
+		}
+		await owner.mutation(api.accounts.updateBalance, {
+			...args,
+			date: "2026-09-05",
+			newBalance: 82,
+		});
+		const changed = await owner.query(
+			api.accounts.getLegacyCurrencyReview,
+			args
+		);
+		expect(changed).toMatchObject({
+			account: {
+				current: { amount: 82, currency: null, moneyStatus: "unknown" },
+			},
+			confirmation: { status: "stale" },
+			status: "preview",
+		});
+		await expect(
+			owner.mutation(api.accounts.confirmLegacyCurrency, {
+				...confirm,
+				reviewVersion: saved.reviewVersion,
+			})
+		).rejects.toThrow("LEGACY_CURRENCY_REVIEW_STALE");
+		if (changed.status !== "preview") {
+			throw new Error("Expected a fresh legacy review");
+		}
+		await owner.mutation(api.accounts.confirmLegacyCurrency, {
+			...confirm,
+			reviewVersion: changed.reviewVersion,
+		});
+		expect(
+			await owner.query(api.accounts.getLegacyCurrencyReview, args)
+		).toMatchObject({ confirmation: { currency: "USD", status: "current" } });
+	});
+
+	it("does not overwrite a newer confirmation from another view of the same records", async () => {
+		const { account, owner, test } = await setup(false);
+		const args = { accountId: account._id };
+		const [opening] = await owner.query(api.accounts.listTransactions, args);
+		if (!opening) {
+			throw new Error("Expected an opening entry");
+		}
+		await test.run(
+			async (ctx) =>
+				await ctx.db.patch(opening._id, { currencySnapshot: undefined })
+		);
+		const original = await owner.query(
+			api.accounts.getLegacyCurrencyReview,
+			args
+		);
+		if (original.status !== "preview") {
+			throw new Error("Expected a reviewable legacy balance");
+		}
+		const confirm = {
+			...args,
+			checkedOwnRecords: true,
+			reviewVersion: original.reviewVersion,
+		} as const;
+		await owner.mutation(api.accounts.confirmLegacyCurrency, {
+			...confirm,
+			currency: "USD",
+		});
+		await expect(
+			owner.mutation(api.accounts.confirmLegacyCurrency, {
+				...confirm,
+				currency: "INR",
+			})
+		).rejects.toThrow("LEGACY_CURRENCY_REVIEW_STALE");
+		expect(
+			await owner.query(api.accounts.getLegacyCurrencyReview, args)
+		).toMatchObject({
+			confirmation: { currency: "USD", status: "current" },
+			snapshot: original.snapshot,
+		});
+	});
+
+	it("rejects another owner, conflict, unsafe money, and incomplete evidence without saving a label", async () => {
+		const { account, owner, test } = await setup(false);
+		const args = { accountId: account._id };
+		const outsider = test.withIdentity({
+			subject: "outside-confirmation-owner",
+		});
+		await outsider.mutation(api.users.create, {
+			email: "outside-confirmation@example.com",
+		});
+		const review = await owner.query(
+			api.accounts.getLegacyCurrencyReview,
+			args
+		);
+		if (review.status !== "preview") {
+			throw new Error("Expected a reviewable legacy balance");
+		}
+		const confirm = {
+			...args,
+			checkedOwnRecords: true,
+			currency: "USD",
+			reviewVersion: review.reviewVersion,
+		} as const;
+		await expect(
+			outsider.mutation(api.accounts.confirmLegacyCurrency, confirm)
+		).rejects.toThrow("UNAUTHORIZED");
+		await expect(
+			test.mutation(api.accounts.confirmLegacyCurrency, confirm)
+		).rejects.toThrow("UNAUTHENTICATED");
+		await expect(
+			owner.mutation(api.accounts.confirmLegacyCurrency, {
+				...confirm,
+				currency: "INR",
+			})
+		).rejects.toThrow("LEGACY_CURRENCY_CONFIRMATION_BLOCKED");
+		const [opening] = await owner.query(api.accounts.listTransactions, args);
+		if (!opening) {
+			throw new Error("Expected an opening entry");
+		}
+		await test.run(
+			async (ctx) =>
+				await ctx.db.patch(account._id, {
+					currentBalance: Number.MAX_SAFE_INTEGER + 1,
+				})
+		);
+		const unsafe = await owner.query(
+			api.accounts.getLegacyCurrencyReview,
+			args
+		);
+		if (unsafe.status !== "preview") {
+			throw new Error("Expected to see invalid stored money");
+		}
+		await expect(
+			owner.mutation(api.accounts.confirmLegacyCurrency, {
+				...confirm,
+				reviewVersion: unsafe.reviewVersion,
+			})
+		).rejects.toThrow("LEGACY_CURRENCY_CONFIRMATION_BLOCKED");
+		await test.run(async (ctx) => {
+			await ctx.db.patch(account._id, { currentBalance: 100 });
+			await ctx.db.delete(opening._id);
+		});
+		const incomplete = await owner.query(
+			api.accounts.getLegacyCurrencyReview,
+			args
+		);
+		if (incomplete.status !== "preview") {
+			throw new Error("Expected to see incomplete evidence");
+		}
+		await expect(
+			owner.mutation(api.accounts.confirmLegacyCurrency, {
+				...confirm,
+				reviewVersion: incomplete.reviewVersion,
+			})
+		).rejects.toThrow("LEGACY_CURRENCY_CONFIRMATION_BLOCKED");
+		expect(
+			await owner.query(api.accounts.getLegacyCurrencyReview, args)
+		).toMatchObject({ confirmation: null });
+	});
+});
+
 describe("legacy writers and MCP recorded account currency", () => {
 	it("keeps Web-created accounts preference-based without inventing MCP account identity", async () => {
 		const { account, test } = await setup(false);

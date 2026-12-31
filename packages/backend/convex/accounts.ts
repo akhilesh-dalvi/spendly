@@ -15,6 +15,7 @@ import { resolvedAccountTypeFields } from "./accountTypeValidators";
 import {
 	legacyCurrencyReviewValidator,
 	loadLegacyCurrencyReview,
+	saveLegacyCurrencyConfirmation,
 } from "./domain/accountCurrencyReview";
 import {
 	commitAccountArchive,
@@ -31,6 +32,7 @@ import {
 	withoutStoredAccountCurrency,
 } from "./domain/accountOperations";
 import { actionSourceValidator } from "./domain/actionSource";
+import { supportedCurrencyValidator } from "./domain/currencies";
 import { getOtherAccounts } from "./domain/transferAccounts";
 import { getCurrentUser, validateAccountOwnership } from "./helpers";
 
@@ -267,6 +269,20 @@ export const getLegacyCurrencyReview = query({
 		return await loadLegacyCurrencyReview(ctx, user._id, args.accountId);
 	},
 	returns: legacyCurrencyReviewValidator,
+});
+
+export const confirmLegacyCurrency = mutation({
+	args: {
+		accountId: v.id("accounts"),
+		checkedOwnRecords: v.literal(true),
+		currency: supportedCurrencyValidator,
+		reviewVersion: v.string(),
+	},
+	handler: async (ctx, args) => {
+		const user = await getCurrentUser(ctx);
+		return await saveLegacyCurrencyConfirmation(ctx, user._id, args);
+	},
+	returns: v.null(),
 });
 
 export const create = mutation({

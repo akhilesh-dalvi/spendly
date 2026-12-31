@@ -13,6 +13,7 @@ import AccountDetailPage from "./page";
 
 const mocks = vi.hoisted(() => ({
 	archive: vi.fn(),
+	confirmCurrency: vi.fn(),
 	error: vi.fn(),
 	info: vi.fn(),
 	legacyCurrencyReview: vi.fn(),
@@ -33,6 +34,7 @@ vi.mock("convex/react", () => ({
 	useMutation: (reference: Parameters<typeof getFunctionName>[0]) =>
 		({
 			"accounts:archive": mocks.archive,
+			"accounts:confirmLegacyCurrency": mocks.confirmCurrency,
 			"users:updateDefaultAccount": mocks.setDefault,
 		})[getFunctionName(reference)] ?? mocks.update,
 	usePaginatedQuery: (...args: unknown[]) => mocks.paginated(...args),
@@ -131,6 +133,7 @@ beforeEach(() => {
 	mocks.location = { pathname: "/accounts/account-1", search: "" };
 	mocks.recordedBalance.mockReturnValue(undefined);
 	mocks.legacyCurrencyReview.mockReturnValue(undefined);
+	mocks.confirmCurrency.mockResolvedValue(null);
 	queryValues();
 	mocks.paginated.mockReturnValue({
 		loadMore: mocks.loadMore,
@@ -291,6 +294,7 @@ describe("AccountDetailPage", () => {
 		const saved = { amount: 75.25, currency: null, moneyStatus: "unknown" };
 		const result = {
 			account: { current: saved, opening },
+			confirmation: null,
 			expenses: [],
 			ledger: [
 				{
@@ -302,6 +306,7 @@ describe("AccountDetailPage", () => {
 				},
 			],
 			limitations: [],
+			reviewVersion: "review-one",
 			snapshot: "snapshot-one",
 			status: "preview",
 		};
@@ -342,6 +347,9 @@ describe("AccountDetailPage", () => {
 		expect(within(region).getByRole("status")).toHaveTextContent(
 			"Some amounts cannot be checked exactly in JPY."
 		);
+		expect(
+			within(region).queryByRole("button", { name: "Save confirmation" })
+		).not.toBeInTheDocument();
 		await user.click(
 			within(region).getByRole("button", { name: VIEW_SAVED_RECORDS })
 		);
@@ -362,14 +370,45 @@ describe("AccountDetailPage", () => {
 			within(region).queryByText("Currency differs")
 		).not.toBeInTheDocument();
 		expect(within(region).getByText("Currency not recorded")).toBeVisible();
+		const save = within(region).getByRole("button", {
+			name: "Save confirmation",
+		});
+		expect(save).toBeDisabled();
+		await user.click(
+			within(region).getByRole("checkbox", {
+				name: "I checked that this balance is 75.25 INR against my own records.",
+			})
+		);
+		await user.click(save);
+		expect(mocks.confirmCurrency).toHaveBeenCalledExactlyOnceWith({
+			accountId: account._id,
+			checkedOwnRecords: true,
+			currency: "INR",
+			reviewVersion: "review-one",
+		});
 		expect(
-			within(region).queryByRole("button", { name: "Save" })
+			within(region).queryByText("Owner confirmed")
+		).not.toBeInTheDocument();
+		mocks.legacyCurrencyReview.mockReturnValue({
+			...result,
+			confirmation: { confirmedAt: 1, currency: "INR", status: "current" },
+			reviewVersion: "review-saved",
+		});
+		rerender(page());
+		expect(within(region).getByText("Owner confirmed")).toBeVisible();
+		expect(
+			within(region).getByText("75.25 INR", { exact: true })
+		).toBeVisible();
+		expect(
+			within(region).queryByRole("button", { name: "Save confirmation" })
 		).not.toBeInTheDocument();
 
 		mocks.legacyCurrencyReview.mockReturnValue({
 			...result,
 			account: { ...result.account, current: { ...saved, amount: 70.25 } },
+			confirmation: { status: "stale" },
 			limitations: ["expense_links_incomplete"],
+			reviewVersion: "review-two",
 			snapshot: "snapshot-two",
 		});
 		select.focus();
@@ -377,6 +416,10 @@ describe("AccountDetailPage", () => {
 		expect(select).toHaveFocus();
 		expect(select).toHaveTextContent("Choose a currency");
 		expect(within(region).getByText("70.25", { exact: true })).toBeVisible();
+		expect(within(region).getByText("Currency not recorded")).toBeVisible();
+		expect(
+			within(region).queryByText("Owner confirmed")
+		).not.toBeInTheDocument();
 		expect(within(region).getByRole("status")).toHaveTextContent(
 			"Saved records changed. Choose a currency again."
 		);
@@ -389,6 +432,9 @@ describe("AccountDetailPage", () => {
 		expect(within(region).getByRole("status")).toHaveTextContent(
 			"Some expenses could not be matched to the ledger."
 		);
+		expect(
+			within(region).queryByRole("button", { name: "Save confirmation" })
+		).not.toBeInTheDocument();
 		expect(mocks.update).not.toHaveBeenCalled();
 	});
 

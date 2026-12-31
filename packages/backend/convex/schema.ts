@@ -7,6 +7,7 @@ import {
 	backendEventValidator,
 	outcomeFlagsValidator,
 } from "./domain/analyticsEvents";
+import { supportedCurrencyValidator } from "./domain/currencies";
 import { accountWriteTables } from "./mcp/accountWriteSchema";
 import { categoryWriteTables } from "./mcp/categoryWriteSchema";
 import { cycleCopyTables } from "./mcp/cycleCopySchema";
@@ -33,6 +34,15 @@ export default defineSchema({
 	...oauthTables,
 	...preferenceTables,
 	...tagWriteTables,
+	// Separate owner evidence, never the recorded currency or a write precondition.
+	account_currency_confirmations: defineTable({
+		accountId: v.id("accounts"),
+		confirmedAt: v.number(),
+		currency: supportedCurrencyValidator,
+		snapshot: v.string(),
+		userId: v.id("users"),
+	}).index("by_userId_accountId", ["userId", "accountId"]),
+
 	account_deletion_guards: defineTable({
 		createdAt: v.number(),
 		subjectHash: v.string(),

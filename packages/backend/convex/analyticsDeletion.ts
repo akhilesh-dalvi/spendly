@@ -229,6 +229,7 @@ const accountTables = [
 	"mcp_cycle_money_confirmations",
 	"mcp_oauth_requests",
 	"mcp_connections",
+	"account_currency_confirmations",
 ] as const;
 
 async function deletionRows(
@@ -280,6 +281,12 @@ async function deletionRows(
 	}
 	if (table === "mcp_connections") {
 		return await connectionDeletionRows(ctx, userId);
+	}
+	if (table === "account_currency_confirmations") {
+		return await ctx.db
+			.query(table)
+			.withIndex("by_userId_accountId", (q) => q.eq("userId", userId))
+			.take(DELETION_BATCH_SIZE);
 	}
 	if (table === "mcp_cycle_money_confirmations") {
 		return await ctx.db

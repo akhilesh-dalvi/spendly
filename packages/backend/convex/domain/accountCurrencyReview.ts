@@ -1,9 +1,13 @@
 // biome-ignore-all lint/style/useFilenamingConvention: Convex module filenames use camelCase.
-import { convexToJson, type Infer, v } from "convex/values";
+import { ConvexError, convexToJson, type Infer, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { QueryCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { validateAccountOwnership } from "../helpers";
-import { supportedCurrencyValidator } from "./currencies";
+import { compareAccountCurrency } from "./accountCurrencyComparison";
+import {
+	type SupportedCurrency,
+	supportedCurrencyValidator,
+} from "./currencies";
 import { fingerprintRequest } from "./idempotency";
 import { readStoredMoneyEvidence } from "./money";
 
@@ -24,35 +28,55 @@ const limitation = v.union(
 	v.literal("transfer_counterparts_not_reviewed")
 );
 
-export const legacyCurrencyReviewValidator = v.union(
+const reviewUnavailableValidator = v.union(
 	v.object({
 		status: v.union(v.literal("not_legacy"), v.literal("invalid_links")),
 	}),
-	v.object({ rowLimit: v.number(), status: v.literal("row_limit") }),
+	v.object({ rowLimit: v.number(), status: v.literal("row_limit") })
+);
+const evidenceValidator = v.object({
+	account: v.object({
+		current: reviewMoneyValidator,
+		opening: reviewMoneyValidator,
+	}),
+	expenses: v.array(
+		v.object({
+			date: v.string(),
+			id: v.id("expenses"),
+			money: reviewMoneyValidator,
+		})
+	),
+	ledger: v.array(
+		v.object({
+			amount: reviewMoneyValidator,
+			balanceAfter: reviewMoneyValidator,
+			date: v.string(),
+			id: v.id("account_transactions"),
+			type: v.string(),
+		})
+	),
+	limitations: v.array(limitation),
+	snapshot: v.string(),
+	status: v.literal("preview"),
+});
+const legacyCurrencyEvidenceValidator = v.union(
+	reviewUnavailableValidator,
+	evidenceValidator
+);
+const confirmationValidator = v.union(
+	v.null(),
+	v.object({ status: v.literal("stale") }),
 	v.object({
-		account: v.object({
-			current: reviewMoneyValidator,
-			opening: reviewMoneyValidator,
-		}),
-		expenses: v.array(
-			v.object({
-				date: v.string(),
-				id: v.id("expenses"),
-				money: reviewMoneyValidator,
-			})
-		),
-		ledger: v.array(
-			v.object({
-				amount: reviewMoneyValidator,
-				balanceAfter: reviewMoneyValidator,
-				date: v.string(),
-				id: v.id("account_transactions"),
-				type: v.string(),
-			})
-		),
-		limitations: v.array(limitation),
-		snapshot: v.string(),
-		status: v.literal("preview"),
+		confirmedAt: v.number(),
+		currency: supportedCurrencyValidator,
+		status: v.literal("current"),
+	})
+);
+export const legacyCurrencyReviewValidator = v.union(
+	reviewUnavailableValidator,
+	evidenceValidator.extend({
+		confirmation: confirmationValidator,
+		reviewVersion: v.string(),
 	})
 );
 
@@ -109,11 +133,11 @@ function reviewLimitations(
 }
 
 /** A bounded preview of saved evidence, never a reconciliation or an attestation. */
-export async function loadLegacyCurrencyReview(
+async function loadLegacyCurrencyEvidence(
 	ctx: QueryCtx,
 	userId: Id<"users">,
 	accountId: Id<"accounts">
-): Promise<Infer<typeof legacyCurrencyReviewValidator>> {
+): Promise<Infer<typeof legacyCurrencyEvidenceValidator>> {
 	const account = await validateAccountOwnership(ctx, accountId, userId);
 	if (account.currency !== undefined) {
 		return { status: "not_legacy" };
@@ -169,4 +193,89 @@ export async function loadLegacyCurrencyReview(
 		snapshot,
 		status: "preview",
 	};
+}
+
+async function reviewState(
+	ctx: QueryCtx,
+	userId: Id<"users">,
+	accountId: Id<"accounts">
+) {
+	const evidence = await loadLegacyCurrencyEvidence(ctx, userId, accountId);
+	if (evidence.status !== "preview") {
+		return { previous: null, view: evidence };
+	}
+	const previous = await ctx.db
+		.query("account_currency_confirmations")
+		.withIndex("by_userId_accountId", (q) =>
+			q.eq("userId", userId).eq("accountId", accountId)
+		)
+		.unique();
+	let confirmation: Infer<typeof confirmationValidator> = null;
+	if (previous) {
+		confirmation =
+			previous.snapshot === evidence.snapshot &&
+			compareAccountCurrency(evidence, previous.currency).canConfirm
+				? {
+						confirmedAt: previous.confirmedAt,
+						currency: previous.currency,
+						status: "current",
+					}
+				: { status: "stale" };
+	}
+	// Include the previous declaration so an older view cannot overwrite a newer one.
+	const reviewVersion = await fingerprintRequest({
+		previous,
+		purpose: "account_currency_display_v1",
+		snapshot: evidence.snapshot,
+	});
+	return { previous, view: { ...evidence, confirmation, reviewVersion } };
+}
+
+export async function loadLegacyCurrencyReview(
+	ctx: QueryCtx,
+	userId: Id<"users">,
+	accountId: Id<"accounts">
+): Promise<Infer<typeof legacyCurrencyReviewValidator>> {
+	return (await reviewState(ctx, userId, accountId)).view;
+}
+
+export async function saveLegacyCurrencyConfirmation(
+	ctx: MutationCtx,
+	userId: Id<"users">,
+	{
+		accountId,
+		currency,
+		reviewVersion,
+	}: {
+		accountId: Id<"accounts">;
+		currency: SupportedCurrency;
+		reviewVersion: string;
+	}
+): Promise<null> {
+	const { previous, view } = await reviewState(ctx, userId, accountId);
+	if (view.status !== "preview" || view.reviewVersion !== reviewVersion) {
+		throw new ConvexError("LEGACY_CURRENCY_REVIEW_STALE");
+	}
+	if (!compareAccountCurrency(view, currency).canConfirm) {
+		throw new ConvexError("LEGACY_CURRENCY_CONFIRMATION_BLOCKED");
+	}
+	if (
+		view.confirmation?.status === "current" &&
+		view.confirmation.currency === currency
+	) {
+		return null;
+	}
+	const saved = {
+		accountId,
+		confirmedAt: Date.now(),
+		currency,
+		snapshot: view.snapshot,
+		userId,
+	};
+	if (previous) {
+		await ctx.db.patch(previous._id, saved);
+	} else {
+		await ctx.db.insert("account_currency_confirmations", saved);
+	}
+	return null;
 }

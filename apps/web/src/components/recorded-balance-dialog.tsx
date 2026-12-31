@@ -60,7 +60,7 @@ export function RecordedBalanceDialog({
 					<DialogTitle>Recorded balance</DialogTitle>
 					<DialogDescription>
 						{needsReview
-							? "Compare with your own records. Nothing is saved."
+							? "Compare with your own records. This does not change your balance or history."
 							: "Uses the account’s saved currency, not your display preference."}
 					</DialogDescription>
 				</DialogHeader>

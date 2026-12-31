@@ -2,19 +2,21 @@
 
 import { api } from "@spendly/backend/convex/_generated/api";
 import type { Id } from "@spendly/backend/convex/_generated/dataModel";
+import { compareAccountCurrency } from "@spendly/backend/convex/domain/accountCurrencyComparison";
 import {
 	isSupportedCurrency,
 	type SupportedCurrency,
 } from "@spendly/backend/convex/domain/currencies";
-import { readStoredMoneyEvidence } from "@spendly/backend/convex/domain/money";
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
+import { ConvexError } from "convex/values";
 import { ChevronDown, Info, TriangleAlert } from "lucide-react";
 import { useCallback, useId, useState } from "react";
 import { CurrencyPicker } from "@/components/currency-picker";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
 	Collapsible,
 	CollapsibleContent,
@@ -77,49 +79,30 @@ function SavedValue({ money }: { money: ReviewMoney }) {
 }
 
 function ComparisonResult({
+	assessment,
 	candidate,
 	preview,
 }: {
+	assessment: ReturnType<typeof compareAccountCurrency>;
 	candidate: SupportedCurrency;
 	preview: Preview;
 }) {
-	const amounts = [
-		preview.account.current,
-		preview.account.opening,
-		...preview.ledger.flatMap(({ amount, balanceAfter }) => [
-			amount,
-			balanceAfter,
-		]),
-		...preview.expenses.map(({ money }) => money),
-	];
-	const differingUnits = new Set(
-		amounts.flatMap((money) =>
-			money.currency !== null && money.currency !== candidate
-				? [money.currency]
-				: []
-		)
-	);
-	const differentCurrency = differingUnits.values().next().value;
+	const { conflictingCurrencies, invalidAmounts, unsupportedUnits } =
+		assessment;
+	const [differentCurrency] = conflictingCurrencies;
 	const otherIssues = preview.limitations.map((code) => limitations[code]);
-	if (amounts.some((money) => money.moneyStatus === "unsupported")) {
+	if (unsupportedUnits) {
 		otherIssues.push("Some entries have an unsupported currency.");
 	}
-	if (
-		amounts.some(
-			(money) =>
-				money.amount === null ||
-				readStoredMoneyEvidence([money.amount], candidate).moneyStatus ===
-					"unavailable"
-		)
-	) {
+	if (invalidAmounts) {
 		otherIssues.push(`Some amounts cannot be checked exactly in ${candidate}.`);
 	}
-	const hasConflict = differingUnits.size > 0;
-	const hasIssues = hasConflict || otherIssues.length > 0;
+	const hasConflict = conflictingCurrencies.length > 0;
+	const hasIssues = !assessment.canConfirm;
 	let title = "No conflict found in these records";
 	if (hasConflict) {
 		title =
-			differingUnits.size === 1
+			conflictingCurrencies.length === 1
 				? `${candidate} conflicts with saved ${differentCurrency} entries`
 				: `${candidate} conflicts with recorded currencies`;
 	} else if (otherIssues.length > 0) {
@@ -137,7 +120,7 @@ function ComparisonResult({
 				{(hasConflict || otherIssues.length === 0) && (
 					<p>
 						{hasConflict
-							? "The account’s currency is still unknown."
+							? "The account’s recorded currency is still unknown."
 							: "This does not establish the account’s currency."}
 					</p>
 				)}
@@ -146,6 +129,76 @@ function ComparisonResult({
 				))}
 			</AlertDescription>
 		</Alert>
+	);
+}
+
+function ConfirmationControls({
+	accountId,
+	amount,
+	currency,
+	reviewVersion,
+}: {
+	accountId: Id<"accounts">;
+	amount: number;
+	currency: SupportedCurrency;
+	reviewVersion: string;
+}) {
+	const checkId = useId();
+	const confirm = useMutation(api.accounts.confirmLegacyCurrency);
+	const [checked, setChecked] = useState(false);
+	const [saving, setSaving] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+	const changeChecked = useCallback((value: boolean | "indeterminate") => {
+		setChecked(value === true);
+	}, []);
+	const save = useCallback(async () => {
+		if (!checked || saving) {
+			return;
+		}
+		setSaving(true);
+		setError(null);
+		try {
+			await confirm({
+				accountId,
+				checkedOwnRecords: true,
+				currency,
+				reviewVersion,
+			});
+		} catch (cause) {
+			setError(
+				cause instanceof ConvexError &&
+					cause.data === "LEGACY_CURRENCY_REVIEW_STALE"
+					? "The review changed. Check the current records before saving."
+					: "Couldn’t save the confirmation. Check the records and try again."
+			);
+		} finally {
+			setChecked(false);
+			setSaving(false);
+		}
+	}, [accountId, checked, confirm, currency, reviewVersion, saving]);
+	return (
+		<FieldGroup className="gap-3">
+			<Field data-disabled={saving} orientation="horizontal">
+				<Checkbox
+					checked={checked}
+					disabled={saving}
+					id={checkId}
+					onCheckedChange={changeChecked}
+				/>
+				<FieldLabel htmlFor={checkId}>
+					I checked that this balance is {amount} {currency} against my own
+					records.
+				</FieldLabel>
+			</Field>
+			<Button disabled={!checked || saving} onClick={save} type="button">
+				{saving ? "Saving…" : "Save confirmation"}
+			</Button>
+			{error ? (
+				<p className="text-destructive text-sm" role="alert">
+					{error}
+				</p>
+			) : null}
+		</FieldGroup>
 	);
 }
 
@@ -266,7 +319,13 @@ interface Comparison {
 	snapshot: string;
 }
 
-function EvidenceComparison({ preview }: { preview: Preview }) {
+function EvidenceComparison({
+	accountId,
+	preview,
+}: {
+	accountId: Id<"accounts">;
+	preview: Preview;
+}) {
 	const [comparison, setComparison] = useState<Comparison>({
 		candidate: "",
 		reset: false,
@@ -275,6 +334,14 @@ function EvidenceComparison({ preview }: { preview: Preview }) {
 	const pickerId = useId();
 	const snapshotChanged = comparison.snapshot !== preview.snapshot;
 	const candidate = snapshotChanged ? "" : comparison.candidate;
+	const assessment = candidate
+		? compareAccountCurrency(preview, candidate)
+		: null;
+	const { amount } = preview.account.current;
+	const currentCurrency =
+		preview.confirmation?.status === "current"
+			? preview.confirmation.currency
+			: null;
 	// Clear the old choice without remounting the picker or losing keyboard focus.
 	if (snapshotChanged) {
 		setComparison({
@@ -311,8 +378,12 @@ function EvidenceComparison({ preview }: { preview: Preview }) {
 					/>
 				</Field>
 				<div role="status">
-					{candidate ? (
-						<ComparisonResult candidate={candidate} preview={preview} />
+					{candidate && assessment ? (
+						<ComparisonResult
+							assessment={assessment}
+							candidate={candidate}
+							preview={preview}
+						/>
 					) : null}
 					{candidate === "" && comparison.reset ? (
 						<p className="text-muted-foreground text-sm">
@@ -334,6 +405,18 @@ function EvidenceComparison({ preview }: { preview: Preview }) {
 					</Alert>
 				) : null}
 			</FieldGroup>
+			{candidate &&
+			assessment?.canConfirm &&
+			amount !== null &&
+			candidate !== currentCurrency ? (
+				<ConfirmationControls
+					accountId={accountId}
+					amount={amount}
+					currency={candidate}
+					key={`${preview.reviewVersion}:${candidate}`}
+					reviewVersion={preview.reviewVersion}
+				/>
+			) : null}
 			<Separator />
 			<SavedRecords candidate={candidate} preview={preview} />
 		</>
@@ -365,6 +448,11 @@ export function AccountCurrencyReview({
 		review?.status === "preview"
 			? review.account.current.amount
 			: currentBalance;
+	const evidence = review?.status === "preview" ? review.confirmation : null;
+	const confirmedCurrency =
+		evidence?.status === "current" && amount !== null
+			? evidence.currency
+			: null;
 	return (
 		<section
 			aria-label="Currency evidence preview"
@@ -377,14 +465,29 @@ export function AccountCurrencyReview({
 					</dt>
 					<dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
 						<span className="break-all font-semibold text-3xl tabular-nums tracking-tight">
-							{amount ?? "Unavailable"}
+							{confirmedCurrency
+								? `${amount} ${confirmedCurrency}`
+								: (amount ?? "Unavailable")}
 						</span>
-						<Badge variant="outline">Currency not recorded</Badge>
+						<Badge variant="outline">
+							{confirmedCurrency ? "Owner confirmed" : "Currency not recorded"}
+						</Badge>
 					</dd>
+					{confirmedCurrency ? (
+						<dd className="text-muted-foreground text-sm">
+							For this balance only. History is unchanged.
+						</dd>
+					) : null}
+					{evidence?.status === "stale" ? (
+						<dd className="text-muted-foreground text-sm">
+							Saved records changed. The previous confirmation no longer
+							applies.
+						</dd>
+					) : null}
 				</dl>
 			)}
 			{review?.status === "preview" ? (
-				<EvidenceComparison preview={review} />
+				<EvidenceComparison accountId={accountId} preview={review} />
 			) : (
 				<p className="text-muted-foreground text-sm" role="status">
 					{unavailableMessage(review)}
