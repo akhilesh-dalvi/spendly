@@ -1168,6 +1168,19 @@ describe("fresh raw snapshots and fail-closed financial evidence", () => {
 			})
 		).rejects.toThrow("DATA_INTEGRITY_ERROR");
 	});
+	it("refuses a transfer that would lose cents from the source balance without saving anything", async () => {
+		const f = await fixture();
+		await f.t.run(({ db }) =>
+			db.patch(f.accountId, { currentBalance: 90_000_000_000_000 })
+		);
+		const before = await f.entities();
+
+		await expect(f.prepare(f.transfer(0.01))).rejects.toThrow(
+			"MONEY_AMOUNT_UNSAFE"
+		);
+		expect(await f.operation()).toBeNull();
+		expect(await f.entities()).toEqual(before);
+	});
 	it("ignores saved currencies but rejects new precision, inactive accounts and stale revisions", async () => {
 		const f = await fixture();
 		await expect(f.prepare(f.transfer(0.001))).rejects.toThrow(

@@ -269,6 +269,35 @@ it("adjusts a stored float tail to the exact target", async () => {
 	expect(adjusted.currentBalance).toBe(0.3);
 });
 
+it("keeps native Web expense creation available when a large balance cannot store cents exactly", async () => {
+	const { accountsInput, owner } = await fixture("USD");
+	const cash = await owner.mutation(api.accounts.create, {
+		...accountsInput,
+		name: "Cash",
+		startingBalance: 90_000_000_000_000,
+	});
+
+	const expense = await owner.mutation(api.expenses.create, {
+		accountId: cash._id,
+		amount: 0.01,
+		date,
+	});
+
+	expect(expense.amount).toBe(0.01);
+	const account = await owner.query(api.accounts.get, { accountId: cash._id });
+	expect(account.currentBalance).toBe(89_999_999_999_999.98);
+	const ledger = await owner.query(api.accounts.listTransactions, {
+		accountId: cash._id,
+	});
+	expect(ledger).toContainEqual(
+		expect.objectContaining({
+			amount: -0.01,
+			balanceAfter: 89_999_999_999_999.98,
+			type: "expense",
+		})
+	);
+});
+
 it("keeps native adjustment, balance changes and expense refunds available for large legacy amounts", async () => {
 	const { accountsInput, owner } = await fixture("USD");
 	const legacy = 2 ** 54;

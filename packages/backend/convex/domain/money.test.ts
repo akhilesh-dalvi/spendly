@@ -66,7 +66,19 @@ describe("verified money", () => {
 		expect(sumLedgerAmounts([0.1 + 0.2, 1])).toBe(1.3);
 		expect(sumLedgerAmounts([12.5, -1])).toBe(11.5);
 		expect(sumLedgerAmounts([0.123_456_7, 0.001])).toBe(0.124_456_7);
+		expect(sumLedgerAmounts([3.333_333_333_333_333_5])).toBe(
+			3.333_333_333_333_333_5
+		);
 	});
+
+	it.each([-0.01, 0.001])(
+		"refuses an inexact ledger delta of %s at a large balance",
+		(delta) => {
+			expect(() => sumLedgerAmounts([90_000_000_000_000, delta])).toThrow(
+				"MONEY_AMOUNT_UNSAFE"
+			);
+		}
+	);
 
 	it("keeps native arithmetic available beyond MCP bounds", () => {
 		const large = Number.MAX_SAFE_INTEGER + 1;

@@ -76,20 +76,26 @@ const decimalSum = (amounts: readonly number[]) => {
 	return { magnitude, scale, total };
 };
 
-/** Sum saved decimals without float drift, then clean legacy tails for presentation. */
-export const sumStoredAmounts = (amounts: readonly number[]): number => {
-	const { magnitude, scale, total } = decimalSum(amounts);
+const roundToReadUnits = ({
+	magnitude,
+	scale,
+	total,
+}: ReturnType<typeof decimalSum>): bigint => {
 	const divisor = DECIMAL_BASE ** BigInt(scale - READ_DECIMALS);
 	const rounded = (magnitude + divisor / BigInt(2)) / divisor;
-	return Number(`${total < 0 ? -rounded : rounded}e-${READ_DECIMALS}`);
+	return total < 0 ? -rounded : rounded;
 };
+
+/** Sum saved decimals without float drift, then clean legacy tails for presentation. */
+export const sumStoredAmounts = (amounts: readonly number[]): number =>
+	Number(`${roundToReadUnits(decimalSum(amounts))}e-${READ_DECIMALS}`);
 
 export const readStoredAmount = (amount: number): number =>
 	Object.is(amount, -0) ? amount : sumStoredAmounts([amount]);
 
 /** Preserve legacy precision, removing only tails within one floating-point rounding step. */
 export const sumLedgerAmounts = (amounts: readonly number[]): number => {
-	const { scale, total } = decimalSum(
+	const exact = decimalSum(
 		amounts.map((amount) => {
 			const rounded = readStoredAmount(amount);
 			return Math.abs(amount - rounded) <= Math.abs(amount) * Number.EPSILON
@@ -97,7 +103,12 @@ export const sumLedgerAmounts = (amounts: readonly number[]): number => {
 				: amount;
 		})
 	);
-	return Number(`${total}e-${scale}`);
+	const result = Number(`${exact.total}e-${exact.scale}`);
+	// Large balances can't hold cents exactly; refuse rather than save a wrong one.
+	if (roundToReadUnits(decimalSum([result])) !== roundToReadUnits(exact)) {
+		throw new ConvexError("MONEY_AMOUNT_UNSAFE");
+	}
+	return result;
 };
 
 /** Native writes retain ordinary arithmetic when legacy values exceed MCP's bounds. */

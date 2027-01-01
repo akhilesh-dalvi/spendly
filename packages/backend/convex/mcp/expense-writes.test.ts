@@ -804,7 +804,7 @@ describe("expense defaults, resolution, currency and exact money", () => {
 			).toBe("USD");
 		}
 	);
-	it.each([0.001, 0.1 + 0.2, 12.5])(
+	it.each([0.001, 0.1 + 0.2, 12.5, 3.333_333_333_333_333_5])(
 		"accepts a derived balance from stored amount %s",
 		async (currentBalance) => {
 			const f = await fixture();
@@ -819,6 +819,19 @@ describe("expense defaults, resolution, currency and exact money", () => {
 			});
 		}
 	);
+	it("refuses an expense that would lose cents from the balance without saving anything", async () => {
+		const f = await fixture();
+		await f.t.run(({ db }) =>
+			db.patch(f.accountId, { currentBalance: 90_000_000_000_000 })
+		);
+		const before = await f.snapshot();
+
+		await expect(f.prepare({ ...baseInput, amount: 0.01 })).rejects.toThrow(
+			"MONEY_AMOUNT_UNSAFE"
+		);
+		await expect(f.receipt()).rejects.toThrow("RESOURCE_NOT_FOUND");
+		expect(await f.snapshot()).toEqual(before);
+	});
 	it("checks expense precision including JPY and performs 0.1 + 0.2 exactly through sequential debits", async () => {
 		const f = await fixture();
 		await expect(f.prepare({ ...baseInput, amount: 1.001 })).rejects.toThrow(
