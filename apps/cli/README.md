@@ -22,7 +22,7 @@ Use `spendly@next` only for pre-release testing. Check installed
 
 ## Interactive use
 
-Run `spendly` for the guided menu (0.1.5+), or `spendly --interactive` explicitly.
+Run `spendly` for the guided menu, or `spendly --interactive` explicitly.
 Both stdin and stderr must be TTYs; bare non-TTY invocation prints help.
 Guided commands provide searchable choices, validated fields, previews, and
 confirmations. For static numbered prompts, use `--accessible`, `ACCESSIBLE=1`,

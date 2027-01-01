@@ -18,21 +18,14 @@ comparison views. Next.js web app, Convex backend, local CLI.
 
 ## Develop locally
 
-Prereqs: Node.js 24 (CI; pnpm 11 needs >=22.13, CLI CI also tests 22), pnpm from
-`package.json`, Convex + Clerk accounts, Infisical CLI access, and Clerk
-configured for Convex. Full setup details: [CONTRIBUTING.md](CONTRIBUTING.md#setup).
-
-1. `pnpm install` -> `pnpm dev:setup` (after it selects a deployment, set
-   `CLERK_JWT_ISSUER_DOMAIN` in that Convex dashboard deployment) -> copy
-   `apps/web/.env.example` to `apps/web/.env.local` and fill values -> `pnpm dev`.
-2. Open [localhost:3001](http://localhost:3001).
-3. Before a PR, run `pnpm check:pr` (or `pnpm check:cli` for CLI-only changes).
+Follow [Setup](CONTRIBUTING.md#setup), then run `pnpm dev` and open
+[localhost:3001](http://localhost:3001).
 
 ## Go deeper
 
-- [CONTRIBUTING.md](CONTRIBUTING.md) — setup, checks, contribution workflow, branching.
+- [CONTRIBUTING.md](CONTRIBUTING.md) — setup, checks and workflow.
 - [E2E harness](packages/e2e/README.md) — live browser and CLI tests.
-- [Repository docs](docs/README.md) — scratch specs and runbooks.
+- [Repository docs](docs/README.md) — runbooks.
 
 ## License
 

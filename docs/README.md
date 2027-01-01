@@ -1,16 +1,11 @@
 # Docs
 
-## Scratch specs (`docs/features/`)
+Code and tests are the source of truth. Write something down only if the code
+can't tell you: a decision and its reason, or steps done outside the repo.
+Never record status, dates, test counts, or lists of files, tools or fields.
 
-Active, in-flight work only. Delete the file when the feature ships.
-
-1. Create `docs/features/<name>.md` only when needed.
-2. Keep it short: goal, scope, open questions, rough task list.
-3. Ship -> delete. Code/tests are the source of truth.
-
-Do not put here: permanent API/route docs (read code), public CLI docs
-(`apps/web/content/docs/cli`), roadmaps (GitHub Issues), or duplicates of code/README.
-
-## Maintainer runbooks
-
-- [CLI release runbook](spendly-cli-release-runbook.md)
+- Public help pages live in `apps/web/content/docs`. Keep them up to date.
+- Temporary notes for unfinished work go in `docs/features/`. Delete them when
+  the work ships.
+- Runbooks: [CLI release](spendly-cli-release-runbook.md),
+  [analytics](analytics-operations.md).

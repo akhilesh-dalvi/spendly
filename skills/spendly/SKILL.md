@@ -11,10 +11,8 @@ Use `spendly` to work with the user's Spendly data from their local computer.
 
 Public documentation: [Spendly CLI](https://spendly.akhileshdalvi.com/docs/cli).
 Install or update to the latest release with `npm install --global spendly@latest`
-on Node.js 22 or newer. macOS is the currently verified platform. Production
-authentication and Codex read-only skill use are verified; broader workflows
-remain subject to ongoing validation. If npm cannot find the package, report the installation
-failure; do not substitute an unrelated package.
+on Node.js 22 or newer. macOS is the supported platform. If npm cannot find the
+package, report the installation failure; do not substitute an unrelated package.
 
 ```bash
 spendly --version
@@ -147,7 +145,7 @@ For cycle-copy snapshot guards and replay, follow [Cycles](references/cycle-work
 For a currency change, check `settings set-currency --help` and follow
 [Preferred currency](https://spendly.akhileshdalvi.com/docs/cli/settings).
 For separately reviewed financial saves with `--if-preferred-currency`, use
-`data.preferredCurrency` from the preview, not the transaction currency.
+`data.preferredCurrency` from the preview.
 For account creation, also pass preview `data.accountType.balanceNature` as
 `--if-balance-nature`. If a needed guard or preview value is missing, stop and
 suggest an update or completing the operation in Spendly Web. On conflict,
