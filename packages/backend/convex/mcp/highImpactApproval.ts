@@ -49,13 +49,19 @@ export const approve = mutation({
 		);
 		// Do not throw on a terminal failure receipt: that would undo its persistence.
 		return {
+			...(receipt.errorCode === "PREFERRED_CURRENCY_CHANGED"
+				? { currencyChanged: true }
+				: {}),
 			accepted:
 				receipt.state === "prepared" &&
 				receipt.approvalExpiresAt !== null &&
 				receipt.approvalExpiresAt > Date.now(),
 		};
 	},
-	returns: v.object({ accepted: v.boolean() }),
+	returns: v.object({
+		accepted: v.boolean(),
+		currencyChanged: v.optional(v.boolean()),
+	}),
 });
 
 export const deny = mutation({

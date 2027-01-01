@@ -5,11 +5,6 @@ import { fileURLToPath } from "node:url";
 /** Fixed local checks only. No production target, credentials, publication or acceptance mutation. */
 export const releaseChecks = [
 	{
-		args: ["scripts/check-mcp-coverage.mjs"],
-		command: "node",
-		name: "Capability and baseline coverage",
-	},
-	{
 		args: ["scripts/check-mcp-directory.mjs"],
 		command: "node",
 		name: "Directory preparation (never submission readiness)",
@@ -17,7 +12,6 @@ export const releaseChecks = [
 	{
 		args: [
 			"--test",
-			"scripts/check-mcp-coverage.test.mjs",
 			"scripts/check-mcp-directory.test.mjs",
 			"scripts/check-mcp-release.test.mjs",
 			"scripts/check-mcp-runtime-bundle.test.mjs",
@@ -72,14 +66,11 @@ export const releaseChecks = [
 			"scripts/check-mcp-release.test.mjs",
 			"scripts/check-mcp-runtime-bundle.mjs",
 			"scripts/check-mcp-runtime-bundle.test.mjs",
-			"scripts/check-mcp-coverage.mjs",
-			"scripts/check-mcp-coverage.test.mjs",
 			"scripts/check-mcp-directory.mjs",
 			"scripts/check-mcp-directory.test.mjs",
 			"docs/mcp/directory/draft.json",
 			"apps/web/src/proxy.ts",
 			"apps/web/src/lib/mcp-public-info.test.ts",
-			"docs/mcp/capabilities.json",
 			"apps/web/src/app/(app)/mcp/page.tsx",
 			"apps/web/src/lib/mcp-help.test.ts",
 			"apps/web/vitest.config.mts",

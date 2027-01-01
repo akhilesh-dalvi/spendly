@@ -69,13 +69,11 @@ test("failure diagnostics do not echo launch errors or claim acceptance", () => 
 	assert.ok(output.includes("No rollout or acceptance recorded"));
 });
 
-test("includes capability validation, real regression suites, types, lint and a non-deploying edge bundle", () => {
+test("includes real regression suites, types, lint and a non-deploying edge bundle", () => {
 	const commands = releaseChecks.map(({ command, args }) =>
 		[command, ...args].join(" ")
 	);
 	for (const expected of [
-		"scripts/check-mcp-coverage.mjs",
-		"scripts/check-mcp-coverage.test.mjs",
 		"scripts/check-mcp-directory.mjs",
 		"scripts/check-mcp-directory.test.mjs",
 		"scripts/mcp-auth-prototype.test.mjs",

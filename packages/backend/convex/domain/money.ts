@@ -1,44 +1,32 @@
 import { ConvexError } from "convex/values";
-import {
-	CURRENCY_DECIMALS,
-	isSupportedCurrency,
-	type SupportedCurrency,
-} from "./currencies";
+import { CURRENCY_DECIMALS, type SupportedCurrency } from "./currencies";
 
-export interface MoneyInput {
-	amount: number;
-	currency?: string | null;
-}
-
-export interface VerifiedMoney {
+interface MoneyInput {
 	amount: number;
 	currency: SupportedCurrency;
 }
 
-// Missing identity is unknown, not the user's current preference or a USD default.
-export const verifyCurrency = (currency?: string | null): SupportedCurrency => {
-	if (currency === undefined || currency === null) {
-		throw new ConvexError("MONEY_CURRENCY_UNKNOWN");
-	}
-	if (!isSupportedCurrency(currency)) {
-		throw new ConvexError("MONEY_CURRENCY_UNSUPPORTED");
-	}
-	return currency;
-};
-
 const MAX_MINOR_UNITS = BigInt(Number.MAX_SAFE_INTEGER);
+const DECIMAL_BASE = BigInt(10);
 const NONZERO_DIGIT = /[1-9]/;
 
-// Parse the decimal representation rather than rounding binary floating-point cents.
+// Parse the canonical decimal representation rather than multiplying floats.
+const decimalParts = (amount: number) => {
+	const [decimal, exponentText] = Math.abs(amount).toString().split("e");
+	const [whole, fraction = ""] = decimal.split(".");
+	return {
+		digits: `${whole}${fraction}`,
+		scale: fraction.length - Number(exponentText ?? 0),
+	};
+};
+
 const minorUnits = (amount: number, currency: SupportedCurrency): bigint => {
 	if (!Number.isFinite(amount)) {
 		throw new ConvexError("MONEY_AMOUNT_INVALID");
 	}
-	const [decimal, exponentText] = Math.abs(amount).toString().split("e");
-	const [whole, fraction = ""] = decimal.split(".");
-	const exponent = Number(exponentText ?? 0);
-	const scale = CURRENCY_DECIMALS[currency] + exponent - fraction.length;
-	let digits = `${whole}${fraction}`;
+	const parts = decimalParts(amount);
+	const scale = CURRENCY_DECIMALS[currency] - parts.scale;
+	let { digits } = parts;
 	if (scale < 0) {
 		const removed = digits.slice(scale);
 		if (removed.length !== -scale || NONZERO_DIGIT.test(removed)) {
@@ -55,100 +43,85 @@ const minorUnits = (amount: number, currency: SupportedCurrency): bigint => {
 	return amount < 0 ? -units : units;
 };
 
-export const verifyMoney = (input: MoneyInput): VerifiedMoney => {
-	const currency = verifyCurrency(input.currency);
-	minorUnits(input.amount, currency);
-	return { amount: input.amount, currency };
+export const verifyMoney = (input: MoneyInput): MoneyInput => {
+	minorUnits(input.amount, input.currency);
+	return input;
 };
 
-export const sumMoneyByCurrency = (
-	inputs: readonly MoneyInput[]
-): VerifiedMoney[] => {
-	const totals = new Map<SupportedCurrency, bigint>();
-	for (const input of inputs) {
-		const currency = verifyCurrency(input.currency);
-		const total =
-			(totals.get(currency) ?? BigInt(0)) + minorUnits(input.amount, currency);
-		if (total > MAX_MINOR_UNITS || total < -MAX_MINOR_UNITS) {
-			throw new ConvexError("MONEY_AMOUNT_UNSAFE");
+const assertStoredAmount = (amount: number): void => {
+	if (!Number.isFinite(amount) || Math.abs(amount) > Number.MAX_SAFE_INTEGER) {
+		throw new ConvexError("MONEY_AMOUNT_UNSAFE");
+	}
+};
+
+const READ_DECIMALS = 6;
+
+const decimalSum = (amounts: readonly number[]) => {
+	let scale = READ_DECIMALS;
+	let total = BigInt(0);
+	for (const amount of amounts) {
+		assertStoredAmount(amount);
+		const { digits, scale: amountScale } = decimalParts(amount);
+		if (amountScale > scale) {
+			total *= DECIMAL_BASE ** BigInt(amountScale - scale);
+			scale = amountScale;
 		}
-		totals.set(currency, total);
+		const units = BigInt(digits) * DECIMAL_BASE ** BigInt(scale - amountScale);
+		total += amount < 0 ? -units : units;
 	}
-	return Array.from(totals, ([currency, total]) => {
-		const amount = Number(total) / 10 ** CURRENCY_DECIMALS[currency];
-		if (minorUnits(amount, currency) !== total) {
-			throw new ConvexError("MONEY_AMOUNT_UNSAFE");
+	const magnitude = total < 0 ? -total : total;
+	if (magnitude > MAX_MINOR_UNITS * DECIMAL_BASE ** BigInt(scale)) {
+		throw new ConvexError("MONEY_AMOUNT_UNSAFE");
+	}
+	return { magnitude, scale, total };
+};
+
+const roundToReadUnits = ({
+	magnitude,
+	scale,
+	total,
+}: ReturnType<typeof decimalSum>): bigint => {
+	const divisor = DECIMAL_BASE ** BigInt(scale - READ_DECIMALS);
+	const rounded = (magnitude + divisor / BigInt(2)) / divisor;
+	return total < 0 ? -rounded : rounded;
+};
+
+/** Sum saved decimals without float drift, then clean legacy tails for presentation. */
+export const sumStoredAmounts = (amounts: readonly number[]): number =>
+	Number(`${roundToReadUnits(decimalSum(amounts))}e-${READ_DECIMALS}`);
+
+export const readStoredAmount = (amount: number): number =>
+	Object.is(amount, -0) ? amount : sumStoredAmounts([amount]);
+
+/** Preserve legacy precision, removing only tails within one floating-point rounding step. */
+export const sumLedgerAmounts = (amounts: readonly number[]): number => {
+	const exact = decimalSum(
+		amounts.map((amount) => {
+			const rounded = readStoredAmount(amount);
+			return Math.abs(amount - rounded) <= Math.abs(amount) * Number.EPSILON
+				? rounded
+				: amount;
+		})
+	);
+	const result = Number(`${exact.total}e-${exact.scale}`);
+	// Large balances can't hold cents exactly; refuse rather than save a wrong one.
+	if (roundToReadUnits(decimalSum([result])) !== roundToReadUnits(exact)) {
+		throw new ConvexError("MONEY_AMOUNT_UNSAFE");
+	}
+	return result;
+};
+
+/** Native writes retain ordinary arithmetic when legacy values exceed MCP's bounds. */
+export const sumNativeAmounts = (amounts: readonly number[]): number => {
+	try {
+		return sumLedgerAmounts(amounts);
+	} catch (error) {
+		if (
+			!(error instanceof ConvexError) ||
+			error.data !== "MONEY_AMOUNT_UNSAFE"
+		) {
+			throw error;
 		}
-		return { amount, currency };
-	}).sort((left, right) => left.currency.localeCompare(right.currency));
-};
-
-export const sumMoney = (
-	inputs: readonly MoneyInput[]
-): VerifiedMoney | undefined => {
-	const totals = sumMoneyByCurrency(inputs);
-	if (totals.length > 1) {
-		throw new ConvexError("MONEY_CURRENCY_MISMATCH");
+		return amounts.reduce((total, amount) => total + amount, 0);
 	}
-	return totals[0];
 };
-
-/** Arithmetic after source-record currency verification; empty derived groups have no unit. */
-export const sumDerivedAmounts = (
-	amounts: readonly number[],
-	currency: SupportedCurrency | undefined
-): number => {
-	if (currency === undefined && amounts.every((amount) => amount === 0)) {
-		return 0;
-	}
-	return sumMoney(amounts.map((amount) => ({ amount, currency })))?.amount ?? 0;
-};
-
-export const assertCompatibleCurrency = (
-	source: string | null | undefined,
-	destination: string | null | undefined
-): SupportedCurrency => {
-	const currency = verifyCurrency(source);
-	if (currency !== verifyCurrency(destination)) {
-		throw new ConvexError("MONEY_CURRENCY_MISMATCH");
-	}
-	return currency;
-};
-
-export const snapshotPlan = (
-	amount: number | undefined,
-	currency: string | undefined
-): SupportedCurrency | undefined => {
-	if (amount === undefined) {
-		return undefined;
-	}
-	if (amount < 0) {
-		throw new ConvexError("INVALID_PLANNED_AMOUNT");
-	}
-	return verifyMoney({ amount, currency }).currency;
-};
-
-// Existing scalar reports cannot represent mixed currencies. Fail closed before deriving.
-export const verifyMonetaryDerivation = (
-	expenses: readonly { amount: number; currencySnapshot?: string }[],
-	categories: readonly {
-		plannedAmount?: number;
-		planCurrencySnapshot?: string;
-	}[] = []
-): SupportedCurrency | undefined =>
-	sumMoney([
-		...expenses.map((expense) => ({
-			amount: expense.amount,
-			currency: expense.currencySnapshot,
-		})),
-		...categories.flatMap((category) =>
-			category.plannedAmount === undefined
-				? []
-				: [
-						{
-							amount: category.plannedAmount,
-							currency: category.planCurrencySnapshot,
-						},
-					]
-		),
-	])?.currency;

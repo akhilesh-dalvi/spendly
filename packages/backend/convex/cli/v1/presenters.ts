@@ -2,7 +2,7 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { resolveAccountTypeMetadata } from "../../accountTypeHelpers";
-import { normalizeCurrencyCode } from "../../domain/accountOperations";
+import { resolvePreferredCurrency } from "../../domain/currencies";
 import type { PreparedExpenseCreate } from "../../domain/expenseOperations";
 import { getRevision, INITIAL_REVISION } from "../../domain/revisions";
 
@@ -38,7 +38,7 @@ export const presentAccount = async (
 			name: type.accountTypeName,
 		},
 		createdAt: timestamp(account.createdAt),
-		currency: normalizeCurrencyCode(user.currency) ?? "USD",
+		currency: resolvePreferredCurrency(user.currency),
 		currentBalance: account.currentBalance,
 		id: account._id,
 		isArchived: account.isArchived ?? false,
@@ -67,7 +67,7 @@ export const presentExpense = async (
 	const accountType = account
 		? await resolveAccountTypeMetadata(ctx, account.accountTypeId, user._id)
 		: null;
-	const currency = normalizeCurrencyCode(user.currency) ?? "USD";
+	const currency = resolvePreferredCurrency(user.currency);
 	return {
 		account:
 			account && accountType

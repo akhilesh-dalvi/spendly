@@ -3,15 +3,11 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import {
-	checkCycleOverlap,
-	deleteCycleMoneyConfirmation,
-	getVerifiedCurrencySnapshot,
-	validateCycleOwnership,
-} from "../helpers";
+import { checkCycleOverlap, validateCycleOwnership } from "../helpers";
 import { forEachSequential } from "../lib/async";
 import type { ActionSource } from "./actionSource";
 import { scheduleAnalyticsOutcome } from "./analyticsQueue";
+import { resolvePreferredCurrency } from "./currencies";
 import { validateLocalDate } from "./dates";
 import { fingerprintRequest } from "./idempotency";
 import { assertRevision, INITIAL_REVISION, nextRevision } from "./revisions";
@@ -114,6 +110,7 @@ const prepareCopiedCategories = async (
 		input
 	);
 	const user = await ctx.db.get(userId);
+	const currency = resolvePreferredCurrency(user?.currency);
 	const copied: Doc<"categories">[] = [];
 	await forEachSequential(
 		selected.sort(
@@ -130,16 +127,8 @@ const prepareCopiedCategories = async (
 				plannedAmount = overrides.get(category._id);
 			}
 			validatePlannedAmount(plannedAmount);
-			const preferredCurrency =
-				plannedAmount === undefined
-					? undefined
-					: getVerifiedCurrencySnapshot(user?.currency, [plannedAmount]);
-			const replacesPlan =
-				overrides.has(category._id) && plannedAmount !== category.plannedAmount;
 			const planCurrencySnapshot =
-				replacesPlan || category.planCurrencySnapshot === preferredCurrency
-					? preferredCurrency
-					: undefined;
+				plannedAmount === undefined ? undefined : currency;
 			copied.push({ ...category, planCurrencySnapshot, plannedAmount });
 		}
 	);
@@ -195,11 +184,13 @@ export const prepareCycleCreate = async (
 						isHidden: category.isHidden,
 						name: category.name,
 						order: category.order,
-						planCurrencySnapshot: category.planCurrencySnapshot,
 						plannedAmount: category.plannedAmount,
 						sourceCategoryId: category._id,
 					})),
 					copyFromCycleId: input.copyFromCycleId,
+					currency: copiedCategories.find(
+						(category) => category.plannedAmount !== null
+					)?.planCurrencySnapshot,
 				});
 	return {
 		categories,
@@ -316,11 +307,17 @@ export const prepareCycleDelete = async (
 			throw new ConvexError("CYCLE_HAS_EXPENSES");
 		}
 	});
-	const categorySnapshot = await fingerprintRequest(
-		categories.sort((left, right) =>
-			String(left._id).localeCompare(String(right._id))
+	const user = await ctx.db.get(userId);
+	const categorySnapshot = await fingerprintRequest({
+		categories: categories
+			.sort((left, right) => String(left._id).localeCompare(String(right._id)))
+			.map(({ planCurrencySnapshot: _unit, ...category }) => category),
+		currency: categories.some(
+			(category) => category.plannedAmount !== undefined
 		)
-	);
+			? resolvePreferredCurrency(user?.currency)
+			: undefined,
+	});
 	return { categories, categorySnapshot, cycle };
 };
 
@@ -329,7 +326,6 @@ export const commitCycleDelete = async (
 	user: Doc<"users">,
 	prepared: Awaited<ReturnType<typeof prepareCycleDelete>>
 ): Promise<void> => {
-	await deleteCycleMoneyConfirmation(ctx, prepared.cycle);
 	await forEachSequential(prepared.categories, async (category) => {
 		await ctx.db.delete(category._id);
 	});

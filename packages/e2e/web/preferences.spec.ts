@@ -88,6 +88,8 @@ test("currency and theme persist after reload on a narrow keyboard path @compati
 	);
 	await page.goto("/settings");
 	await page.getByRole("radio", { exact: true, name: "Light" }).press("Enter");
+	// The choice is saved once the page changes, after a short animation is ready.
+	await expect(page.locator("html")).toHaveClass(LIGHT_CLASS);
 	await page.reload();
 	await expect(page.locator("html")).toHaveClass(LIGHT_CLASS);
 });

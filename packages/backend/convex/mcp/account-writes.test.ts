@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
+import { internal } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
 import {
 	DEFAULT_ACCOUNT_TYPES,
@@ -9,6 +10,7 @@ import {
 } from "../accountTypeHelpers";
 import schema from "../schema";
 import { modules } from "../test.setup";
+import { accountReadRefs } from "./accountReads";
 import {
 	accountJsonBytes,
 	assertAccountProposalBudget,
@@ -117,7 +119,6 @@ const fixture = async () => {
 		const archivedAccountId = await ctx.db.insert("accounts", {
 			accountTypeId: archivedTypeId,
 			createdAt: Date.now(),
-			currency: "USD",
 			currentBalance: -2,
 			isArchived: true,
 			name: "Archived",
@@ -500,6 +501,7 @@ describe("account creation money, opening date and explicit default", () => {
 		"creates one signed opening entry for %s without liability guessing",
 		async (amount) => {
 			const f = await fixture();
+			await f.t.run(({ db }) => db.patch(f.userId, { currency: "EUR" }));
 			const p = await f.prepare({
 				...f.create,
 				accountTypeId: f.liabilityTypeId,
@@ -508,32 +510,47 @@ describe("account creation money, opening date and explicit default", () => {
 			expect(p.proposal.openingEntry).toMatchObject({
 				amount,
 				balanceAfter: amount,
+				currency: "EUR",
 				type: "opening_balance",
 			});
 			const c = await f.commit();
 			const state = await f.entities();
 			expect(c).toMatchObject({
+				proposal: { after: { currency: "EUR" } },
 				result: { changed: true, defaultChanged: false, revision: 1 },
 				state: "committed",
 			});
-			expect(
-				state.accounts.find((row) => row._id === c.result?.entityId)
-			).toMatchObject({
+			const account = state.accounts.find(
+				(row) => row._id === c.result?.entityId
+			);
+			expect(account).toMatchObject({
 				createdSource: "mcp",
-				currency: "USD",
 				currentBalance: amount,
 				lastModifiedSource: "mcp",
 				name: "New account",
 				revision: 1,
 				startingBalance: amount,
 			});
+			expect(account).not.toHaveProperty("currency");
+			expect(
+				await f.t.query(accountReadRefs.get, {
+					...f.credential,
+					accountId: c.result?.entityId ?? "",
+				})
+			).toMatchObject({ account: { currency: "EUR" } });
+			expect(
+				await f.t.mutation(
+					internal.cli.v1.maintenance.removeAccountCurrencies,
+					{}
+				)
+			).toMatchObject({ isDone: true, updated: 0 });
 			expect(state.ledger).toHaveLength(1);
 			expect(state.ledger[0]).toMatchObject({
 				_id: c.result?.openingLedgerId,
 				accountId: c.result?.entityId,
 				amount,
 				balanceAfter: amount,
-				currencySnapshot: "USD",
+				currencySnapshot: "EUR",
 				date: "2026-03-15",
 				source: "mcp",
 				type: "opening_balance",
@@ -553,6 +570,7 @@ describe("account creation money, opening date and explicit default", () => {
 		"rejects unsafe/inexact opening %s %s",
 		async (amount, currency, code) => {
 			const f = await fixture();
+			await f.t.run(({ db }) => db.patch(f.userId, { currency }));
 			const before = await f.entities();
 			await expect(
 				f.preflight({ ...f.create, currency, startingBalance: amount })
@@ -564,12 +582,15 @@ describe("account creation money, opening date and explicit default", () => {
 			expect((await f.records()).operations).toHaveLength(0);
 		}
 	);
-	it("accepts exact JPY safe-integer boundary and explicit currency without profile fallback", async () => {
+	it("accepts exact JPY safe-integer boundary only when JPY is the preference", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
 			await ctx.db.patch(f.userId, { currency: undefined });
 		});
-		await expect(f.preflight()).rejects.toThrow("MONEY_CURRENCY_UNKNOWN");
+		await expect(f.preflight({ ...f.create, currency: "JPY" })).rejects.toThrow(
+			"MONEY_CURRENCY_MISMATCH"
+		);
+		await f.t.run(({ db }) => db.patch(f.userId, { currency: "JPY" }));
 		await f.prepare({
 			...f.create,
 			currency: "JPY",
@@ -581,12 +602,12 @@ describe("account creation money, opening date and explicit default", () => {
 			state: "committed",
 		});
 	});
-	it("rejects unsupported saved currency; never silently chooses USD", async () => {
+	it("uses the USD default for an unsupported preference", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
-			await ctx.db.patch(f.userId, { currency: "usd" });
+			await ctx.db.patch(f.userId, { currency: "XXX" });
 		});
-		await expect(f.prepare()).rejects.toThrow("MONEY_CURRENCY_UNSUPPORTED");
+		expect((await f.prepare()).proposal.openingEntry?.currency).toBe("USD");
 	});
 	it.each(["2026-02-29", "2026-04-31", "2026-1-01", "2026-01-01T00:00:00Z"])(
 		"rejects non-real opening date %s",
@@ -683,8 +704,11 @@ describe("account creation money, opening date and explicit default", () => {
 });
 
 describe("account metadata/default and type writes", () => {
-	it("edits archived metadata while retaining an owned archived type; no financial rewrite", async () => {
+	it("edits an archived account with a legacy currency and retains its archived type", async () => {
 		const f = await fixture();
+		await f.t.run(({ db }) =>
+			db.patch(f.archivedAccountId, { currency: "EUR" })
+		);
 		await f.prepare(
 			f.update({
 				accountId: f.archivedAccountId,
@@ -697,7 +721,7 @@ describe("account metadata/default and type writes", () => {
 			state.accounts.find((row) => row._id === f.archivedAccountId)
 		).toMatchObject({
 			accountTypeId: f.archivedTypeId,
-			currency: "USD",
+			currency: "EUR",
 			currentBalance: -2,
 			isArchived: true,
 			name: "Renamed",
@@ -705,6 +729,21 @@ describe("account metadata/default and type writes", () => {
 			startingBalance: -2,
 		});
 		expect(state.ledger).toHaveLength(0);
+	});
+	it("commits a prepared edit after maintenance removes the legacy currency", async () => {
+		const f = await fixture();
+		await f.t.run(({ db }) => db.patch(f.accountId, { currency: "EUR" }));
+		await f.prepare(f.update());
+		expect(
+			await f.t.mutation(
+				internal.cli.v1.maintenance.removeAccountCurrencies,
+				{}
+			)
+		).toMatchObject({ updated: 1 });
+		expect((await f.commit()).state).toBe("committed");
+		const account = await f.t.run(({ db }) => db.get(f.accountId));
+		expect(account).toMatchObject({ name: "Renamed", revision: 2 });
+		expect(account).not.toHaveProperty("currency");
 	});
 	it("rejects newly assigned archived type on create/update and archived targets/types for default", async () => {
 		const f = await fixture();

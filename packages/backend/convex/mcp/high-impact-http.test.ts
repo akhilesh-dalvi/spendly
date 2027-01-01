@@ -766,6 +766,7 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 	});
 	it("records Cash at 1,000 INR with one backdated adjustment and recovers the same receipt", async () => {
 		const f = await fixture();
+		await f.web.mutation(api.users.updateCurrency, { currency: "INR" });
 		const accountId = await f.t.run(async (ctx) => {
 			const now = Date.now();
 			const cashId = await ctx.db.insert("accounts", {
@@ -977,6 +978,7 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 
 	it("records the approved 300 INR transfer once, with both ledger links and the chosen date and note", async () => {
 		const f = await fixture();
+		await f.web.mutation(api.users.updateCurrency, { currency: "INR" });
 		const client = await f.connect("high");
 		try {
 			const cashId = await openInrAccount(client, f.typeId, "Cash", 1000);
@@ -1348,83 +1350,88 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 	});
 	it.each([
 		{
-			caseName: "compatible Web adjustment",
-			currency: "USD",
+			caseName: "Web saves in the preferred currency",
+			delta: 0.5,
+			mode: "web",
 			newBalance: 0.8,
-			source: "web",
 		},
 		{
-			caseName: "sub-cent Web balance",
-			currency: undefined,
-			newBalance: 0.405,
-			source: "web",
+			caseName: "Web rejects a non-finite target",
+			error: "INVALID_BALANCE",
+			mode: "web",
+			newBalance: Number.POSITIVE_INFINITY,
 		},
 		{
-			caseName: "CLI adjustment under a different preference",
-			currency: undefined,
+			caseName: "CLI saves in the preferred currency",
+			delta: 0.5,
+			expectedPreferredCurrency: "EUR",
+			mode: "cli",
 			newBalance: 0.8,
-			source: "cli",
+		},
+		{
+			caseName: "CLI rejects an out-of-date preference",
+			error: "PREFERRED_CURRENCY_CONFLICT",
+			expectedPreferredCurrency: "USD",
+			mode: "cli",
+			newBalance: 0.8,
 		},
 	])(
-		"rejects stale reconciliation after a $caseName without inventing currency evidence",
-		async ({ currency, newBalance, source }) => {
+		"only a saved native adjustment changes the revision of the approved account: $caseName",
+		async ({ delta, error, expectedPreferredCurrency, mode, newBalance }) => {
 			const f = await fixture();
 			const client = await f.connect("high");
 			try {
-				const input = {
+				await f.web.mutation(api.users.updateCurrency, { currency: "EUR" });
+				const stale = await prepare(client, {
 					accountId: f.activeAccountId,
 					actualBalance: 0.6,
 					date: "2026-01-10",
 					expectedRevision: 1,
 					operation: "reconcile_account",
-				};
-				const stale = await prepare(client, input);
+				});
 				await f.approveOperation(stale.operationId);
 				const adjustment = {
 					accountId: f.activeAccountId,
 					date: "2026-01-11",
 					newBalance,
 				};
-				if (source === "web") {
-					await f.web.mutation(api.accounts.updateBalance, adjustment);
-				} else {
-					await f.web.mutation(api.users.updateCurrency, { currency: "EUR" });
-					await f.web.mutation(api.cli.v1.accounts.adjustBalance, {
-						...adjustment,
-						expectedPreferredCurrency: "EUR",
-						expectedRevision: 1,
-						idempotencyKey: "native-adjustment",
+				const adjust = () =>
+					mode === "web"
+						? f.web.mutation(api.accounts.updateBalance, adjustment)
+						: f.web.mutation(api.cli.v1.accounts.adjustBalance, {
+								...adjustment,
+								expectedPreferredCurrency,
+								expectedRevision: 1,
+								idempotencyKey: "native-adjustment",
+							});
+				if (error) {
+					await expect(adjust()).rejects.toThrow(error);
+					expect(
+						await f.web.query(api.accounts.listTransactions, {
+							accountId: f.activeAccountId,
+						})
+					).toEqual([]);
+					expect(await commit(client, stale.operationId)).toMatchObject({
+						state: "committed",
 					});
+					return;
 				}
+				await adjust();
 				expect(await commit(client, stale.operationId)).toMatchObject({
 					errorCode: "REVISION_CONFLICT",
 					state: "failed",
 				});
-				if (currency) {
-					const fresh = await prepare(client, {
-						...input,
-						expectedRevision: 2,
-					});
-					expect(fresh.proposal.balances).toMatchObject([
-						{ after: 0.6, before: 0.8, currency: "USD", delta: -0.2 },
-					]);
-				} else {
-					const fresh = await client.callTool({
-						arguments: { ...input, expectedRevision: 2 },
-						name: "spendly_prepare_high_impact_operation",
-					});
-					expect(fresh.isError).toBe(true);
-					expect(fresh.structuredContent).toMatchObject({
-						code: "MONEY_CURRENCY_UNKNOWN",
-					});
-				}
 				const ledger = await f.web.query(api.accounts.listTransactions, {
 					accountId: f.activeAccountId,
 				});
 				expect(ledger).toMatchObject([
-					{ balanceAfter: newBalance, source, type: "manual_adjustment" },
+					{
+						amount: delta,
+						balanceAfter: newBalance,
+						source: mode,
+						type: "manual_adjustment",
+					},
 				]);
-				expect(ledger[0]?.currencySnapshot).toBe(currency);
 			} finally {
 				await client.close();
 			}

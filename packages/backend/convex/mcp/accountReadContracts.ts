@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { verifyCurrency } from "../domain/money";
+import { isSupportedCurrency } from "../domain/currencies";
 import { cycleDateSchema } from "./cycleContracts";
 
 const id = z.string().min(1).max(200);
@@ -8,14 +8,7 @@ const name = z
 	.min(1)
 	.max(200)
 	.refine((value) => value.trim().length > 0);
-const currency = z.string().refine((value) => {
-	try {
-		verifyCurrency(value);
-		return true;
-	} catch {
-		return false;
-	}
-});
+const currency = z.string().refine(isSupportedCurrency);
 const rawText = z.string().max(200).nullable();
 const pageInput = {
 	cursor: z.string().min(1).max(8192).nullable().optional(),
@@ -93,10 +86,6 @@ export const accountTypeReferenceSchema = z.strictObject({
 	isArchived: z.boolean(),
 	name,
 });
-const moneyContext = {
-	currency: currency.nullable(),
-	moneyStatus: z.enum(["known", "unknown", "unsupported"]),
-};
 export const accountMetadataSchema = z.strictObject({
 	accountType: accountTypeReferenceSchema,
 	activeChoice: z
@@ -105,19 +94,17 @@ export const accountMetadataSchema = z.strictObject({
 			"False for archived accounts OR an archived type; existing joins remain visible."
 		),
 	balanceNature: nature,
-	id,
-	isArchived: z.boolean(),
-	isDefault: z.boolean(),
-	name,
-	storedCurrency: rawText,
-	...moneyContext,
-	currencySource: z.enum(["account_currency", "unknown"]),
+	currency,
 	currentBalance: z
 		.number()
 		.finite()
 		.describe(
 			"Current stored balance, not a date-filtered or historical balance. Raw signed value; no liability inversion."
 		),
+	id,
+	isArchived: z.boolean(),
+	isDefault: z.boolean(),
+	name,
 	openingBalance: z.number().finite(),
 	...audit,
 });
@@ -156,7 +143,7 @@ export const accountDetailSchema = z.strictObject({
 });
 const totals = z
 	.array(z.strictObject({ amount: z.number().finite(), currency }))
-	.max(8)
+	.max(1)
 	.nullable();
 export const accountBalancePageSchema = z.strictObject({
 	...accountPageSchema.shape,
@@ -166,19 +153,13 @@ export const accountBalancePageSchema = z.strictObject({
 			available: z.boolean(),
 			balanceKind: z.literal("current_not_historical"),
 			currentTotals: totals,
-			error: z
-				.enum([
-					"MONEY_CURRENCY_UNKNOWN",
-					"MONEY_CURRENCY_UNSUPPORTED",
-					"MONEY_AMOUNT_UNSAFE",
-				])
-				.nullable(),
+			error: z.literal("MONEY_AMOUNT_UNSAFE").nullable(),
 			fxConversions: z.literal(0),
 			openingTotals: totals,
 			scope: z.literal("matched_page_only"),
 		})
 		.describe(
-			"Exact separate currency groups, never FX or a full-history sum. Any unknown unit suppresses ALL totals."
+			"Totals in the preferred currency, never FX or a full-history sum. An out-of-range total suppresses both totals."
 		),
 });
 const linkedRef = z
@@ -199,11 +180,13 @@ export const accountLedgerEntrySchema = z.strictObject({
 			"Recorded historical balance-after; not today's current balance and not recalculated for backdating."
 		),
 	createdAt: z.number().finite().nonnegative(),
+	currency,
 	date: cycleDateSchema,
+	expense: linkedRef,
 	id,
 	note: z.string().max(2000).nullable(),
-	recordedCurrencySnapshot: rawText,
 	source,
+	transfer: linkedRef,
 	type: z.enum([
 		"opening_balance",
 		"expense",
@@ -211,10 +194,6 @@ export const accountLedgerEntrySchema = z.strictObject({
 		"transfer_in",
 		"transfer_out",
 	]),
-	...moneyContext,
-	currencySource: z.enum(["transaction_snapshot", "unknown"]),
-	expense: linkedRef,
-	transfer: linkedRef,
 });
 export const accountLedgerPageSchema = z.strictObject({
 	...coverage,

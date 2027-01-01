@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { verifyCurrency } from "../domain/money";
+import { CURRENCY_CODES } from "../domain/currencies";
 import { cycleDateSchema } from "./cycleContracts";
 
 const id = z.string().min(1).max(200);
@@ -9,15 +9,7 @@ const name = z
 	.max(200)
 	.refine((value) => value.trim().length > 0);
 const rawStyle = z.string().max(200).nullable();
-const rawCurrency = z.string().max(200).nullable();
-const currency = z.string().refine((value) => {
-	try {
-		verifyCurrency(value);
-		return true;
-	} catch {
-		return false;
-	}
-});
+const currency = z.enum(CURRENCY_CODES);
 const pageInput = {
 	cursor: z.string().min(1).max(8192).nullable().optional(),
 	limit: z
@@ -72,40 +64,23 @@ const audit = {
 		),
 	updatedAt: z.number().finite().nonnegative().nullable(),
 };
-export const categoryPlanSchema = z.strictObject({
+const categoryPlanSchema = z.strictObject({
 	amount: z.number().finite().nonnegative().nullable(),
-	available: z
-		.boolean()
-		.describe(
-			"Verified amount and snapshot unit; never the user's current preference."
-		),
-	currency: currency.nullable(),
-	currencySource: z.enum(["plan_snapshot", "unknown"]),
-	moneyStatus: z.enum(["known", "unknown", "unsupported", "unset"]),
+	currency,
 });
-export const categoryActualSchema = z
+const categoryActualSchema = z
 	.strictObject({
 		available: z.boolean(),
 		complete: z.literal(true),
-		error: z
-			.enum([
-				"NO_EXPENSES",
-				"MONEY_CURRENCY_UNKNOWN",
-				"MONEY_CURRENCY_UNSUPPORTED",
-				"MONEY_AMOUNT_UNSAFE",
-			])
-			.nullable(),
+		error: z.literal("MONEY_AMOUNT_UNSAFE").nullable(),
 		expenseCount: z.number().int().min(0).max(500),
 		scope: z.literal("category_all_expenses"),
-		totals: z
-			.array(
-				z.strictObject({ amount: z.number().finite().nonnegative(), currency })
-			)
-			.max(8)
+		total: z
+			.strictObject({ amount: z.number().finite().nonnegative(), currency })
 			.nullable(),
 	})
 	.describe(
-		"All linked expenses, at most 500; overflow fails closed. Unknown/unsupported units suppress ALL totals; an empty set has no guessed currency or zero amount. Currency groups are not FX conversion."
+		"All linked expenses in the preferred currency, at most 500; overflow fails closed."
 	);
 export const categoryMetadataSchema = z.strictObject({
 	categoryType: z.strictObject({ ...ref.shape, color: rawStyle }).nullable(),
@@ -116,9 +91,6 @@ export const categoryMetadataSchema = z.strictObject({
 	name,
 	order: z.number().finite(),
 	plan: categoryPlanSchema,
-	planCurrencySnapshot: rawCurrency.describe(
-		"Raw stored snapshot; unsupported legacy values are retained, not relabeled."
-	),
 	plannedAmount: z.number().finite().nonnegative().nullable(),
 	usage: categoryActualSchema,
 	...audit,

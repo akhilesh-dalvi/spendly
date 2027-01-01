@@ -697,7 +697,7 @@ describe("F028 native writers invalidate previews without losing compatible hist
 		}
 	);
 	it.each(["web", "cli"])(
-		"does not reuse units invalidated by a native %s amount edit under another preference",
+		"continues editing after a native %s amount edit under another preference",
 		async (surface) => {
 			const f = await fixture();
 			await f.t.run(async (ctx) => {
@@ -718,29 +718,31 @@ describe("F028 native writers invalidate previews without losing compatible hist
 				});
 			}
 			const native = await f.snapshot();
-			expect(native.expense?.currencySnapshot).toBeUndefined();
+			expect(native.expense?.currencySnapshot).toBe("USD");
 			expect(
 				native.accounts.find((row) => row._id === f.accountId)?.currency
-			).toBeUndefined();
+			).toBe("INR");
 			expect(native.ledger.map((row) => row.currencySnapshot)).toEqual([
 				"INR",
-				undefined,
+				"USD",
 			]);
-			await expect(f.prepare({ expectedRevision: 2 })).rejects.toThrow(
-				"MONEY_CURRENCY_UNKNOWN"
-			);
-			expect(await f.snapshot()).toEqual(native);
-			expect(await f.records()).toEqual({ audits: [], operations: [] });
 			await f.prepare({
-				amount: undefined,
 				expectedRevision: 2,
-				note: "Metadata only",
 			});
-			expect(await f.commit()).toMatchObject({ state: "committed" });
+			expect(await f.snapshot()).toEqual(native);
+			await f.prepare(
+				{
+					amount: undefined,
+					expectedRevision: 2,
+					note: "Metadata only",
+				},
+				1
+			);
+			expect(await f.commit(1)).toMatchObject({ state: "committed" });
 			const after = await f.snapshot();
 			expect(after.accounts).toEqual(native.accounts);
 			expect(after.ledger).toEqual(native.ledger);
-			expect(after.expense?.currencySnapshot).toBeUndefined();
+			expect(after.expense?.currencySnapshot).toBe("USD");
 		}
 	);
 });
@@ -856,30 +858,32 @@ describe("F028 exact edit authority and new assignment guards", () => {
 		}
 	);
 	it.each([
-		["unknown", "MONEY_CURRENCY_UNKNOWN"],
-		["mismatch", "MONEY_CURRENCY_MISMATCH"],
-		["precision", "MONEY_PRECISION_INVALID"],
+		"missing saved currency",
+		"different saved currency",
+		"fractional balance",
 	])(
-		"rejects %s destination money without applying the old-account refund",
-		async (defect, code) => {
+		"previews a refund and debit when the destination has a %s",
+		async (defect) => {
 			const f = await fixture();
 			await f.t.run(async (ctx) => {
 				await ctx.db.patch(
 					f.otherAccountId,
-					defect === "precision"
+					defect === "fractional balance"
 						? { currentBalance: 5000.001 }
-						: { currency: defect === "unknown" ? undefined : "USD" }
+						: {
+								currency:
+									defect === "missing saved currency" ? undefined : "USD",
+							}
 				);
 			});
 			const before = await f.snapshot();
-			await expect(
-				f.prepare({
-					accountId: f.otherAccountId,
-					note: "Do not partially save",
-				})
-			).rejects.toThrow(code);
+			const prepared = await f.prepare({ accountId: f.otherAccountId });
+			expect(prepared.proposal.balances).toMatchObject([
+				{ currency: "INR", delta: 350 },
+				{ currency: "INR", delta: -300 },
+			]);
 			expect(await f.snapshot()).toEqual(before);
-			expect(await f.records()).toEqual({ audits: [], operations: [] });
+			expect(await f.commit()).toMatchObject({ state: "committed" });
 		}
 	);
 });

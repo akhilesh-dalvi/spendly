@@ -12,6 +12,7 @@ import {
 	type MutationCtx,
 	type QueryCtx,
 } from "../_generated/server";
+import { resolvePreferredCurrency } from "../domain/currencies";
 import { recordCycleCreation } from "../domain/cycleOperations";
 import { getRevision, INITIAL_REVISION } from "../domain/revisions";
 import { requireAccess } from "./access";
@@ -363,6 +364,7 @@ export const prepare = internalMutation({
 			expiresAt: now + OPERATION_RETENTION_MS,
 			noOp: null,
 			operationId: args.operationId,
+			preparedCurrency: resolvePreferredCurrency(user.currency),
 			result: null,
 			state: "prepared",
 			userId: user._id,
@@ -464,6 +466,11 @@ export const commit = internalMutation({
 		try {
 			if (operation.expiresAt <= now) {
 				reject("OPERATION_EXPIRED");
+			}
+			if (
+				operation.preparedCurrency !== resolvePreferredCurrency(user.currency)
+			) {
+				reject("PREFERRED_CURRENCY_CHANGED");
 			}
 			command = parseCommand(operation.command);
 			before = await validateLiveCommand(ctx, user._id, command);

@@ -61,7 +61,7 @@ export const accountWriteCommandSchema = z
 			currency: expenseCurrencySchema
 				.optional()
 				.describe(
-					"Explicit supported currency or verified saved profile unit; never a legacy fallback."
+					"Optional check: this must match the user's current Spendly currency."
 				),
 			date: cycleDateSchema
 				.optional()
@@ -127,8 +127,10 @@ export const accountWriteErrorCodeSchema = z.enum([
 	"DATA_INTEGRITY_ERROR",
 	"RESOURCE_LIMIT_EXCEEDED",
 	"OPERATION_EXPIRED",
+	"PREFERRED_CURRENCY_CHANGED",
 	"ACCOUNT_ARCHIVED",
 	"TIMEZONE_REQUIRED",
+	// Retained for recovery of receipts issued under the previous currency rule.
 	"MONEY_CURRENCY_UNKNOWN",
 	"MONEY_CURRENCY_UNSUPPORTED",
 	"MONEY_CURRENCY_MISMATCH",

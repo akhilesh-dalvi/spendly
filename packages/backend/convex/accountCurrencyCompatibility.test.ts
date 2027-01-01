@@ -78,38 +78,50 @@ describe("legacy writers and MCP recorded account currency", () => {
 	});
 
 	it.each(["web", "cli"] as const)(
-		"%s balance correction invalidates mismatched identity without changing arithmetic",
+		"%s adjusts in the preference despite a different saved currency",
 		async (source) => {
 			const { account, owner, test } = await setup();
 			await owner.mutation(api.users.updateCurrency, { currency: "EUR" });
+			const input = {
+				accountId: account._id,
+				date: "2026-09-02",
+				newBalance: 0.1,
+			};
 			if (source === "web") {
-				await owner.mutation(api.accounts.updateBalance, {
-					accountId: account._id,
-					date: "2026-09-02",
-					newBalance: 75,
-				});
+				await owner.mutation(api.accounts.updateBalance, input);
 			} else {
+				const reviewed = await owner.mutation(
+					api.cli.v1.accounts.previewBalanceAdjustment,
+					input
+				);
+				expect(reviewed).toMatchObject({
+					adjustment: -99.9,
+					currency: "EUR",
+					preferredCurrency: "EUR",
+					resultingBalance: 0.1,
+				});
 				const result = await owner.mutation(api.cli.v1.accounts.adjustBalance, {
-					accountId: account._id,
-					date: "2026-09-02",
+					...input,
+					expectedPreferredCurrency: reviewed.preferredCurrency,
 					expectedRevision: 1,
 					idempotencyKey: "currency-adjustment",
-					newBalance: 75,
 				});
-				expect(result.account).toMatchObject({
+				expect(result).toMatchObject({
+					account: { currency: "EUR", currentBalance: 0.1 },
+					adjustment: -99.9,
 					currency: "EUR",
-					currentBalance: 75,
+					resultingBalance: 0.1,
 				});
 			}
 			const stored = await test.run(
 				async (ctx) => await ctx.db.get(account._id)
 			);
 			expect(stored).toMatchObject({
-				currentBalance: 75,
+				currentBalance: 0.1,
 				lastModifiedSource: source,
 				revision: 2,
 			});
-			expect(stored?.currency).toBeUndefined();
+			expect(stored?.currency).toBe("USD");
 			const ledger = await owner.query(api.accounts.listTransactions, {
 				accountId: account._id,
 			});
@@ -117,12 +129,12 @@ describe("legacy writers and MCP recorded account currency", () => {
 				ledger.find((row) => row.type === "opening_balance")?.currencySnapshot
 			).toBe("USD");
 			const adjustment = ledger.find((row) => row.type === "manual_adjustment");
-			expect(adjustment).toMatchObject({ amount: -25, balanceAfter: 75 });
-			expect(adjustment?.currencySnapshot).toBeUndefined();
+			expect(adjustment).toMatchObject({ amount: -99.9, balanceAfter: 0.1 });
+			expect(adjustment?.currencySnapshot).toBe("EUR");
 		}
 	);
 
-	it("invalidates only the mismatched transfer side and preserves old ledger snapshots", async () => {
+	it("uses the preference for both transfer sides and leaves old history unchanged", async () => {
 		const { account, owner, test, type } = await setup();
 		await owner.mutation(api.users.updateCurrency, { currency: "EUR" });
 		const destination = await owner.mutation(api.accounts.create, {
@@ -147,13 +159,13 @@ describe("legacy writers and MCP recorded account currency", () => {
 					ctx.db.get(destination._id),
 				])
 		);
-		expect(from?.currency).toBeUndefined();
+		expect(from?.currency).toBe("USD");
 		expect(from?.currentBalance).toBe(90);
 		expect(to).toMatchObject({ currency: "EUR", currentBalance: 30 });
 		const ledger = await owner.query(api.accounts.listTransactions, {});
 		expect(
 			ledger.find((row) => row.type === "transfer_out")?.currencySnapshot
-		).toBeUndefined();
+		).toBe("EUR");
 		expect(
 			ledger.find((row) => row.type === "transfer_in")?.currencySnapshot
 		).toBe("EUR");
@@ -164,7 +176,7 @@ describe("legacy writers and MCP recorded account currency", () => {
 		).toBe("USD");
 	});
 
-	it("retains legacy expense refund behavior but does not infer its currency", async () => {
+	it("refunds a legacy expense in the preference without changing its starting balance", async () => {
 		const { account, owner, test, userId } = await setup();
 		const expenseId = await test.run(
 			async (ctx) =>
@@ -179,19 +191,19 @@ describe("legacy writers and MCP recorded account currency", () => {
 		await owner.mutation(api.expenses.remove, { id: expenseId });
 		const stored = await test.run(async (ctx) => await ctx.db.get(account._id));
 		expect(stored?.currentBalance).toBe(110);
-		expect(stored?.currency).toBeUndefined();
+		expect(stored?.currency).toBe("USD");
 		const ledger = await owner.query(api.accounts.listTransactions, {
 			accountId: account._id,
 		});
 		expect(
 			ledger.find((row) => row.expenseId === expenseId)?.currencySnapshot
-		).toBeUndefined();
+		).toBe("USD");
 		expect(
 			ledger.find((row) => row.type === "opening_balance")?.currencySnapshot
 		).toBe("USD");
 	});
 
-	it("does not relabel an expense correction after preferences change", async () => {
+	it("uses the preference for monetary corrections, not metadata-only edits", async () => {
 		const { account, owner, test } = await setup();
 		const expense = await owner.mutation(api.expenses.create, {
 			accountId: account._id,
@@ -210,14 +222,14 @@ describe("legacy writers and MCP recorded account currency", () => {
 			id: expense._id,
 		});
 		expect(correction.amount).toBe(12);
-		expect(correction.currencySnapshot).toBeUndefined();
+		expect(correction.currencySnapshot).toBe("EUR");
 		const stored = await test.run(async (ctx) => await ctx.db.get(account._id));
 		expect(stored?.currentBalance).toBe(88);
-		expect(stored?.currency).toBeUndefined();
+		expect(stored?.currency).toBe("USD");
 	});
 
 	it.each([undefined, "ZZZ", "USD"])(
-		"does not invent units or reject legacy precision for preference %s",
+		"uses USD for new inputs when the saved preference is %s",
 		async (currency) => {
 			const { owner, test, type, userId } = await setup();
 			await test.run(async (ctx) => await ctx.db.patch(userId, { currency }));
@@ -225,23 +237,23 @@ describe("legacy writers and MCP recorded account currency", () => {
 				accountTypeId: type._id,
 				date: "2026-09-01",
 				name: "Legacy precision",
-				startingBalance: 1.234,
+				startingBalance: 1.23,
 			});
 			const stored = await test.run(
 				async (ctx) => await ctx.db.get(account._id)
 			);
-			expect(stored?.currentBalance).toBe(1.234);
+			expect(stored?.currentBalance).toBe(1.23);
 			expect(stored?.currency).toBeUndefined();
 			const ledger = await owner.query(api.accounts.listTransactions, {
 				accountId: account._id,
 			});
-			expect(ledger[0]?.currencySnapshot).toBeUndefined();
+			expect(ledger[0]?.currencySnapshot).toBe("USD");
 			const expense = await owner.mutation(api.expenses.create, {
 				accountId: null,
-				amount: 0.123,
+				amount: 0.12,
 				date: "2026-09-01",
 			});
-			expect(expense.currencySnapshot).toBeUndefined();
+			expect(expense.currencySnapshot).toBe("USD");
 		}
 	);
 });

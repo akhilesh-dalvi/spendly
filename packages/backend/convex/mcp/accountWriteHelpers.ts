@@ -6,7 +6,7 @@ import {
 	MAX_ACCOUNT_TYPES_PER_USER,
 	normalizeAccountTypeName,
 } from "../accountTypeHelpers";
-import { verifyCurrency, verifyMoney } from "../domain/money";
+import { sumLedgerAmounts, verifyMoney } from "../domain/money";
 import { getRevision } from "../domain/revisions";
 import { accountTypeReferenceSchema } from "./accountReadContracts";
 import {
@@ -20,6 +20,7 @@ import {
 	accountWriteErrorCodeSchema,
 	accountWriteProposalSchema,
 } from "./accountWriteContracts";
+import { currencyForWrite, withoutSavedUnits } from "./currencyWrite";
 import { resolveDate } from "./dates";
 
 // Existing account list/dashboard bounds are 1,000; types share the ordinary 100-row cap.
@@ -120,17 +121,18 @@ const typeSnapshot = (type: Doc<"account_types">): AccountTypeSnapshot => ({
 	revision: revisionOf(type.revision),
 });
 const accountSnapshot = (
-	account: Doc<"accounts">
+	account: Doc<"accounts">,
+	currency: string
 ): Extract<AccountEntitySnapshot, { kind: "account" }> => ({
 	accountTypeId: account.accountTypeId,
-	currency: account.currency ?? null,
-	currentBalance: account.currentBalance,
+	currency,
+	currentBalance: sumLedgerAmounts([account.currentBalance]),
 	id: account._id,
 	isArchived: account.isArchived ?? false,
 	kind: "account",
 	name: account.name,
 	revision: revisionOf(account.revision),
-	startingBalance: account.startingBalance,
+	startingBalance: sumLedgerAmounts([account.startingBalance]),
 });
 const readableType = (type: Doc<"account_types">) => {
 	const reference = accountTypeReferenceSchema.safeParse({
@@ -213,7 +215,7 @@ const resolvePreviousDefault = async (
 	if (!type || type.userId !== user._id) {
 		return rejectAccountWrite("DATA_INTEGRITY_ERROR");
 	}
-	deps.push(account, type);
+	deps.push(withoutSavedUnits(account), type);
 	return account._id;
 };
 const emptyProposal = (
@@ -377,7 +379,7 @@ const resolveCreate = async (
 	// Capacity is rechecked at commit, not frozen as an entity dependency: distinct
 	// prepared account intentions may both succeed while there is room.
 	deps.push(type);
-	const currency = verifyCurrency(input.currency ?? user.currency);
+	const currency = currencyForWrite(user, input.currency);
 	const { amount } = verifyMoney({ amount: input.startingBalance, currency });
 	const date = resolveDate(input.date, user.timezone, now);
 	proposal.after = {
@@ -424,10 +426,10 @@ const resolveAccount = async (
 		user._id
 	);
 	readableType(oldType);
-	const before = accountSnapshot(account);
+	const before = accountSnapshot(account, currencyForWrite(user));
 	assertRevision(before.revision, input.expectedRevision);
 	const after = { ...before };
-	deps.push(account, oldType);
+	deps.push(withoutSavedUnits(account), oldType);
 	if (input.operation === "set_default_account") {
 		if (account.isArchived) {
 			return rejectAccountWrite("ACCOUNT_ARCHIVED");

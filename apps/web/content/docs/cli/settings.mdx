@@ -24,9 +24,9 @@ and confirm its fresh preview. An already-saved match makes no change.
 spendly settings set-currency EUR --interactive
 ```
 
-**This does not convert money.** All expenses, budgets, account balances, and
-ledger entries display in the new preferred currency. No stored amounts or
-ledger entries are rewritten.
+**The numbers stay the same.** Expenses, budgets, account balances, and ledger
+entries display in the new currency. Spendly does not convert amounts or rewrite
+existing records.
 
 ## Scripts and agents
 
@@ -54,9 +54,9 @@ not necessarily the current preference.
 Use the JSON dry run's `data.preferredCurrency` as
 `--if-preferred-currency <code>` for account creation, balance adjustments,
 transfers, expense add/edit/delete, and category creation with a planned amount.
-The preferred currency can differ from the transaction currency. Keep the
+The guard checks the currency shown when you reviewed the amount. Keep the
 command's other safety flags too. For account creation, see
-[Accounts](/docs/cli/accounts) for currency-mode and balance-nature guards.
+[Accounts](/docs/cli/accounts) for the balance-nature guard.
 
 Check the installed command's help before relying on these flags. If a needed
 guard or preview value is missing, update the CLI or complete the action in

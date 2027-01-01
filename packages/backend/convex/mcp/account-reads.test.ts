@@ -1,5 +1,6 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { modules } from "../test.setup";
@@ -25,7 +26,8 @@ import { accountReadsEnabled } from "./config";
 
 const RESOURCE = "https://account-read.convex.site/mcp";
 const DATE = "2026-03-01";
-const PRIVATE_FIELDS = /tokenHash|userId|email|INR|PRIVATE/u;
+const PRIVATE_FIELDS =
+	/tokenHash|userId|email|PRIVATE|storedCurrency|recordedCurrencySnapshot/u;
 const fixture = async () => {
 	vi.stubEnv("SPENDLY_MCP_RESOURCE_URL", RESOURCE);
 	vi.stubEnv("SPENDLY_WEB_URL", "https://spendly.test");
@@ -388,15 +390,13 @@ describe("account metadata and raw signed money", () => {
 		expect(accountDetailSchema.parse(result).account).toMatchObject({
 			balanceNature: "liability",
 			createdSource: "web",
-			currency: "USD",
-			currencySource: "account_currency",
+			currency: "INR",
 			currentBalance: -12.25,
 			isArchived: false,
 			isDefault: true,
 			lastModifiedSource: "mcp",
 			openingBalance: -10,
 			revision: 1,
-			storedCurrency: "USD",
 			updatedAt: 10,
 		});
 	});
@@ -420,57 +420,51 @@ describe("account metadata and raw signed money", () => {
 		}
 	);
 	it.each([undefined, "XYZ", "usd", " USD "])(
-		"does not infer account currency from preferences for %s",
+		"ignores an account's saved currency %s",
 		async (currency) => {
 			const f = await fixture();
-			await f.t.run(
-				async (ctx) => await ctx.db.patch(f.accountId, { currency })
-			);
-			const result = await f.t.query(accountReadRefs.get, {
+			await f.t.run((ctx) => ctx.db.patch(f.accountId, { currency }));
+			const { account } = await f.t.query(accountReadRefs.get, {
 				...f.credential,
 				accountId: f.accountId,
 			});
-			expect(result.account.currency).toBeNull();
-			expect(result.account.storedCurrency).toBe(currency ?? null);
-			expect(result.account.moneyStatus).toBe(
-				currency === undefined ? "unknown" : "unsupported"
-			);
+			expect(account).toMatchObject({
+				currency: "INR",
+				currentBalance: -12.25,
+			});
+		}
+	);
+	it.each([undefined, "XYZ", ""])(
+		"uses the USD default for unavailable or unsupported preferences (%s)",
+		async (currency) => {
+			const f = await fixture();
+			await f.t.run((ctx) => ctx.db.patch(f.userId, { currency }));
+			const { account } = await f.t.query(accountReadRefs.get, {
+				...f.credential,
+				accountId: f.accountId,
+			});
+			expect(account).toMatchObject({
+				currency: "USD",
+				currentBalance: -12.25,
+			});
 		}
 	);
 	it.each(["startingBalance", "currentBalance"] as const)(
-		"validates minor precision in %s",
+		"retains extra legacy decimals in %s",
 		async (field) => {
 			const f = await fixture();
-			await f.t.run(
-				async (ctx) => await ctx.db.patch(f.accountId, { [field]: 0.001 })
-			);
-			await expect(
-				f.t.query(accountReadRefs.get, {
-					...f.credential,
-					accountId: f.accountId,
-				})
-			).rejects.toThrow("MONEY_PRECISION_INVALID");
-		}
-	);
-	it("verifies JPY minor precision", async () => {
-		const f = await fixture();
-		await f.t.run(
-			async (ctx) =>
-				await ctx.db.patch(f.accountId, {
-					currency: "JPY",
-					currentBalance: -0.25,
-					startingBalance: 0,
-				})
-		);
-		await expect(
-			f.t.query(accountReadRefs.get, {
+			await f.t.run((ctx) => ctx.db.patch(f.accountId, { [field]: 0.001 }));
+			const { account } = await f.t.query(accountReadRefs.get, {
 				...f.credential,
 				accountId: f.accountId,
-			})
-		).rejects.toThrow("MONEY_PRECISION_INVALID");
-	});
+			});
+			expect(
+				account[field === "startingBalance" ? "openingBalance" : field]
+			).toBe(0.001);
+		}
+	);
 	it.each([Number.MAX_VALUE, Number.NaN, Number.POSITIVE_INFINITY])(
-		"rejects unsafe balances %s even for unknown units",
+		"rejects non-finite or unsafe balances %s even without a saved currency",
 		async (currentBalance) => {
 			const f = await fixture();
 			await f.t.run(
@@ -565,7 +559,7 @@ describe("account metadata and raw signed money", () => {
 });
 
 describe("page-scoped exact balance summaries", () => {
-	it("separates signed current/opening totals by currency without FX", async () => {
+	it("totals signed balances in the preference regardless of saved currency", async () => {
 		const f = await fixture();
 		await addAccount(f, { currentBalance: 0.25, startingBalance: 2 });
 		await addAccount(f, {
@@ -578,54 +572,86 @@ describe("page-scoped exact balance summaries", () => {
 			accountCount: 3,
 			available: true,
 			balanceKind: "current_not_historical",
-			currentTotals: [
-				{ amount: -4, currency: "EUR" },
-				{ amount: -12, currency: "USD" },
-			],
+			currentTotals: [{ amount: -16, currency: "INR" }],
 			error: null,
 			fxConversions: 0,
-			openingTotals: [
-				{ amount: 0, currency: "EUR" },
-				{ amount: -8, currency: "USD" },
-			],
+			openingTotals: [{ amount: -8, currency: "INR" }],
 			scope: "matched_page_only",
 		});
 		expect(result.globalFilteredCount).toBe(3);
 	});
 	it.each([undefined, "XYZ"])(
-		"suppresses ALL page totals when one unit is %s",
+		"includes balances whose saved currency is %s",
 		async (currency) => {
 			const f = await fixture();
-			await addAccount(f, { currency });
-			const result = await f.t.query(accountReadRefs.balances, f.credential);
-			expect(result.summary).toMatchObject({
+			await addAccount(f, {
+				currency,
+				currentBalance: 2.25,
+				startingBalance: 5,
+			});
+			const { summary } = await f.t.query(
+				accountReadRefs.balances,
+				f.credential
+			);
+			expect(summary).toMatchObject({
 				accountCount: 2,
-				available: false,
-				currentTotals: null,
-				error:
-					currency === undefined
-						? "MONEY_CURRENCY_UNKNOWN"
-						: "MONEY_CURRENCY_UNSUPPORTED",
-				openingTotals: null,
+				available: true,
+				currentTotals: [{ amount: -10, currency: "INR" }],
+				error: null,
+				openingTotals: [{ amount: -5, currency: "INR" }],
 			});
 		}
 	);
-	it("sums decimal cents exactly", async () => {
+	it("relabels fractional balances, ledger values and exact totals INR → JPY → INR without changing rows", async () => {
 		const f = await fixture();
-		await f.t.run(
-			async (ctx) =>
-				await ctx.db.patch(f.accountId, {
-					currentBalance: 0.1,
-					startingBalance: -0.1,
-				})
+		await f.t.run((ctx) =>
+			ctx.db.patch(f.accountId, {
+				currentBalance: 0.1 + 0.2,
+				startingBalance: -(0.1 + 0.2),
+			})
 		);
-		await addAccount(f, { currentBalance: 0.2, startingBalance: -0.2 });
-		expect(
-			(await f.t.query(accountReadRefs.balances, f.credential)).summary
-		).toMatchObject({
-			currentTotals: [{ amount: 0.3, currency: "USD" }],
-			openingTotals: [{ amount: -0.3, currency: "USD" }],
+		const other = await addAccount(f, {
+			currency: undefined,
+			currentBalance: 1,
+			startingBalance: -1,
 		});
+		const entry = await addLedger(f, {
+			amount: 12.345,
+			balanceAfter: 0.1 + 0.2,
+			currencySnapshot: "USD",
+		});
+		const native = f.t.withIdentity({ subject: "account-owner" });
+		const readStorage = () =>
+			f.t.run(
+				async ({ db }) =>
+					await Promise.all([db.get(f.accountId), db.get(other), db.get(entry)])
+			);
+		const before = await readStorage();
+		const ledgerInput = { ...f.credential, accountId: f.accountId };
+		const readMoney = () =>
+			Promise.all([
+				f.t.query(accountReadRefs.balances, f.credential),
+				f.t.query(accountReadRefs.ledger, ledgerInput),
+			]);
+		const initial = await readMoney();
+		await native.mutation(api.users.updateCurrency, { currency: "JPY" });
+		const [page, ledger] = await readMoney();
+		expect(page.summary).toMatchObject({
+			currentTotals: [{ amount: 1.3, currency: "JPY" }],
+			openingTotals: [{ amount: -1.3, currency: "JPY" }],
+		});
+		expect(page.accounts).toMatchObject([
+			{ currency: "JPY", currentBalance: 0.3, openingBalance: -0.3 },
+			{ currency: "JPY", currentBalance: 1, openingBalance: -1 },
+		]);
+		expect(ledger.entries[0]).toMatchObject({
+			amount: 12.345,
+			balanceAfter: 0.3,
+			currency: "JPY",
+		});
+		await native.mutation(api.users.updateCurrency, { currency: "INR" });
+		expect(await readMoney()).toEqual(initial);
+		expect(await readStorage()).toEqual(before);
 	});
 	it.each(["currentBalance", "startingBalance"] as const)(
 		"suppresses both totals if aggregate %s arithmetic is unsafe",
@@ -633,9 +659,9 @@ describe("page-scoped exact balance summaries", () => {
 			const f = await fixture();
 			await f.t.run(
 				async (ctx) =>
-					await ctx.db.patch(f.accountId, { [field]: 90_000_000_000_000 })
+					await ctx.db.patch(f.accountId, { [field]: 4_600_000_000_000_000 })
 			);
-			await addAccount(f, { [field]: 90_000_000_000_000 });
+			await addAccount(f, { [field]: 4_600_000_000_000_000 });
 			expect(
 				(await f.t.query(accountReadRefs.balances, f.credential)).summary
 			).toMatchObject({
@@ -738,7 +764,7 @@ describe("bounded account pagination and cursor isolation", () => {
 		expect(last.complete).toBe(true);
 		expect(last.globalFilteredCount).toBeNull();
 		expect(last.summary.currentTotals).toEqual([
-			{ amount: 11, currency: "USD" },
+			{ amount: 11, currency: "INR" },
 		]);
 	});
 	it.each([
@@ -841,7 +867,7 @@ describe("bounded account pagination and cursor isolation", () => {
 });
 
 describe("recorded ledger reads", () => {
-	it("preserves raw historical values and snapshots, never current account/preference units", async () => {
+	it("keeps historical numbers unchanged and labels all values with the preference", async () => {
 		const f = await fixture();
 		await addLedger(f, {
 			amount: -1,
@@ -868,37 +894,27 @@ describe("recorded ledger reads", () => {
 		expect(result.entries[0]).toMatchObject({
 			amount: -1,
 			balanceAfter: -50,
-			currency: "EUR",
-			currencySource: "transaction_snapshot",
+			currency: "INR",
 			note: "historical",
-			recordedCurrencySnapshot: "EUR",
 			source: "cli_agent",
 		});
 		expect(result.entries[1]).toMatchObject({
 			amount: 0,
 			balanceAfter: -49,
-			currency: null,
-			currencySource: "unknown",
-			moneyStatus: "unknown",
-			recordedCurrencySnapshot: null,
+			currency: "INR",
 		});
 	});
 	it.each(["amount", "balanceAfter"] as const)(
-		"validates %s precision against the transaction snapshot",
+		"keeps fractional %s with a zero-decimal preference",
 		async (field) => {
 			const f = await fixture();
-			await addLedger(f, {
-				amount: 0,
-				balanceAfter: 0,
-				currencySnapshot: "JPY",
-				[field]: -0.25,
+			await f.t.run((ctx) => ctx.db.patch(f.userId, { currency: "JPY" }));
+			await addLedger(f, { [field]: -0.25 });
+			const { entries } = await f.t.query(accountReadRefs.ledger, {
+				...f.credential,
+				accountId: f.accountId,
 			});
-			await expect(
-				f.t.query(accountReadRefs.ledger, {
-					...f.credential,
-					accountId: f.accountId,
-				})
-			).rejects.toThrow("MONEY_PRECISION_INVALID");
+			expect(entries[0]).toMatchObject({ [field]: -0.25, currency: "JPY" });
 		}
 	);
 	it.each(["amount", "balanceAfter"] as const)(
@@ -917,7 +933,7 @@ describe("recorded ledger reads", () => {
 			).rejects.toThrow("MONEY_AMOUNT_UNSAFE");
 		}
 	);
-	it("keeps unsupported snapshot raw without inventing a unit", async () => {
+	it("ignores an unsupported ledger snapshot", async () => {
 		const f = await fixture();
 		await addLedger(f, { currencySnapshot: "XYZ" });
 		expect(
@@ -928,9 +944,7 @@ describe("recorded ledger reads", () => {
 				})
 			).entries[0]
 		).toMatchObject({
-			currency: null,
-			moneyStatus: "unsupported",
-			recordedCurrencySnapshot: "XYZ",
+			currency: "INR",
 		});
 	});
 	it("uses real date [from,to) filtering within the owned account boundary", async () => {

@@ -1,5 +1,5 @@
 import type { Doc } from "../_generated/dataModel";
-import { sumMoney, verifyCurrency, verifyMoney } from "../domain/money";
+import { sumLedgerAmounts } from "../domain/money";
 import type {
 	CategoryEntitySnapshot,
 	CategoryWriteCommand,
@@ -13,6 +13,7 @@ import {
 	rejectCategoryWrite,
 	validateCategoryCycle,
 } from "./categoryWriteReferences";
+import { currencyForWrite, withoutSavedUnits } from "./currencyWrite";
 import { cycleDateSchema } from "./cycleContracts";
 
 export const MAX_CATEGORY_ACTUAL_EXPENSES = 1000;
@@ -92,32 +93,19 @@ export const resolveCategoryActual = async (
 			return rejectCategoryWrite("MONEY_AMOUNT_INVALID");
 		}
 	}
-	const actual = sumMoney(
-		expenses.map((expense) => ({
-			amount: expense.amount,
-			currency: expense.currencySnapshot,
-		}))
+	const currency = currencyForWrite(user, input.currency);
+	const amount = sumLedgerAmounts(expenses.map((expense) => expense.amount));
+	dependencies.push(
+		withoutSavedUnits(source),
+		sourceCycle,
+		sourceType,
+		previous,
+		expenses.map(withoutSavedUnits)
 	);
-	// An empty history cannot establish a unit, including when an old plan exists.
-	if (!actual) {
-		return rejectCategoryWrite("MONEY_CURRENCY_UNKNOWN");
-	}
-	const destinationCurrency =
-		destination.plannedAmount === null
-			? verifyCurrency(input.currency ?? user.currency)
-			: verifyCurrency(destination.planCurrencySnapshot);
-	if (
-		actual.currency !== destinationCurrency ||
-		(input.currency !== undefined && input.currency !== destinationCurrency)
-	) {
-		return rejectCategoryWrite("MONEY_CURRENCY_MISMATCH");
-	}
-	verifyMoney({ amount: actual.amount, currency: actual.currency });
-	dependencies.push(source, sourceCycle, sourceType, previous, expenses);
 	return {
-		amount: actual.amount,
+		amount,
 		category: categoryReference(source),
-		currency: actual.currency,
+		currency,
 		cycle: categoryCycleReference(sourceCycle),
 	};
 };

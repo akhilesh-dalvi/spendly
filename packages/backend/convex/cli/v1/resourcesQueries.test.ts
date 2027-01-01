@@ -1894,12 +1894,9 @@ describe("standalone CLI category editing", () => {
 	])(
 		"repairs a stored $before plan through a guarded edit",
 		async ({ before, repair, stored }) => {
-			const { categoryId, owner } = await editFixture();
-			const storeLegacyPlan = async (plannedAmount: number) =>
-				await owner.mutation(api.categories.update, {
-					id: categoryId,
-					plannedAmount,
-				});
+			const { categoryId, owner, test } = await editFixture();
+			const storeLegacyPlan = (plannedAmount: number) =>
+				test.run(({ db }) => db.patch(categoryId, { plannedAmount }));
 			await storeLegacyPlan(stored);
 			const input = { categoryId, plannedAmount: repair };
 			const preview = await owner.query(

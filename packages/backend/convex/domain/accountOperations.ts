@@ -5,17 +5,14 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { validateActiveAccountType } from "../accountTypeHelpers";
 import {
 	applyAccountBalanceChange,
-	getVerifiedCurrencySnapshot,
 	validateAccountOwnership,
 } from "../helpers";
 import type { ActionSource } from "./actionSource";
 import { scheduleAnalyticsOutcome } from "./analyticsQueue";
+import { resolvePreferredCurrency } from "./currencies";
 import { resolveLocalDate } from "./dates";
-import { sumDerivedAmounts } from "./money";
+import { sumNativeAmounts } from "./money";
 import { assertRevision, INITIAL_REVISION, nextRevision } from "./revisions";
-
-export const normalizeCurrencyCode = (currency?: string): string | undefined =>
-	currency?.trim().toUpperCase() || undefined;
 
 // Also project clean account documents during the schema migration bridge.
 export const withoutStoredAccountCurrency = (account: Doc<"accounts">) => {
@@ -102,9 +99,7 @@ export const commitAccountCreate = async (
 	openingTransaction: Doc<"account_transactions">;
 }> => {
 	const now = options.now ?? Date.now();
-	const currencySnapshot = getVerifiedCurrencySnapshot(options.user.currency, [
-		options.prepared.startingBalance,
-	]);
+	const currencySnapshot = resolvePreferredCurrency(options.user.currency);
 	const accountId = await ctx.db.insert("accounts", {
 		accountTypeId: options.prepared.accountType._id,
 		createdAt: now,
@@ -213,12 +208,15 @@ export const commitAccountUpdate = async (
 ): Promise<Doc<"accounts">> => {
 	const { source, ...prepareOptions } = options;
 	const prepared = await prepareAccountUpdate(ctx, prepareOptions);
-	const {
-		_creationTime: _ignoredCreationTime,
-		_id,
-		...updates
-	} = prepared.after;
-	await ctx.db.patch(_id, { ...updates, lastModifiedSource: source });
+	const { _id, accountTypeId, name, revision, updatedAt } = prepared.after;
+	// Do not copy legacy fields from the account into the metadata patch.
+	await ctx.db.patch(_id, {
+		accountTypeId,
+		lastModifiedSource: source,
+		name,
+		revision,
+		updatedAt,
+	});
 	const updated = await ctx.db.get(_id);
 	if (!updated) {
 		throw new ConvexError("ACCOUNT_NOT_FOUND");
@@ -382,29 +380,15 @@ export const prepareBalanceAdjustment = async (
 		);
 	}
 	assertFiniteAmount(options.newBalance, "INVALID_BALANCE");
-	let adjustment = options.newBalance - account.currentBalance;
-	const currencySnapshot = getVerifiedCurrencySnapshot(options.user.currency, [
-		account.currentBalance,
-		options.newBalance,
-	]);
-	if (currencySnapshot !== undefined && account.currency === currencySnapshot) {
-		try {
-			adjustment = sumDerivedAmounts(
-				[options.newBalance, -account.currentBalance],
-				currencySnapshot
-			);
-		} catch (error) {
-			if (!(error instanceof ConvexError)) {
-				throw error;
-			}
-			// A delta that is not exactly representable retains native behavior
-			// without making the new balance/entry verified MCP evidence.
-		}
-	}
+	const currency = resolvePreferredCurrency(options.user.currency);
+	// Even a rounding-only difference must converge to the explicit target.
+	const adjustment =
+		sumNativeAmounts([options.newBalance, -account.currentBalance]) ||
+		options.newBalance - account.currentBalance;
 	return {
 		account,
 		adjustment,
-		currency: normalizeCurrencyCode(options.user.currency) ?? "USD",
+		currency,
 		date: resolveLocalDate(options.date, options.now),
 		note: normalizeOptionalNote(options.note),
 		resultingBalance: options.newBalance,
@@ -427,6 +411,7 @@ export const commitBalanceAdjustment = async (
 			amount: prepared.adjustment,
 			date: prepared.date,
 			note: prepared.note,
+			resultingBalance: prepared.resultingBalance,
 			source,
 			type: "manual_adjustment",
 			userId: prepared.account.userId,
@@ -470,6 +455,7 @@ export const prepareTransfer = async (
 		throw new ConvexError("TRANSFER_SAME_ACCOUNT");
 	}
 	assertPositiveAmount(options.amount, "INVALID_TRANSFER_AMOUNT");
+	const currency = resolvePreferredCurrency(options.user.currency);
 	const [fromAccount, toAccount] = await Promise.all([
 		validateAccountOwnership(ctx, options.fromAccountId, options.user._id),
 		validateAccountOwnership(ctx, options.toAccountId, options.user._id),
@@ -493,7 +479,7 @@ export const prepareTransfer = async (
 	}
 	return {
 		amount: options.amount,
-		currency: normalizeCurrencyCode(options.user.currency) ?? "USD",
+		currency,
 		date: resolveLocalDate(options.date, options.now),
 		fromAccount,
 		note: normalizeOptionalNote(options.note),

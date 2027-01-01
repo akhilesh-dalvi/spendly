@@ -8,6 +8,7 @@ import { v } from "convex/values";
 import type { z } from "zod";
 import type { Doc } from "../_generated/dataModel";
 import { internalQuery, type QueryCtx } from "../_generated/server";
+import { resolvePreferredCurrency } from "../domain/currencies";
 import { type McpCredential, requireAccess } from "./access";
 import {
 	type AccountLedgerEntry,
@@ -91,6 +92,7 @@ const accountPage = async (
 	const matching = accountMatching(input);
 	const binding = await expenseCursorBinding([
 		"accounts",
+		resolvePreferredCurrency(user.currency),
 		operation,
 		matching,
 		input.accountTypeId ?? null,
@@ -114,6 +116,7 @@ const accountPage = async (
 		}
 	})();
 	const accounts: AccountMetadata[] = [];
+	const matched: Doc<"accounts">[] = [];
 	for (const row of page.page) {
 		// Validate ownership and joins before applying caller filters.
 		// biome-ignore lint/performance/noAwaitInLoops: Walk the bounded page in order and stop on the first invalid ownership join.
@@ -125,19 +128,23 @@ const accountPage = async (
 				input.accountTypeId === row.accountTypeId)
 		) {
 			accounts.push(account);
+			matched.push(row);
 		}
 	}
 	return {
-		accounts,
-		...matching,
-		...(await expenseScanCoverage(
-			page,
-			accounts.length,
-			cursor === null,
-			binding,
-			credential,
-			user._id
-		)),
+		matched,
+		page: {
+			accounts,
+			...matching,
+			...(await expenseScanCoverage(
+				page,
+				accounts.length,
+				cursor === null,
+				binding,
+				credential,
+				user._id
+			)),
+		},
 	};
 };
 export const list = internalQuery({
@@ -150,7 +157,7 @@ export const list = internalQuery({
 		);
 		return boundExpenseResult(
 			accountPageSchema,
-			await accountPage(ctx, user, args, input, "list")
+			(await accountPage(ctx, user, args, input, "list")).page
 		);
 	},
 });
@@ -181,10 +188,19 @@ export const balances = internalQuery({
 			accountBalanceInputSchema,
 			stripAccountCredentials(args)
 		);
-		const page = await accountPage(ctx, user, args, input, "balances");
+		const { matched, page } = await accountPage(
+			ctx,
+			user,
+			args,
+			input,
+			"balances"
+		);
 		return boundExpenseResult(accountBalancePageSchema, {
 			...page,
-			summary: accountPageSummary(page.accounts),
+			summary: accountPageSummary(
+				matched,
+				resolvePreferredCurrency(user.currency)
+			),
 		});
 	},
 });
@@ -221,6 +237,7 @@ export const ledger = internalQuery({
 		const metadata = await presentAccount(ctx, user, account);
 		const binding = await expenseCursorBinding([
 			"accounts.ledger",
+			resolvePreferredCurrency(user.currency),
 			account._id,
 			input.from ?? null,
 			input.to ?? null,
@@ -261,7 +278,7 @@ export const ledger = internalQuery({
 			// biome-ignore lint/performance/noAwaitInLoops: Validate each ledger row in order before admitting the page.
 			const entry = await presentAccountLedgerEntry(
 				ctx,
-				user._id,
+				user,
 				account._id,
 				row
 			);

@@ -247,6 +247,7 @@ export const highImpactApprovalViewSchema = z.strictObject({
 	approvalExpiresAt: timestamp.nullable(),
 	connectionName: z.string().min(1).max(200),
 	operationId: highImpactOperationIdSchema,
+	preparedCurrency: z.string().length(3).optional(),
 	preparedExpiresAt: timestamp,
 	proposal: highImpactProposalSchema,
 	snapshotHash: highImpactSnapshotHashSchema,

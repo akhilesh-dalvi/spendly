@@ -164,6 +164,7 @@ export const accountWriteTables = {
 		fingerprint: v.string(),
 		input: accountWriteCommandValidator,
 		operationId: v.string(),
+		preparedCurrency: v.optional(v.string()),
 		preparedFingerprint: v.string(),
 		profileFingerprint: v.string(),
 		proposal: accountWriteProposalValidator,

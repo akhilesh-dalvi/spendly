@@ -13,7 +13,7 @@
   before Web/docs and publish the CLI last. Use a new facade version for breaking
   contracts rather than removing a supported endpoint.
 - Never record tokens, authorization URLs, credentials or financial data in
-  release evidence. Use synthetic records only for explicitly approved smoke tests.
+  release evidence.
 
 ## Prepare and freeze
 
@@ -31,9 +31,8 @@
    configuration and the expired-capability cleanup cron when affected.
 4. Merge the reviewed source and wait for its successful `master` runs of
    [CLI release readiness](../.github/workflows/cli-ci.yml) and
-   [CLI macOS readiness](../.github/workflows/cli-macos.yml). If GitHub has no Mac
-   available, the macOS job is retried up to three times; after that, re-run the
-   failed job on the same run. A manually dispatched run does not count.
+   [CLI macOS readiness](../.github/workflows/cli-macos.yml). A manually
+   dispatched macOS run does not count; re-run the failed job instead.
    Dispatch [CLI release candidate](../.github/workflows/cli-release-candidate.yml)
    from `master`, supplying the exact package version.
 5. Retain the tarball, `SHA256SUMS` and `SOURCE_COMMIT` together. Verify the
@@ -45,11 +44,6 @@
    and prepare a new candidate/version. Do not repair a frozen artifact in place.
 
 ## GitHub release notes
-
-Use this template for every Spendly CLI GitHub Release. Keep the first screen
-focused on what users can do and whether the package is ready to install.
-Operational evidence belongs in workflow summaries and the candidate artifacts,
-not in the release notes.
 
 ```markdown
 # Spendly CLI v<VERSION>
@@ -89,44 +83,8 @@ For the staged release: `npm install --global spendly@next`.
 Docs: https://spendly.akhileshdalvi.com/docs/cli
 ```
 
-Rules:
-
-- Lead with feature and fix summaries; do not lead with workflow, candidate or
-  publication incidents.
-- Use complete sentences and bold feature names only when they aid scanning.
-- Omit sections that do not apply to the release.
-- Use only applicable headings: `New`, `Improved`, `Fixed`, `Security`,
-  `Breaking changes`, `Migration`, `Install`.
-- Prefer `Migration` over `Breaking changes` when users need commands or
-  configuration changes.
-- Include only changes that affect users, operators or contributors. Omit test
-  counts unless they answer a user-visible reliability concern.
-- Record source commit, tag, tarball, SHA-256 and workflow evidence in
-  `SHA256SUMS`, `SOURCE_COMMIT` and the workflow summaries.
-- Attach `spendly-<VERSION>.tgz`, `SHA256SUMS` and `SOURCE_COMMIT` from the exact
-  verified candidate to every GitHub Release, including prereleases.
-- On updates, preserve factual historical status. Edit prose and formatting only;
-  never move tags or rebuild published packages.
-
-## Remove stored account currency
-
-Do not deploy the strict account schema until the cleanup has completed in the
-same Convex deployment. Rehearse with synthetic data before any live rollout.
-
-1. Deploy a bridge build of the reviewed change with only
-   `currency: v.optional(v.string())` restored in the `accounts` table schema.
-   Keep schema validation on. The new backend reads the user's preference and
-   no longer accepts or writes an account currency.
-2. On that deployment, run the internal mutation
-   `cli/v1/maintenance:removeAccountCurrencies` with `{}`. Pass each returned
-   `continueCursor` as `cursor` to the next call until `isDone` is true. Record
-   aggregate `updated` counts only. The migration removes just the field; it
-   does not update balances, amounts, ledger entries or the preference.
-3. Repeat the scan from `{}` and verify every page reports `updated: 0`. If it
-   does not, stop rollout and check for stale code still writing account currency.
-4. Deploy the reviewed strict schema without the legacy field, then roll out
-   Web and CLI. Do not roll back to a backend that writes account currency.
-   Clients using removed per-account currency options must be updated.
+Keep only the headings that apply. Lead with what users can do, and leave out test
+counts, workflow details and release problems.
 
 ## Publish and promote
 
@@ -136,17 +94,8 @@ must identify `akhilesh-dalvi/spendly`, workflow `cli-publish.yml`, environment
 `cli-release`, with stage-publish permission only. Keep npm publishing access
 set to require 2FA and disallow tokens; routine releases need no `NPM_TOKEN`.
 
-1. Dispatch [CLI publish](../.github/workflows/cli-publish.yml) from `master`:
-
-   | Input | Value |
-   | --- | --- |
-   | `candidate_run` | Successful candidate workflow run ID |
-   | `source_commit` | Full reviewed SHA from `SOURCE_COMMIT` |
-   | `version` | Exact package version |
-   | `tarball` | Recorded `spendly-<VERSION>.tgz` filename |
-   | `sha256` | Lowercase hash from `SHA256SUMS` |
-   | `bootstrap` | `false`; first-publication bootstrap is historical only |
-
+1. Dispatch [CLI publish](../.github/workflows/cli-publish.yml) from `master`
+   with the run ID of the successful candidate.
 2. Approve only after reviewing the source and artifact identity. The workflow
    downloads and verifies the candidate without rebuilding, then uses npm OIDC
    to stage the unchanged tarball with the `next` tag.
@@ -161,6 +110,7 @@ set to require 2FA and disallow tokens; routine releases need no `NPM_TOKEN`.
    maintainer session with 2FA: `npm dist-tag add spendly@<VERSION> latest`.
    Verify `npm dist-tag ls spendly` and a clean default global installation.
    Promotion does not rebuild or republish the package.
+   Then mark the GitHub Release as the latest, not a pre-release.
 
 ## Recovery
 

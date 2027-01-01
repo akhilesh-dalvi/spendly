@@ -793,6 +793,7 @@ export const previewDelete = mutation({
 					createdAt: now,
 					expenseId: expense._id,
 					expiresAt,
+					preparedCurrency: getEffectivePreferredCurrency(user.currency),
 					revision,
 					userId: user._id,
 				}
@@ -849,6 +850,13 @@ export const remove = mutation({
 					if (confirmation.expiresAt <= now) {
 						throw new ConvexError("DELETION_CONFIRMATION_EXPIRED");
 					}
+					if (confirmation.preparedCurrency === undefined) {
+						throw new ConvexError("DELETION_CONFIRMATION_INVALID");
+					}
+					assertExpectedPreferredCurrency(
+						user.currency,
+						confirmation.preparedCurrency
+					);
 					const expense = await requireOwnedExpense(
 						ctx,
 						args.expenseId,

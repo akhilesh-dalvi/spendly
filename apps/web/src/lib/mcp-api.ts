@@ -52,7 +52,7 @@ export const getHighImpactApproval = makeFunctionReference<
 export const approveHighImpact = makeFunctionReference<
 	"mutation",
 	{ operationId: string; snapshotHash: string },
-	{ accepted: boolean }
+	{ accepted: boolean; currencyChanged?: boolean }
 >("mcp/highImpactApproval:approve");
 export const denyHighImpact = makeFunctionReference<
 	"mutation",

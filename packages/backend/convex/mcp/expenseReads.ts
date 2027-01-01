@@ -9,6 +9,7 @@ import { v } from "convex/values";
 import type { z } from "zod";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalQuery, type QueryCtx } from "../_generated/server";
+import { resolvePreferredCurrency } from "../domain/currencies";
 import { requireAccess } from "./access";
 import { expenseReadsEnabled, READ_SCOPE } from "./config";
 import { fail } from "./errors";
@@ -33,7 +34,7 @@ import {
 	decodeExpenseCursor,
 	expenseCursorBinding,
 	expenseCursorFailure,
-	expensePageTotals,
+	expensePageTotal,
 	expenseScanCoverage,
 	ownedExpenseEntity,
 	parseExpenseInput,
@@ -77,7 +78,6 @@ const matches = (row: Doc<"expenses">, input: ListInput) =>
 		(row.accountId ?? null) === input.accountId) &&
 	(input.fromDate === undefined || row.date >= input.fromDate) &&
 	(input.toDate === undefined || row.date < input.toDate) &&
-	(input.currency === undefined || row.currencySnapshot === input.currency) &&
 	(input.query === undefined ||
 		(row.spentOn ?? "")
 			.toLowerCase()
@@ -95,13 +95,9 @@ const scanExpenses = async (
 	const order = input.sort.endsWith("asc") ? "asc" : "desc";
 	try {
 		if (input.sort.startsWith("amount_")) {
-			// The equality unit is mandatory. The index orders amount, then date;
-			// never compare amounts across units or globally re-sort a scanned sample.
 			return await ctx.db
 				.query("expenses")
-				.withIndex("by_userId_currencySnapshot_amount", (q) =>
-					q.eq("userId", userId).eq("currencySnapshot", input.currency)
-				)
+				.withIndex("by_userId_amount", (q) => q.eq("userId", userId))
 				.order(order)
 				.paginate({ cursor, numItems: input.limit });
 		}
@@ -120,7 +116,6 @@ export const list = internalQuery({
 		...pagination,
 		accountId: optionalRef,
 		categoryId: optionalRef,
-		currency: v.optional(v.string()),
 		cycleId: optionalRef,
 		fromDate: v.optional(v.string()),
 		query: v.optional(v.string()),
@@ -144,11 +139,11 @@ export const list = internalQuery({
 		const input = parseExpenseInput(listExpensesSchema, raw);
 		await validateFilters(ctx, user._id, input);
 		const binding = await expenseCursorBinding([
-			"expenses.list",
+			"expenses.list.v3",
+			resolvePreferredCurrency(user.currency),
 			{
 				accountId: input.accountId,
 				categoryId: input.categoryId,
-				currency: input.currency,
 				cycleId: input.cycleId,
 				fromDate: input.fromDate,
 				query: normalizeQuery(input.query),
@@ -165,18 +160,21 @@ export const list = internalQuery({
 		);
 		const page = await scanExpenses(ctx, user._id, input, cursor);
 		const expenses: ExpenseMetadata[] = [];
+		const matchedAmounts: number[] = [];
+		const currency = resolvePreferredCurrency(user.currency);
 		for (const row of page.page) {
 			// Validate ALL scanned amounts, dates and stored joins before filtering.
 			// biome-ignore lint/performance/noAwaitInLoops: Validate the bounded scan in order before admitting filtered expense rows.
-			const expense = await presentExpense(ctx, user._id, row);
+			const expense = await presentExpense(ctx, user._id, row, currency);
 			if (matches(row, input)) {
 				expenses.push(expense);
+				matchedAmounts.push(row.amount);
 			}
 		}
 		return boundExpenseResult(expensePageSchema, {
 			expenses,
 			totalsScope: "page",
-			...expensePageTotals(expenses),
+			...expensePageTotal(matchedAmounts, currency),
 			...(await expenseScanCoverage(
 				page,
 				expenses.length,
@@ -205,7 +203,12 @@ export const get = internalQuery({
 			input.expenseId
 		);
 		return boundExpenseResult(expenseDetailSchema, {
-			expense: await presentExpense(ctx, user._id, row),
+			expense: await presentExpense(
+				ctx,
+				user._id,
+				row,
+				resolvePreferredCurrency(user.currency)
+			),
 		});
 	},
 });
@@ -245,6 +248,7 @@ export const choices = internalQuery({
 		const query = normalizeQuery(input.query);
 		const binding = await expenseCursorBinding([
 			"expenses.choices",
+			resolvePreferredCurrency(user.currency),
 			input.kind,
 			input.cycleId ?? null,
 			query,
@@ -272,9 +276,16 @@ export const choices = internalQuery({
 			return expenseCursorFailure(error, cursor);
 		}
 		const result: ExpenseChoice[] = [];
+		const currency = resolvePreferredCurrency(user.currency);
 		for (const row of page.page) {
 			// biome-ignore lint/performance/noAwaitInLoops: Validate each owned choice in order before applying filters.
-			const choice = await presentExpenseChoice(ctx, user._id, row, input.kind);
+			const choice = await presentExpenseChoice(
+				ctx,
+				user._id,
+				row,
+				input.kind,
+				currency
+			);
 			const name = choice.name.trim().toLowerCase();
 			const nameMatches =
 				query === null ||

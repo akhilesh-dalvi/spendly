@@ -103,7 +103,7 @@ const fixture = async () => {
 	});
 	const input = {
 		accountTypeId: wallet._id,
-		currency: "INR",
+		currency: "USD",
 		date: OPENED,
 		name: "Cash",
 		operation: "create_account",
@@ -220,7 +220,7 @@ afterEach(() => {
 });
 
 describe("creating accounts with a reviewed opening balance over local MCP HTTP", () => {
-	it("records Cash with 1,000 INR, keeps Savings as default, and recovers a dropped response by ID without another entry", async () => {
+	it("records Cash with 1,000 USD, keeps Savings as default, and recovers a dropped response by ID without another entry", async () => {
 		const f = await fixture();
 		const before = await f.readNativeState();
 		let dropResponse = false;
@@ -251,7 +251,7 @@ describe("creating accounts with a reviewed opening balance over local MCP HTTP"
 					proposal: {
 						after: {
 							accountTypeId: f.wallet._id,
-							currency: "INR",
+							currency: "USD",
 							currentBalance: 1000,
 							id: null,
 							isArchived: false,
@@ -266,7 +266,7 @@ describe("creating accounts with a reviewed opening balance over local MCP HTTP"
 						openingEntry: {
 							amount: 1000,
 							balanceAfter: 1000,
-							currency: "INR",
+							currency: "USD",
 							date: OPENED,
 							type: "opening_balance",
 						},
@@ -316,8 +316,7 @@ describe("creating accounts with a reviewed opening balance over local MCP HTTP"
 					name: "Wallet",
 				},
 				createdSource: "mcp",
-				currency: "INR",
-				currencySource: "account_currency",
+				currency: "USD",
 				currentBalance: 1000,
 				isDefault: false,
 				lastModifiedSource: "mcp",
@@ -331,8 +330,7 @@ describe("creating accounts with a reviewed opening balance over local MCP HTTP"
 						accountId: applied.accountId,
 						amount: 1000,
 						balanceAfter: 1000,
-						currency: "INR",
-						currencySource: "transaction_snapshot",
+						currency: "USD",
 						id: applied.openingId,
 						source: "mcp",
 						type: "opening_balance",
@@ -372,7 +370,7 @@ describe("creating accounts with a reviewed opening balance over local MCP HTTP"
 				_id: applied.openingId,
 				amount: 1000,
 				balanceAfter: 1000,
-				currencySnapshot: "INR",
+				currencySnapshot: "USD",
 				source: "mcp",
 				type: "opening_balance",
 			},
@@ -446,15 +444,14 @@ describe("creating accounts with a reviewed opening balance over local MCP HTTP"
 				);
 				expect(accounts).toMatchObject([
 					{
-						currency: null,
+						currency: "EUR",
 						currentBalance: 50,
 						id: existingId,
-						moneyStatus: "unknown",
 						name: "Cash",
 					},
 					{
 						balanceNature: "asset",
-						currency: "USD",
+						currency: "EUR",
 						currentBalance: -25.5,
 						id: applied.accountId,
 						name: "Cash",
@@ -462,7 +459,7 @@ describe("creating accounts with a reviewed opening balance over local MCP HTTP"
 					},
 				]);
 				expect((await getLedger(reader, existingId)).entries).toMatchObject([
-					{ amount: 50, currency: "USD", source: surface },
+					{ amount: 50, currency: "EUR", source: surface },
 				]);
 				expect(
 					(await getLedger(reader, applied.accountId)).entries
@@ -470,7 +467,7 @@ describe("creating accounts with a reviewed opening balance over local MCP HTTP"
 					{
 						amount: -25.5,
 						balanceAfter: -25.5,
-						currency: "USD",
+						currency: "EUR",
 						id: applied.openingId,
 						source: "mcp",
 					},
@@ -515,7 +512,10 @@ describe("creating accounts with a reviewed opening balance over local MCP HTTP"
 				const before = await f.readNativeState();
 				const rejected = await commit(client, reviewed.operationId);
 				expect(rejected).toMatchObject({
-					errorCode: "REVISION_CONFLICT",
+					errorCode:
+						change === "preference"
+							? "PREFERRED_CURRENCY_CHANGED"
+							: "REVISION_CONFLICT",
 					result: null,
 					state: "failed",
 				});

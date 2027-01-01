@@ -18,13 +18,13 @@ import {
 	commitAccountUpdate,
 	commitBalanceAdjustment,
 	commitTransfer,
-	normalizeCurrencyCode,
 	prepareAccountCreate,
 	prepareBalanceAdjustment,
 	prepareTransfer,
 	withoutStoredAccountCurrency,
 } from "./domain/accountOperations";
 import { actionSourceValidator } from "./domain/actionSource";
+import { resolvePreferredCurrency } from "./domain/currencies";
 import { getOtherAccounts } from "./domain/transferAccounts";
 import { getCurrentUser, validateAccountOwnership } from "./helpers";
 
@@ -171,7 +171,7 @@ export const getSummary = query({
 			.map((account) => ({
 				_id: account._id,
 				accountTypeId: account.accountTypeId,
-				currency: normalizeCurrencyCode(user.currency) ?? "USD",
+				currency: resolvePreferredCurrency(user.currency),
 				currentBalance: account.currentBalance,
 				isDefault: user.defaultAccountId === account._id,
 				name: account.name,
@@ -198,7 +198,12 @@ export const getSummary = query({
 			accountsOnboardingStatus: user.accountsOnboardingStatus,
 			hasMoreAccounts,
 			totals: activeAccounts.length
-				? [{ currency: normalizeCurrencyCode(user.currency) ?? "USD", total }]
+				? [
+						{
+							currency: resolvePreferredCurrency(user.currency),
+							total,
+						},
+					]
 				: [],
 		};
 	},

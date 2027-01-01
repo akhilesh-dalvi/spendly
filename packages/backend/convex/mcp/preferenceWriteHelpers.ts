@@ -1,7 +1,6 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
-import { verifyCurrency } from "../domain/money";
 import { requireMcpConfig } from "./config";
 import { validateTimezone } from "./dates";
 import {
@@ -117,7 +116,7 @@ export const resolvePreferences = (
 	};
 	const after = { ...before };
 	if (input.currency !== undefined) {
-		after.currency = verifyCurrency(input.currency);
+		after.currency = input.currency;
 	}
 	if (input.timezone === null) {
 		after.timezone = null;

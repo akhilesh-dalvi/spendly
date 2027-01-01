@@ -2,10 +2,9 @@
 
 ## Supported versions
 
-Security fixes cover `master` and the official hosted application. During
-initial-release verification, only the newest `0.x` CLI release on npm's `next`
-tag receives fixes. After promotion to `latest`, only the newest release there
-is supported. Older versions, forks, and third-party deployments are unsupported.
+Security fixes cover `master`, the official hosted application, and the newest CLI
+release on npm's `latest` tag. Older versions, forks, and third-party deployments
+are unsupported.
 
 ## Report privately
 

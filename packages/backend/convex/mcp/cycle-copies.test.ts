@@ -493,37 +493,26 @@ describe("cycle-copy monetary identity", () => {
 			categories.find((category) => category.name === "Travel")
 		).toMatchObject({ planCurrencySnapshot: "USD", plannedAmount: 0 });
 	});
-	it.each([
-		[undefined, 10, "MONEY_CURRENCY_UNKNOWN"],
-		["XXX", 10, "MONEY_CURRENCY_UNSUPPORTED"],
-		["EUR", 10, "MONEY_CURRENCY_MISMATCH"],
-		["USD", 0.001, "MONEY_PRECISION_INVALID"],
-		["USD", -1, "MONEY_AMOUNT_INVALID"],
-		["USD", Number.MAX_SAFE_INTEGER, "MONEY_AMOUNT_UNSAFE"],
-	] as const)(
-		"fails closed on copied source money %s/%s even with a replacement override",
-		async (currency, amount, error) => {
+	it.each([undefined, "XXX", "EUR", "USD"])(
+		"copies a fractional stored plan in JPY regardless of its saved currency %s",
+		async (planCurrencySnapshot) => {
 			const f = await fixture();
-			await f.t.run(async (ctx) => {
-				await ctx.db.patch(f.categoryId, {
-					planCurrencySnapshot: currency,
-					plannedAmount: amount,
+			await f.t.run(async ({ db }) => {
+				await db.patch(f.userId, { currency: "JPY" });
+				await db.patch(f.categoryId, {
+					planCurrencySnapshot,
+					plannedAmount: 12.345,
 				});
 			});
-			await expect(
-				f.prepare({
-					...f.input,
-					copyPlans: true,
-					overrides: [
-						{
-							currency: "USD",
-							plannedAmount: 0,
-							sourceCategoryId: f.categoryId,
-						},
-					],
-				})
-			).rejects.toThrow(error);
-			expect((await f.records()).operations).toHaveLength(0);
+			const p = await f.prepare({ ...f.input, copyPlans: true });
+			expect(p.proposal).toMatchObject({
+				categories: [
+					{ planCurrencySnapshot: "JPY", plannedAmount: 12.345 },
+					expect.anything(),
+				],
+				currency: "JPY",
+			});
+			expect((await f.commit()).state).toBe("committed");
 		}
 	);
 	it("ignores unknown unselected money; explicit new amounts can replace unknown source plans only with copyPlans false", async () => {
@@ -545,18 +534,16 @@ describe("cycle-copy monetary identity", () => {
 			cycleCopyReceiptSchema.parse(await f.commit()).proposal.categories[0]
 		).toMatchObject({ planCurrencySnapshot: "USD", plannedAmount: 10 });
 	});
-	it("requires verified destination identity, rejects mixed source units and override relabeling, and enforces exact new amount precision", async () => {
+	it("defaults to USD, validates explicit currencies and enforces precision for new overrides", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
 			await ctx.db.patch(f.userId, { currency: undefined });
 		});
-		await expect(f.preflight({ ...f.input, copyPlans: true })).rejects.toThrow(
-			"MONEY_CURRENCY_UNKNOWN"
-		);
+		expect(
+			(await f.preflight({ ...f.input, copyPlans: true })).proposal.currency
+		).toBe("USD");
 		await f.preflight({ ...f.input, copyPlans: true, currency: "USD" });
-		await expect(f.preflight({ ...f.input, currency: "USD" })).rejects.toThrow(
-			"INVALID_INPUT"
-		);
+		await f.preflight({ ...f.input, currency: "USD" });
 		await expect(
 			f.preflight({
 				...f.input,
@@ -566,6 +553,7 @@ describe("cycle-copy monetary identity", () => {
 				],
 			})
 		).rejects.toThrow("MONEY_CURRENCY_MISMATCH");
+		await f.t.run(({ db }) => db.patch(f.userId, { currency: "JPY" }));
 		await expect(
 			f.preflight({
 				...f.input,
@@ -579,9 +567,18 @@ describe("cycle-copy monetary identity", () => {
 				plannedAmount: 0,
 			});
 		});
-		await expect(
-			f.preflight({ ...f.input, copyPlans: true, currency: "USD" })
-		).rejects.toThrow("MONEY_CURRENCY_MISMATCH");
+		const preview = await f.preflight({
+			...f.input,
+			copyPlans: true,
+			currency: "JPY",
+		});
+		expect(preview.proposal.categories).toContainEqual(
+			expect.objectContaining({
+				planCurrencySnapshot: "JPY",
+				plannedAmount: 0,
+				sourceCategoryId: f.secondCategoryId,
+			})
+		);
 	});
 });
 
@@ -635,8 +632,14 @@ describe("cycle-copy reviewed snapshot and durable atomic recovery", () => {
 			const before = await f.entities();
 			const failed = await f.commit();
 			expect(failed.state).toBe("failed");
+			const errors = {
+				owner: "RESOURCE_NOT_FOUND",
+				profile: "PREFERRED_CURRENCY_CHANGED",
+			} as const;
 			expect(failed.errorCode).toBe(
-				change === "owner" ? "RESOURCE_NOT_FOUND" : "REVISION_CONFLICT"
+				change === "owner" || change === "profile"
+					? errors[change]
+					: "REVISION_CONFLICT"
 			);
 			expect(await f.entities()).toEqual(before);
 			expect(await f.commit()).toEqual(failed);
@@ -683,10 +686,9 @@ describe("cycle-copy reviewed snapshot and durable atomic recovery", () => {
 		await f.t.run(async (ctx) => {
 			await ctx.db.patch(f.userId, { currency: "EUR" });
 		});
-		await expect(f.prepare({ ...f.input, copyPlans: true })).rejects.toThrow(
-			"MONEY_CURRENCY_MISMATCH"
-		);
-		await f.prepare();
+		expect(
+			(await f.prepare({ ...f.input, copyPlans: true })).proposal.currency
+		).toBe("EUR");
 		await f.t.run(async (ctx) => {
 			await ctx.db.insert("expense_cycles", {
 				createdAt: 1,

@@ -69,7 +69,7 @@ const fixture = async () => {
 		const userId = await ctx.db.insert("users", {
 			clerkId: "owner",
 			createdAt: Date.now(),
-			currency: "JPY",
+			currency: "USD",
 			email: "owner@test.test",
 			timezone: "Asia/Tokyo",
 		});
@@ -598,8 +598,9 @@ describe("ten exact high-impact operations", () => {
 		});
 		expect(await f.entities()).toEqual(before);
 	});
-	it("transfers exact cents atomically with paired signed ledger and no liability conversion", async () => {
+	it("transfers exact cents with paired signed ledger despite different legacy currencies", async () => {
 		const f = await fixture();
+		await f.t.run(({ db }) => db.patch(f.otherAccountId, { currency: "EUR" }));
 		const result = await f.approveCommit(f.transfer(0.1));
 		const after = await f.entities();
 		expect(result.result?.transferId).toBeTruthy();
@@ -609,7 +610,7 @@ describe("ten exact high-impact operations", () => {
 		);
 		expect(
 			after.accounts.find((row) => row._id === f.otherAccountId)
-		).toMatchObject({ currentBalance: 5.1, revision: 2 });
+		).toMatchObject({ currency: "EUR", currentBalance: 5.1, revision: 2 });
 		expect(
 			after.ledger
 				.slice(1)
@@ -1047,19 +1048,21 @@ describe("fresh raw snapshots and fail-closed financial evidence", () => {
 		);
 		expect((await f.commit()).errorCode).toBe("REVISION_CONFLICT");
 	});
-	it("rejects assigned legacy debit evidence and unassigned unknown units rather than guessing a refund", async () => {
+	it("uses the preference for deletion; refunds only the debit that exists", async () => {
 		const f = await fixture();
 		await f.t.run(
 			async (ctx) =>
 				await ctx.db.patch(f.ledgerId, { currencySnapshot: undefined })
 		);
-		await expect(
-			f.prepare({
-				expectedRevision: 1,
-				expenseId: f.expenseId,
-				operation: "delete_expense",
-			})
-		).rejects.toThrow("MONEY_CURRENCY_UNKNOWN");
+		expect(
+			(
+				await f.prepare({
+					expectedRevision: 1,
+					expenseId: f.expenseId,
+					operation: "delete_expense",
+				})
+			).proposal.balances[0]
+		).toMatchObject({ currency: "USD", delta: 0.3 });
 		await f.t.run(async (ctx) => {
 			await ctx.db.patch(f.expenseId, {
 				accountId: undefined,
@@ -1067,13 +1070,18 @@ describe("fresh raw snapshots and fail-closed financial evidence", () => {
 			});
 			await ctx.db.delete(f.ledgerId);
 		});
-		await expect(
-			f.prepare({
-				expectedRevision: 1,
-				expenseId: f.expenseId,
-				operation: "delete_expense",
-			})
-		).rejects.toThrow("MONEY_CURRENCY_UNKNOWN");
+		expect(
+			(
+				await f.prepare(
+					{
+						expectedRevision: 1,
+						expenseId: f.expenseId,
+						operation: "delete_expense",
+					},
+					1
+				)
+			).proposal.balances
+		).toEqual([]);
 	});
 	it("allows a known-unit unassigned expense only with no outstanding debit", async () => {
 		const f = await fixture();
@@ -1160,7 +1168,20 @@ describe("fresh raw snapshots and fail-closed financial evidence", () => {
 			})
 		).rejects.toThrow("DATA_INTEGRITY_ERROR");
 	});
-	it("uses persisted units, rejects cross-currency/precision/inactive transfers and stale revisions", async () => {
+	it("refuses a transfer that would lose cents from the source balance without saving anything", async () => {
+		const f = await fixture();
+		await f.t.run(({ db }) =>
+			db.patch(f.accountId, { currentBalance: 90_000_000_000_000 })
+		);
+		const before = await f.entities();
+
+		await expect(f.prepare(f.transfer(0.01))).rejects.toThrow(
+			"MONEY_AMOUNT_UNSAFE"
+		);
+		expect(await f.operation()).toBeNull();
+		expect(await f.entities()).toEqual(before);
+	});
+	it("ignores saved currencies but rejects new precision, inactive accounts and stale revisions", async () => {
 		const f = await fixture();
 		await expect(f.prepare(f.transfer(0.001))).rejects.toThrow(
 			"MONEY_PRECISION_INVALID"
@@ -1168,16 +1189,18 @@ describe("fresh raw snapshots and fail-closed financial evidence", () => {
 		await f.t.run(
 			async (ctx) => await ctx.db.patch(f.otherAccountId, { currency: "EUR" })
 		);
-		await expect(f.prepare(f.transfer())).rejects.toThrow(
-			"MONEY_CURRENCY_MISMATCH"
-		);
+		expect((await f.prepare(f.transfer())).proposal.balances).toMatchObject([
+			{ currency: "USD" },
+			{ currency: "USD" },
+		]);
 		await f.t.run(
 			async (ctx) =>
 				await ctx.db.patch(f.otherAccountId, { currency: undefined })
 		);
-		await expect(f.prepare(f.transfer())).rejects.toThrow(
-			"MONEY_CURRENCY_UNKNOWN"
-		);
+		expect((await f.prepare(f.transfer(), 1)).proposal.balances).toMatchObject([
+			{ currency: "USD" },
+			{ currency: "USD" },
+		]);
 		await f.t.run(
 			async (ctx) =>
 				await ctx.db.patch(f.otherAccountId, {
@@ -1462,7 +1485,7 @@ describe("complete dependency ranges and additional safety edges", () => {
 		expect(after.expenses[0].categoryId).toBeUndefined();
 		expect(after.ledger).toEqual(before.ledger);
 	});
-	it("revalidates archived-account evidence outside the original account and refuses unknown historical units", async () => {
+	it("revalidates archived-account evidence outside the original account without treating an obsolete saved unit as a change", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
 			for (const amount of [-0.3, 0.3]) {
@@ -1492,7 +1515,7 @@ describe("complete dependency ranges and additional safety edges", () => {
 			async (ctx) =>
 				await ctx.db.patch(f.otherAccountId, { currency: undefined })
 		);
-		expect((await f.commit()).errorCode).toBe("REVISION_CONFLICT");
+		expect((await f.commit()).state).toBe("committed");
 	});
 	it("rejects active-account reactivation into an archived type and never infers a new default", async () => {
 		const f = await fixture();

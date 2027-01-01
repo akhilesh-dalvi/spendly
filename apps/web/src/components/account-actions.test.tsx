@@ -78,12 +78,16 @@ const DATE_FIELD = /^Date:/;
 const YESTERDAY = format(subDays(new Date(), 1), "yyyy-MM-dd");
 const RESULTING_BALANCE = /The resulting balance will be/;
 const INELIGIBLE_DESTINATIONS = /Checking|Old savings/;
-const renderActions = (account = source, candidates = accounts) =>
+const renderActions = (
+	account = source,
+	candidates = accounts,
+	currency = "USD"
+) =>
 	render(
 		<AccountActionDialogs
 			account={account}
 			accounts={candidates}
-			defaultCurrency="USD"
+			defaultCurrency={currency}
 		/>
 	);
 
@@ -157,6 +161,30 @@ describe("AccountActionDialogs", () => {
 		expect(mocks.success).toHaveBeenCalledWith("Balance updated", {
 			description: "Checking now matches -$20.25.",
 		});
+	});
+
+	it("opens and adjusts a fractional balance in the current currency without an extra step", async () => {
+		const user = userEvent.setup();
+		renderActions(
+			{ ...source, currency: "USD", currentBalance: 12.5 },
+			accounts,
+			"JPY"
+		);
+		await user.click(screen.getByRole("button", { name: "Adjust balance" }));
+		const dialog = screen.getByRole("dialog", { name: "Adjust Checking" });
+		expect(dialog).toHaveAccessibleDescription(
+			"Enter the balance your bank or wallet shows. Spendly records the difference."
+		);
+		const balance = screen.getByLabelText("Actual balance (JPY)");
+		expect(balance).toHaveFocus();
+		expect(balance).toHaveValue(12.5);
+		expect(balance).toBeValid();
+		await user.clear(balance);
+		await user.type(balance, "12");
+		await user.click(screen.getByRole("button", { name: "Update balance" }));
+		expect(mocks.adjust).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ accountId: source._id, newBalance: 12 })
+		);
 	});
 
 	it.each([

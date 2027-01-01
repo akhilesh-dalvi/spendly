@@ -2,7 +2,6 @@ import {
 	Client,
 	StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import { makeFunctionReference } from "convex/server";
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -13,7 +12,6 @@ import schema from "../schema";
 import { modules } from "../test.setup";
 import { accountLedgerPageSchema } from "./accountReadContracts";
 import { categoryDetailSchema } from "./categoryReadContracts";
-import type { CycleMoneyReview } from "./cycleMoneyReviewContracts";
 import { expenseDetailSchema, expensePageSchema } from "./expenseReadContracts";
 import {
 	expenseWriteBatchResultSchema,
@@ -27,7 +25,6 @@ import {
 import {
 	categoryReportSchema,
 	cycleComparisonSchema,
-	cycleCurrencyReviewSchema,
 	cycleReportSchema,
 	expenseReportSchema,
 } from "./reportContracts";
@@ -361,17 +358,13 @@ describe("F060 category budget metrics over SDK/HTTP", () => {
 				});
 				expect(report.coverage.full).toBe(true);
 				expect(report.actualAndPlan).toMatchObject({
+					budgetStatus: "under_budget",
+					currency: "INR",
 					expenseCount: 2,
-					groups: [
-						{
-							budgetStatus: "under_budget",
-							currency: "INR",
-							planned: 5000,
-							progressPercent: 40,
-							remaining: 3000,
-							spent: 2000,
-						},
-					],
+					planned: 5000,
+					progressPercent: 40,
+					remaining: 3000,
+					spent: 2000,
 				});
 				expect(await f.money()).toEqual(beforeRead);
 				const web = await owner.query(api.aggregations.getCycleSummary, {
@@ -411,15 +404,13 @@ describe("F060 category budget metrics over SDK/HTTP", () => {
 					});
 				}
 				const afterExpense = await readCategoryBudget(client, categoryId);
-				expect(afterExpense.actualAndPlan.groups).toMatchObject([
-					{
-						currency: "INR",
-						planned: 5000,
-						progressPercent: 120,
-						remaining: -1000,
-						spent: 6000,
-					},
-				]);
+				expect(afterExpense.actualAndPlan).toMatchObject({
+					currency: "INR",
+					planned: 5000,
+					progressPercent: 120,
+					remaining: -1000,
+					spent: 6000,
+				});
 				if (surface === "web") {
 					await owner.mutation(api.categories.update, {
 						id: categoryId,
@@ -438,24 +429,22 @@ describe("F060 category budget metrics over SDK/HTTP", () => {
 					});
 				}
 				const afterPlan = await readCategoryBudget(client, categoryId);
-				expect(afterPlan.actualAndPlan.groups).toMatchObject([
-					{
-						budgetStatus: "overspent",
-						currency: "INR",
-						over: 2000,
-						planned: 4000,
-						progressPercent: 150,
-						remaining: -2000,
-						spent: 6000,
-					},
-				]);
+				expect(afterPlan.actualAndPlan).toMatchObject({
+					budgetStatus: "overspent",
+					currency: "INR",
+					over: 2000,
+					planned: 4000,
+					progressPercent: 150,
+					remaining: -2000,
+					spent: 6000,
+				});
 			} finally {
 				await client.close();
 			}
 		}
 	);
 
-	it("keeps category amounts recorded in USD after native displays switch to an INR label", async () => {
+	it("relabels the same category budget after changing the preference", async () => {
 		const f = await fixture();
 		vi.stubEnv("CLERK_JWT_ISSUER_DOMAIN", "https://clerk.test");
 		const owner = f.t.withIdentity({
@@ -466,15 +455,13 @@ describe("F060 category budget metrics over SDK/HTTP", () => {
 		const client = await f.connect("read");
 		try {
 			const before = await readCategoryBudget(client, f.categoryId);
-			expect(before.actualAndPlan.groups).toMatchObject([
-				{
-					currency: "USD",
-					planned: 0.1,
-					progressPercent: 200,
-					remaining: -0.1,
-					spent: 0.2,
-				},
-			]);
+			expect(before.actualAndPlan).toMatchObject({
+				currency: "USD",
+				planned: 0.1,
+				progressPercent: 200,
+				remaining: -0.1,
+				spent: 0.2,
+			});
 			await owner.mutation(api.users.updateCurrency, { currency: "INR" });
 			expect(await owner.query(api.users.get, {})).toMatchObject({
 				currency: "INR",
@@ -483,10 +470,10 @@ describe("F060 category budget metrics over SDK/HTTP", () => {
 				await owner.query(api.cli.v1.context.get, { date: "2026-01-15" })
 			).toMatchObject({ currency: "INR" });
 			const after = await readCategoryBudget(client, f.categoryId);
-			expect(after.actualAndPlan).toEqual(before.actualAndPlan);
-			expect(after.moneySource).toBe(
-				"persisted_expense_and_plan_snapshots_only"
-			);
+			expect(after.actualAndPlan).toEqual({
+				...before.actualAndPlan,
+				currency: "INR",
+			});
 		} finally {
 			await client.close();
 		}
@@ -578,14 +565,12 @@ describe("Phase 9 report and preference SDK integration", () => {
 						})
 					).structuredContent
 				);
-				expect(category.actualAndPlan.groups).toEqual([
-					expect.objectContaining({
-						currency: "INR",
-						planned: 3000,
-						remaining: 1800,
-						spent: 1200,
-					}),
-				]);
+				expect(category.actualAndPlan).toMatchObject({
+					currency: "INR",
+					planned: 3000,
+					remaining: 1800,
+					spent: 1200,
+				});
 				const cycle = cycleReportSchema.parse(
 					(
 						await client.callTool({
@@ -605,11 +590,11 @@ describe("Phase 9 report and preference SDK integration", () => {
 						sourceCategoryIds: [categoryId],
 					}),
 				]);
-				expect(cycle.totals.groups).toHaveLength(2);
-				expect(cycle.moneySource).toBe(
-					"persisted_expense_and_plan_snapshots_only"
-				);
-				expect(cycle.ownerConfirmation).toBeUndefined();
+				expect(cycle.totals).toMatchObject({
+					currency: "INR",
+					planned: 3000.1,
+					spent: 1200.4,
+				});
 			} finally {
 				await client.close();
 			}
@@ -708,24 +693,17 @@ describe("Phase 9 report and preference SDK integration", () => {
 						key: typeId,
 						kind: "type",
 						metrics: expect.objectContaining({
-							groups: [
-								expect.objectContaining({
-									currency: "INR",
-									planned: 15_000,
-									remaining: 3000,
-									spent: 12_000,
-								}),
-							],
+							currency: "INR",
+							planned: 15_000,
 							planState: "complete",
+							remaining: 3000,
+							spent: 12_000,
 						}),
 						name: "Essentials",
 						sourceCategoryIds: categoryIds,
 					}),
 				]);
 				expect(report.coverage.full).toBe(true);
-				expect(report.moneySource).toBe(
-					"persisted_expense_and_plan_snapshots_only"
-				);
 			} finally {
 				await client.close();
 			}
@@ -756,7 +734,6 @@ describe("Phase 9 report and preference SDK integration", () => {
 							cycleId: f.cycleId,
 							referenceDate: "2026-01-15",
 							sort: "spent_desc",
-							sortCurrency: "USD",
 						},
 						name: "spendly_cycle_report",
 					})
@@ -767,27 +744,24 @@ describe("Phase 9 report and preference SDK integration", () => {
 				expenseCount: 3,
 				plannedCategoryCount: 2,
 			});
-			expect(report.totals.groups).toEqual([
-				expect.objectContaining({
-					currency: "USD",
-					over: 0.3,
-					planned: 0.1,
-					progressPercent: 400,
-					remaining: -0.3,
-					spent: 0.4,
-				}),
-			]);
+			expect(report.totals).toMatchObject({
+				currency: "USD",
+				over: 0.3,
+				planned: 0.1,
+				progressPercent: 400,
+				remaining: -0.3,
+				spent: 0.4,
+			});
 			expect(
 				report.rows.find((row) => row.sourceCategoryIds.includes(f.categoryId))
 			).toMatchObject({
 				isHidden: true,
 				metrics: {
-					groups: [expect.objectContaining({ progressPercent: 200 })],
+					progressPercent: 200,
 				},
 			});
 			expect(
-				report.rows.find((row) => row.kind === "uncategorized")?.metrics
-					.groups[0].spent
+				report.rows.find((row) => row.kind === "uncategorized")?.metrics.spent
 			).toBe(0.1);
 			expect(report.cycle.url).toBe(`https://spendly.test/cycles/${f.cycleId}`);
 			expect(
@@ -802,7 +776,7 @@ describe("Phase 9 report and preference SDK integration", () => {
 				).structuredContent
 			);
 			expect(expenses.totals.expenseCount).toBe(3);
-			expect(expenses.totals.groups[0].spent).toBe(0.4);
+			expect(expenses.totals.spent).toBe(0.4);
 		} finally {
 			await client.close();
 		}
@@ -865,12 +839,13 @@ describe("Phase 9 report and preference SDK integration", () => {
 			const report = expenseReportSchema.parse(result.structuredContent);
 			expect(report).toMatchObject({
 				coverage: { expensesScanned: 10, full: true },
-				moneySource: "persisted_expense_and_plan_snapshots_only",
 				page: null,
 				recentActivity: [],
 				totals: {
+					currency: "USD",
 					expenseCount: 3,
-					groups: [{ currency: "INR", planned: null, spent: 1000 }],
+					planned: null,
+					spent: 1000,
 				},
 				totalsScope: "all_matching_expenses_no_plan_metrics",
 			});
@@ -887,9 +862,10 @@ describe("Phase 9 report and preference SDK integration", () => {
 				expect(page.totalsScope).toBe("page");
 				expect(page.globalFilteredCount).toBeNull();
 				if (page.expenses.length === 1) {
-					expect(page.pageTotals).toEqual([
-						{ amount: page.expenses[0].amount, currency: "INR" },
-					]);
+					expect(page.pageTotal).toEqual({
+						amount: page.expenses[0].amount,
+						currency: "USD",
+					});
 				}
 				amounts.push(...page.expenses.map((row) => row.amount));
 				counts.push(page.pageMatchedCount);
@@ -927,16 +903,16 @@ describe("Phase 9 report and preference SDK integration", () => {
 					},
 					name: "spendly_expense_report",
 				});
-				expect(expenseReportSchema.parse(reread.structuredContent)).toEqual(
-					report
-				);
+				expect(
+					expenseReportSchema.parse(reread.structuredContent).totals
+				).toEqual({ ...report.totals, currency });
 			});
 			expect(await f.money()).toEqual(before);
 		} finally {
 			await client.close();
 		}
 	});
-	it("binds report cursors to the credential and source while preserving the resolved date across preference changes", async () => {
+	it("binds report cursors to the credential and source and restarts after the preferred currency changes", async () => {
 		const f = await fixture();
 		const client = await f.connect("read");
 		try {
@@ -955,12 +931,27 @@ describe("Phase 9 report and preference SDK integration", () => {
 					timezone: "Pacific/Kiritimati",
 				});
 			});
-			const input = {
+			const staleInput = {
 				cursor: first.page.nextCursor,
 				cycleId: f.cycleId,
 				limit: 1,
 				referenceDate: first.referenceDate,
 			};
+			const staleCurrency = await client.callTool({
+				arguments: staleInput,
+				name: "spendly_cycle_report",
+			});
+			expect(staleCurrency).toMatchObject({
+				isError: true,
+				structuredContent: { code: "REVISION_CONFLICT" },
+			});
+			const current = cycleReportSchema.parse(
+				await callStructured(client, "spendly_cycle_report", {
+					...staleInput,
+					cursor: undefined,
+				})
+			);
+			const input = { ...staleInput, cursor: current.page.nextCursor };
 			const second = cycleReportSchema.parse(
 				(
 					await client.callTool({
@@ -973,7 +964,7 @@ describe("Phase 9 report and preference SDK integration", () => {
 			expect(second.timezone).toBe("Pacific/Kiritimati");
 			expect(second.dateSource).toBe("explicit");
 			expect(second.rows[0].key).not.toBe(first.rows[0].key);
-			expect(second.totals).toEqual(first.totals);
+			expect(second.totals).toEqual({ ...first.totals, currency: "JPY" });
 			const otherConnection = await f.connect("write");
 			try {
 				expect(
@@ -1085,23 +1076,9 @@ describe("Phase 9 report and preference SDK integration", () => {
 					startDate: "2026-04-29",
 				},
 			]);
-			expect(report.cycles.map((row) => row.totals.groups)).toEqual([
-				[
-					expect.objectContaining({
-						currency: "INR",
-						planned: 5000,
-						remaining: 3000,
-						spent: 2000,
-					}),
-				],
-				[
-					expect.objectContaining({
-						currency: "INR",
-						planned: 6000,
-						remaining: 3500,
-						spent: 2500,
-					}),
-				],
+			expect(report.cycles.map((row) => row.totals)).toMatchObject([
+				{ currency: "USD", planned: 5000, remaining: 3000, spent: 2000 },
+				{ currency: "USD", planned: 6000, remaining: 3500, spent: 2500 },
 			]);
 			expect(report.rows).toHaveLength(1);
 			expect(report.rows[0]).toMatchObject({
@@ -1111,9 +1088,7 @@ describe("Phase 9 report and preference SDK integration", () => {
 			expect(report.rows[0].cycles.map((row) => row.metrics)).toEqual(
 				report.cycles.map((row) => row.totals)
 			);
-			expect(report.moneySource).toBe(
-				"persisted_expense_and_plan_snapshots_only"
-			);
+
 			expect(report).not.toHaveProperty("ownerConfirmation");
 			expect(report.page).toMatchObject({
 				isDone: true,
@@ -1156,7 +1131,10 @@ describe("Phase 9 report and preference SDK integration", () => {
 						})
 					).structuredContent
 				);
-				expect(reread).toEqual(report);
+				expect(reread.aggregate).toEqual({ ...report.aggregate, currency });
+				expect(reread.cycles.map((row) => row.totals)).toEqual(
+					report.cycles.map((row) => ({ ...row.totals, currency }))
+				);
 			});
 			const reversed = cycleComparisonSchema.parse(
 				(
@@ -1166,9 +1144,17 @@ describe("Phase 9 report and preference SDK integration", () => {
 					})
 				).structuredContent
 			);
-			expect(reversed.cycles).toEqual([...report.cycles].reverse());
+			expect(reversed.cycles).toEqual(
+				[...report.cycles].reverse().map((row) => ({
+					...row,
+					totals: { ...row.totals, currency: "JPY" },
+				}))
+			);
 			expect(reversed.rows[0].cycles).toEqual(
-				[...report.rows[0].cycles].reverse()
+				[...report.rows[0].cycles].reverse().map((row) => ({
+					...row,
+					metrics: { ...row.metrics, currency: "JPY" },
+				}))
 			);
 			expect(await f.money()).toEqual(before);
 		} finally {
@@ -1190,22 +1176,21 @@ describe("Phase 9 report and preference SDK integration", () => {
 					})
 				).structuredContent
 			);
-			expect(comparison.aggregate.groups).toEqual([
-				expect.objectContaining({
-					currency: "USD",
-					over: 0.2,
-					planned: 0.6,
-					remaining: -0.2,
-					spent: 0.8,
-				}),
-			]);
+			expect(comparison.aggregate).toMatchObject({
+				currency: "USD",
+				over: 0.2,
+				planned: 0.6,
+				remaining: -0.2,
+				spent: 0.8,
+			});
 			const food = comparison.rows.find(
 				(row) => row.name.toLowerCase() === "food"
 			);
 			expect(food?.cycles[0]).toMatchObject({
 				duplicateNamesMerged: true,
 				metrics: {
-					groups: [expect.objectContaining({ planned: 0.1, spent: 0.3 })],
+					planned: 0.1,
+					spent: 0.3,
 				},
 				sourceCategoryIds: expect.arrayContaining([
 					f.categoryId,
@@ -1224,18 +1209,19 @@ describe("Phase 9 report and preference SDK integration", () => {
 				).structuredContent
 			);
 			expect(category.prior).toMatchObject({
-				actual: { groups: [expect.objectContaining({ spent: 0.3 })] },
+				actual: { spent: 0.3 },
 				duplicateNamesMerged: true,
 				state: "matched",
 			});
-			expect(category.actualAndPlan.groups).toEqual([
-				expect.objectContaining({ planned: 0.5, spent: 0.3 }),
-			]);
+			expect(category.actualAndPlan).toMatchObject({
+				planned: 0.5,
+				spent: 0.3,
+			});
 		} finally {
 			await client.close();
 		}
 	});
-	it("can read a known current category through its cycle when unknown prior actuals block the category report", async () => {
+	it("reads prior actuals even when an old expense has no saved currency", async () => {
 		const f = await fixture();
 		await f.t.run(async ({ db }) => {
 			await db.insert("expenses", {
@@ -1256,11 +1242,10 @@ describe("Phase 9 report and preference SDK integration", () => {
 				},
 				name: "spendly_category_report",
 			});
-			expect(category.isError).toBe(true);
-			expect(category.structuredContent).toMatchObject({
-				code: "MONEY_CURRENCY_UNKNOWN",
-			});
-			expect(category.structuredContent).not.toHaveProperty("actualAndPlan");
+			expect(category.isError).not.toBe(true);
+			expect(
+				categoryReportSchema.parse(category.structuredContent).prior.actual
+			).toMatchObject({ currency: "USD", spent: 1.3 });
 			const detail = categoryDetailSchema.parse(
 				(
 					await client.callTool({
@@ -1270,11 +1255,11 @@ describe("Phase 9 report and preference SDK integration", () => {
 				).structuredContent
 			);
 			expect(detail.category).toMatchObject({
-				plan: { amount: 0.5, available: true, currency: "USD" },
+				plan: { amount: 0.5, currency: "USD" },
 				usage: {
 					complete: true,
 					expenseCount: 1,
-					totals: [{ amount: 0.3, currency: "USD" }],
+					total: { amount: 0.3, currency: "USD" },
 				},
 			});
 			const cycle = cycleReportSchema.parse(
@@ -1293,163 +1278,63 @@ describe("Phase 9 report and preference SDK integration", () => {
 				{
 					key: f.nextCategoryId,
 					metrics: {
-						groups: [
-							{ currency: "USD", planned: 0.5, remaining: 0.2, spent: 0.3 },
-						],
+						currency: "USD",
+						planned: 0.5,
+						remaining: 0.2,
+						spent: 0.3,
 					},
 					sourceCategoryIds: [f.nextCategoryId],
 				},
 			]);
-			expect(cycle.ownerConfirmation).toBeUndefined();
 		} finally {
 			await client.close();
 		}
 	});
-	it("offers owner review for unknown history and never compares unlike units as one sorted amount", async () => {
+	it("reports expenses with any saved label and ignores a retained cycle confirmation", async () => {
 		const f = await fixture();
 		const client = await f.connect("read");
 		try {
-			const unknownId = await f.t.run(
-				async (ctx) =>
-					await ctx.db.insert("expenses", {
-						amount: 1,
-						createdAt: Date.now(),
-						cycleId: f.cycleId,
-						date: "2026-01-20",
-						userId: f.userId,
-					})
+			const added = await f.t.run(async ({ db }) => {
+				await db.patch(f.userId, { currency: "JPY" });
+				await db.patch(f.categoryId, {
+					planCurrencySnapshot: undefined,
+					plannedAmount: 2.375,
+				});
+				await db.insert("mcp_cycle_money_confirmations", {
+					confirmedAt: 1,
+					currency: "INR",
+					cycleId: f.cycleId,
+					reviewedHash: "old-review",
+					snapshotHash: "old-rows",
+					userId: f.userId,
+				});
+				return await db.insert("expenses", {
+					amount: 0.1 + 0.2,
+					categoryId: f.categoryId,
+					createdAt: 5,
+					cycleId: f.cycleId,
+					date: "2026-01-20",
+					userId: f.userId,
+				});
+			});
+			const before = await f.money();
+			const report = cycleReportSchema.parse(
+				await callStructured(client, "spendly_cycle_report", {
+					cycleId: f.cycleId,
+					referenceDate: "2026-01-15",
+					sort: "spent_desc",
+				})
 			);
-			const unavailable = await client.callTool({
-				arguments: { cycleId: f.cycleId, referenceDate: "2026-01-15" },
-				name: "spendly_cycle_report",
-			});
-			expect(unavailable.isError).toBe(true);
-			expect(unavailable.structuredContent).not.toHaveProperty("totals");
-			const { cycleCurrencyReview: recovery } = z
-				.object({ cycleCurrencyReview: cycleCurrencyReviewSchema })
-				.parse(unavailable.structuredContent);
-			expect(recovery.cycle.daysRemaining).toBe(17);
-			expect(recovery.reviewUrl).toBe(
-				`https://spendly.test/mcp/cycle-money/${f.cycleId}`
-			);
-			const expenseInput = {
-				cycleId: f.cycleId,
-				includeRecent: false,
-				referenceDate: "2026-01-15",
-			};
-			const blockedExpenses = await client.callTool({
-				arguments: expenseInput,
-				name: "spendly_expense_report",
-			});
-			expect(blockedExpenses.isError).toBe(true);
-			expect(blockedExpenses.structuredContent).toMatchObject({
-				code: "MONEY_CURRENCY_UNKNOWN",
-			});
-			expect(blockedExpenses.structuredContent).not.toHaveProperty("totals");
-			expect(blockedExpenses.structuredContent).not.toHaveProperty(
-				"cycleCurrencyReview"
-			);
-			const comparisonInput = {
-				cycleIds: [f.cycleId, f.nextCycleId],
-				referenceDate: "2026-01-15",
-			};
-			const blockedComparison = await client.callTool({
-				arguments: comparisonInput,
-				name: "spendly_compare_cycles",
-			});
-			expect(blockedComparison.isError).toBe(true);
-			expect(blockedComparison.structuredContent).toMatchObject({
-				code: "MONEY_CURRENCY_UNKNOWN",
-			});
-			expect(blockedComparison.structuredContent).not.toHaveProperty(
-				"aggregate"
-			);
-			vi.stubEnv("CLERK_JWT_ISSUER_DOMAIN", "https://clerk.test");
-			const web = f.t.withIdentity({
-				azp: "https://spendly.test",
-				issuer: "https://clerk.test",
-				subject: "report-sdk-owner",
-			});
-			const getReview = makeFunctionReference<
-				"query",
-				{ cycleId: string },
-				CycleMoneyReview
-			>("mcp/cycleMoneyReview:get");
-			const confirm = makeFunctionReference<
-				"mutation",
-				{ cycleId: string; currency: string; snapshotHash: string },
-				{ currency: string; confirmedAt: number }
-			>("mcp/cycleMoneyReview:confirm");
-			const view = await web.query(getReview, { cycleId: f.cycleId });
-			await web.mutation(confirm, {
-				currency: "INR",
-				cycleId: f.cycleId,
-				snapshotHash: view.snapshotHash,
-			});
-			const reviewed = cycleReportSchema.parse(
-				(
-					await client.callTool({
-						arguments: { cycleId: f.cycleId, referenceDate: "2026-01-15" },
-						name: "spendly_cycle_report",
-					})
-				).structuredContent
-			);
-			expect(reviewed.ownerConfirmation).toMatchObject({
-				currency: "INR",
-				expenseCount: 1,
+			expect(report.totals).toMatchObject({
+				currency: "JPY",
+				planned: 2.375,
+				remaining: 1.675,
+				spent: 0.7,
 			});
 			expect(
-				reviewed.recentActivity.find((row) => row.id === unknownId)
-					?.currencySource
-			).toBe("cycle_owner_confirmation");
-			const afterReview = await f.money();
-			const stillBlockedExpenses = await client.callTool({
-				arguments: expenseInput,
-				name: "spendly_expense_report",
-			});
-			expect(stillBlockedExpenses.isError).toBe(true);
-			expect(stillBlockedExpenses.structuredContent).toEqual(
-				blockedExpenses.structuredContent
-			);
-			const stillBlocked = await client.callTool({
-				arguments: comparisonInput,
-				name: "spendly_compare_cycles",
-			});
-			expect(stillBlocked.isError).toBe(true);
-			expect(stillBlocked.structuredContent).toEqual(
-				blockedComparison.structuredContent
-			);
-			expect(stillBlocked.structuredContent).not.toHaveProperty(
-				"cycleCurrencyReview"
-			);
-			expect(stillBlocked.structuredContent).not.toHaveProperty("cycles");
-			expect(await f.money()).toEqual(afterReview);
-			await f.t.run(async (ctx) => {
-				await ctx.db.patch(unknownId, { currencySnapshot: "EUR" });
-			});
-			const grouped = cycleReportSchema.parse(
-				(
-					await client.callTool({
-						arguments: { cycleId: f.cycleId, referenceDate: "2026-01-15" },
-						name: "spendly_cycle_report",
-					})
-				).structuredContent
-			);
-			expect(grouped.totals.groups.map((group) => group.currency)).toEqual(
-				expect.arrayContaining(["USD", "EUR"])
-			);
-			expect(
-				(
-					await client.callTool({
-						arguments: {
-							cycleId: f.cycleId,
-							referenceDate: "2026-01-15",
-							sort: "spent_desc",
-						},
-						name: "spendly_cycle_report",
-					})
-				).isError
-			).toBe(true);
+				report.recentActivity.find((row) => row.id === added)
+			).toMatchObject({ amount: 0.3, currency: "JPY" });
+			expect(await f.money()).toEqual(before);
 		} finally {
 			await client.close();
 		}
@@ -1466,10 +1351,11 @@ describe("Phase 9 report and preference SDK integration", () => {
 			});
 			const { notice } = proposed.proposal;
 			const labelChange =
-				"Web and CLI can show existing amounts with the new label";
+				"Changing it changes the label on existing and new amounts.";
 			expect(notice).toContain(labelChange);
-			expect(notice).toContain("No amounts are converted or recalculated");
-			expect(notice).toContain("unknown currencies stay unknown");
+			expect(notice).toContain(
+				"The numbers stay the same; nothing is converted."
+			);
 			expect(client.getInstructions()).toContain(labelChange);
 			expect(client.getInstructions()).toContain(
 				"Before committing a currency change"
@@ -1498,7 +1384,7 @@ describe("Phase 9 report and preference SDK integration", () => {
 					})
 				).structuredContent
 			);
-			expect(report.totals.groups[0].currency).toBe("USD");
+			expect(report.totals.currency).toBe("EUR");
 			expect(
 				(
 					await client.callTool({
@@ -1545,7 +1431,7 @@ describe("Phase 9 report and preference SDK integration", () => {
 					await callStructured(reader, "spendly_context", {})
 				).toMatchObject({
 					currency: "JPY",
-					preferencesRevision: 2,
+					preferencesRevision: 3,
 					timezone: null,
 				});
 				const { proposal } = presentedPreferenceReceiptSchema.parse(recovered);
@@ -1568,7 +1454,7 @@ describe("Phase 9 report and preference SDK integration", () => {
 });
 
 describe("F109 preferred currency across surfaces", () => {
-	it("changes Web and CLI labels from INR to USD while preserving recorded and unknown MCP money", async () => {
+	it("changes Web, CLI and MCP money labels from INR to USD without rewriting amounts", async () => {
 		const f = await fixture(true, true, "INR");
 		const unknownId = await f.t.run(async ({ db }) =>
 			db.insert("expenses", {
@@ -1625,8 +1511,8 @@ describe("F109 preferred currency across surfaces", () => {
 				})
 			);
 			expect(cash).toMatchObject({
-				account: { currency: "INR", currentBalance: 2, openingBalance: 2 },
-				entries: [{ amount: 2, balanceAfter: 2, currency: "INR" }],
+				account: { currency: "USD", currentBalance: 2, openingBalance: 2 },
+				entries: [{ amount: 2, balanceAfter: 2, currency: "USD" }],
 			});
 			const cycle = cycleReportSchema.parse(
 				await callStructured(client, "spendly_cycle_report", {
@@ -1634,9 +1520,11 @@ describe("F109 preferred currency across surfaces", () => {
 					referenceDate: "2026-01-15",
 				})
 			);
-			expect(cycle.totals.groups).toMatchObject([
-				{ currency: "INR", planned: 0.1, spent: 0.4 },
-			]);
+			expect(cycle.totals).toMatchObject({
+				currency: "USD",
+				planned: 0.1,
+				spent: 0.4,
+			});
 			const { expense } = expenseDetailSchema.parse(
 				await callStructured(client, "spendly_get_expense", {
 					expenseId: unknownId,
@@ -1644,15 +1532,14 @@ describe("F109 preferred currency across surfaces", () => {
 			);
 			expect(expense).toMatchObject({
 				amount: 0.125,
-				currency: null,
-				moneyStatus: "unknown",
+				currency: "USD",
 			});
 		} finally {
 			await client.close();
 		}
 	});
 
-	it("uses USD on a fresh unassigned expense, not on the old proposal or a recorded INR account", async () => {
+	it("uses USD on a fresh unassigned expense, and an account with a saved INR label; the old proposal expires", async () => {
 		const f = await fixture(true, true, "INR");
 		vi.stubEnv("SPENDLY_MCP_EXPENSE_WRITES_ENABLED", "true");
 		const client = await f.connect("write");
@@ -1687,14 +1574,14 @@ describe("F109 preferred currency across surfaces", () => {
 			});
 			const prior = await f.money();
 			expect(await commitExpense(outdated.operationId)).toMatchObject({
-				errorCode: "REVISION_CONFLICT",
+				errorCode: "PREFERRED_CURRENCY_CHANGED",
 				state: "failed",
 			});
 			expect(await f.money()).toEqual(prior);
 			const assigned = await prepareExpense(f.accountId);
 			expect(assigned.proposal).toMatchObject({
-				currency: "INR",
-				sources: { currency: "account" },
+				currency: "USD",
+				sources: { currency: "user_default" },
 			});
 			const fresh = await prepareExpense(null);
 			expect(fresh.proposal).toMatchObject({
@@ -1714,7 +1601,6 @@ describe("F109 preferred currency across surfaces", () => {
 			expect(expense).toMatchObject({
 				amount: 1.25,
 				currency: "USD",
-				currencySource: "expense_snapshot",
 			});
 		} finally {
 			await client.close();

@@ -6,7 +6,6 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
 	applyAccountBalanceChange,
 	findCycleForDate,
-	getVerifiedCurrencySnapshot,
 	validateAccountOwnership,
 	validateCategoryOwnership,
 } from "../helpers";
@@ -14,6 +13,7 @@ import { forEachSequential } from "../lib/async";
 import type { ActionSource } from "./actionSource";
 import { timeToFirstExpense } from "./analyticsEvents";
 import { scheduleAnalyticsOutcome } from "./analyticsQueue";
+import { resolvePreferredCurrency } from "./currencies";
 import { resolveLocalDate } from "./dates";
 import { applyExpenseLedgerChange } from "./expenseLedger";
 import { assertRevision, INITIAL_REVISION, nextRevision } from "./revisions";
@@ -276,6 +276,7 @@ export const prepareExpenseCreate = async (
 	const now = options.now ?? Date.now();
 	const date = resolveLocalDate(options.input.date, now);
 	const spentOn = normalizeOptionalText(options.input.spentOn);
+	const currency = resolvePreferredCurrency(options.user.currency);
 	const [category, account, tagIds] = await Promise.all([
 		resolveCategoryAndCycle(ctx, {
 			allowInference: true,
@@ -294,10 +295,8 @@ export const prepareExpenseCreate = async (
 		...category,
 		...account,
 		amount: normalizeAmount(options.input.amount),
-		// Record only an explicit, supported unit; never the display USD fallback.
-		currencySnapshot: getVerifiedCurrencySnapshot(options.user.currency, [
-			options.input.amount,
-		]),
+		currency,
+		currencySnapshot: currency,
 		date,
 		spentOn,
 		tagIds,
@@ -448,21 +447,15 @@ export const prepareExpenseUpdate = async (
 		options.input.amount === undefined
 			? expense.amount
 			: normalizeAmount(options.input.amount);
-	// Resending an unchanged amount never backfills legacy units. A correction
-	// under different preferences cannot relabel the original recorded amount.
-	const currencySnapshot =
-		amount === expense.amount ||
-		expense.currencySnapshot ===
-			getVerifiedCurrencySnapshot(options.user.currency, [amount])
-			? expense.currencySnapshot
-			: undefined;
+	const currency = resolvePreferredCurrency(options.user.currency);
 	return {
 		after: {
 			...expense,
 			accountId: account.accountId,
 			amount,
 			categoryId: category.categoryId,
-			currencySnapshot,
+			currencySnapshot:
+				amount === expense.amount ? expense.currencySnapshot : currency,
 			cycleId: category.cycleId,
 			date,
 			normalizedSpentOn: normalizeSpentOnForSearch(spentOn),

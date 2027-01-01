@@ -1,9 +1,13 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { modules } from "../test.setup";
+import { accountWriteRefs } from "./accountWrites";
 import { commitIndividually } from "./batches";
+import { categoryWriteRefs } from "./categoryWrites";
+import { cycleCopyRefs } from "./cycleCopies";
 import { cycleRefs } from "./cycles";
 import { cycleWriteRefs } from "./cycleWrites";
 import { expenseEditRefs } from "./expenseEdits";
@@ -11,7 +15,11 @@ import { expenseReadRefs } from "./expenseReads";
 import type { ExpenseCreateInput } from "./expenseWriteContracts";
 import { expenseWriteRefs } from "./expenseWrites";
 import { foundationRefs } from "./foundation";
-import { highImpactRefs } from "./highImpact";
+import {
+	highImpactApprovalDecision,
+	highImpactApprovalView,
+	highImpactRefs,
+} from "./highImpact";
 import { preferenceRefs } from "./preferences";
 import { reportRefs } from "./reports";
 import { tagWriteRefs } from "./tagWrites";
@@ -151,6 +159,7 @@ const fixture = async () => {
 		});
 		return {
 			accountId,
+			accountTypeId,
 			cycleId,
 			expenseId,
 			foreignUserId,
@@ -181,11 +190,376 @@ type Fixture = Awaited<ReturnType<typeof fixture>>;
 const moneyState = async (f: Fixture) =>
 	await f.t.run(async (ctx) => ({
 		accounts: await ctx.db.query("accounts").collect(),
+		categories: await ctx.db.query("categories").collect(),
 		cycles: await ctx.db.query("expense_cycles").collect(),
 		expenses: await ctx.db.query("expenses").collect(),
 		ledger: await ctx.db.query("account_transactions").collect(),
 		tags: await ctx.db.query("tags").collect(),
+		transfers: await ctx.db.query("account_transfers").collect(),
 	}));
+
+const switchCurrency = async (f: Fixture, currency: "USD" | "EUR" | "JPY") =>
+	await f.t
+		.withIdentity({ subject: "recovery-owner" })
+		.mutation(api.users.updateCurrency, { currency });
+
+const approveMoney = async (
+	f: Fixture,
+	operationId: string,
+	snapshotHash: string
+) =>
+	await f.t.run((ctx) =>
+		highImpactApprovalDecision(
+			ctx,
+			f.userId,
+			operationId,
+			snapshotHash,
+			"approve"
+		)
+	);
+
+const transfer = (f: Fixture) => ({
+	amount: 1,
+	date: DATE,
+	expectedFromRevision: 1,
+	expectedToRevision: 1,
+	fromAccountId: f.accountId,
+	operation: "transfer" as const,
+	toAccountId: f.otherAccountId,
+});
+
+const currencyCases = [
+	"expense create",
+	"expense edit",
+	"expense delete",
+	"account create",
+	"reconcile",
+	"transfer",
+	"category create",
+	"category edit",
+	"plan from actual",
+	"cycle create",
+	"cycle copy",
+	"cycle delete",
+	"category delete",
+] as const;
+
+const prepareCurrencyCase = async (
+	f: Fixture,
+	operationId: string,
+	kind: (typeof currencyCases)[number]
+) => {
+	const args = { ...f.credential, operationId };
+	const dates = {
+		endDate: "2026-04-01",
+		name: "March",
+		startDate: "2026-03-01",
+	};
+	if (kind === "expense create") {
+		await f.t.mutation(expenseWriteRefs.prepare, { ...args, input: f.input });
+		return () => f.t.mutation(expenseWriteRefs.commit, args);
+	}
+	if (kind === "expense edit") {
+		await f.t.mutation(expenseEditRefs.prepare, {
+			...args,
+			input: { expectedRevision: 1, expenseId: f.expenseId, note: "Edited" },
+		});
+		return () => f.t.mutation(expenseEditRefs.commit, args);
+	}
+	if (kind === "account create") {
+		await f.t.mutation(accountWriteRefs.prepare, {
+			...args,
+			input: {
+				accountTypeId: f.accountTypeId,
+				date: DATE,
+				name: "Wallet",
+				operation: "create_account",
+				startingBalance: 1,
+			},
+		});
+		return () => f.t.mutation(accountWriteRefs.commit, args);
+	}
+	if (kind === "cycle create") {
+		await f.t.mutation(cycleWriteRefs.prepare, {
+			...args,
+			command: { operation: "create", ...dates },
+		});
+		return () => f.t.mutation(cycleWriteRefs.commit, args);
+	}
+	const { sourceCategoryId, destinationCategoryId } = await f.t.run(
+		async ({ db }) => {
+			const seed = { createdAt: 1, name: "Food", order: 0, userId: f.userId };
+			const source = await db.insert("categories", {
+				...seed,
+				cycleId: f.cycleId,
+				planCurrencySnapshot: "EUR",
+				plannedAmount: 12.5,
+			});
+			const destination = await db.insert("categories", {
+				...seed,
+				cycleId: f.nextCycleId,
+			});
+			return { destinationCategoryId: destination, sourceCategoryId: source };
+		}
+	);
+	if (kind === "cycle copy") {
+		await f.t.mutation(cycleCopyRefs.prepare, {
+			...args,
+			input: {
+				...dates,
+				copyPlans: true,
+				selection: { mode: "all" },
+				sourceCycleId: f.cycleId,
+			},
+		});
+		return () => f.t.mutation(cycleCopyRefs.commit, args);
+	}
+	if (
+		kind === "category create" ||
+		kind === "category edit" ||
+		kind === "plan from actual"
+	) {
+		const commands = {
+			"category create": {
+				cycleId: f.nextCycleId,
+				name: "Transport",
+				operation: "create_category",
+				plannedAmount: 2,
+			},
+			"category edit": {
+				categoryId: destinationCategoryId,
+				expectedRevision: 1,
+				operation: "update_category",
+				plannedAmount: 2,
+			},
+			"plan from actual": {
+				categoryId: destinationCategoryId,
+				expectedRevision: 1,
+				operation: "plan_from_actual",
+				sourceCategoryId,
+				sourceCycleId: f.cycleId,
+			},
+		} as const;
+		const input = commands[kind];
+		await f.t.mutation(categoryWriteRefs.prepare, { ...args, input });
+		return () => f.t.mutation(categoryWriteRefs.commit, args);
+	}
+	const highImpactInput = () => {
+		switch (kind) {
+			case "expense delete":
+				return {
+					expectedRevision: 1,
+					expenseId: f.expenseId,
+					operation: "delete_expense" as const,
+				};
+			case "reconcile":
+				return {
+					accountId: f.accountId,
+					actualBalance: 10,
+					date: DATE,
+					expectedRevision: 1,
+					operation: "reconcile_account" as const,
+				};
+			case "transfer":
+				return transfer(f);
+			case "cycle delete":
+				return {
+					cycleId: f.cycleId,
+					expectedRevision: 1,
+					operation: "delete_cycle" as const,
+				};
+			case "category delete":
+				return {
+					categoryId: sourceCategoryId,
+					expectedRevision: 1,
+					operation: "delete_category" as const,
+				};
+			default:
+				throw new Error("Unexpected fixture operation");
+		}
+	};
+	await f.t.mutation(highImpactRefs.prepare, {
+		...args,
+		input: highImpactInput(),
+	});
+	const { snapshotHash } = await f.t.run((ctx) =>
+		highImpactApprovalView(ctx, f.userId, operationId)
+	);
+	return async () => {
+		expect(await approveMoney(f, operationId, snapshotHash)).toMatchObject({
+			errorCode: "PREFERRED_CURRENCY_CHANGED",
+			state: "failed",
+		});
+		return await f.t.mutation(highImpactRefs.commit, args);
+	};
+};
+
+describe("preferred currency binds monetary intentions", () => {
+	it.each(currencyCases)(
+		"refuses %s prepared before a switch, with no financial changes",
+		async (kind) => {
+			const f = await fixture();
+			await f.t.run(async ({ db }) => {
+				await db.patch(f.accountId, { currency: undefined });
+				await db.patch(f.otherAccountId, { currency: "JPY" });
+				await db.patch(f.expenseId, { currencySnapshot: undefined });
+			});
+			const commit = await prepareCurrencyCase(f, opId(1), kind);
+			const before = await moneyState(f);
+			await switchCurrency(f, "EUR");
+			expect(await commit()).toMatchObject({
+				errorCode: "PREFERRED_CURRENCY_CHANGED",
+				state: "failed",
+			});
+			expect(await moneyState(f)).toEqual(before);
+		}
+	);
+
+	it("accepts a USD → EUR → USD round trip and replays after a later switch", async () => {
+		const f = await fixture();
+		const args = { ...f.credential, operationId: opId(1) };
+		await f.t.mutation(highImpactRefs.prepare, { ...args, input: transfer(f) });
+		const { snapshotHash } = await f.t.run((ctx) =>
+			highImpactApprovalView(ctx, f.userId, args.operationId)
+		);
+		await switchCurrency(f, "EUR");
+		await switchCurrency(f, "USD");
+		expect(await approveMoney(f, args.operationId, snapshotHash)).toMatchObject(
+			{ state: "prepared" }
+		);
+		const committed = await f.t.mutation(highImpactRefs.commit, args);
+		expect(committed).toMatchObject({ state: "committed" });
+		const after = await moneyState(f);
+		await switchCurrency(f, "JPY");
+		expect(await f.t.mutation(highImpactRefs.commit, args)).toEqual(committed);
+		expect(await moneyState(f)).toEqual(after);
+	});
+
+	it("expires before writes when the currency changes after browser approval", async () => {
+		const f = await fixture();
+		const args = { ...f.credential, operationId: opId(1) };
+		await f.t.mutation(highImpactRefs.prepare, { ...args, input: transfer(f) });
+		const { snapshotHash } = await f.t.run((ctx) =>
+			highImpactApprovalView(ctx, f.userId, args.operationId)
+		);
+		await approveMoney(f, args.operationId, snapshotHash);
+		const before = await moneyState(f);
+		await switchCurrency(f, "EUR");
+		expect(await f.t.mutation(highImpactRefs.commit, args)).toMatchObject({
+			errorCode: "PREFERRED_CURRENCY_CHANGED",
+			state: "failed",
+		});
+		expect(await moneyState(f)).toEqual(before);
+	});
+
+	it("edits and refunds 12.50 under JPY, then transfers and adjusts the exact balances", async () => {
+		const f = await fixture();
+		await f.t.run(async ({ db }) => {
+			await db.patch(f.accountId, {
+				currency: undefined,
+				currentBalance: 0.1 + 0.2,
+			});
+			await db.patch(f.otherAccountId, { currency: "EUR" });
+			await db.patch(f.expenseId, {
+				accountId: f.accountId,
+				amount: 12.5,
+				currencySnapshot: "USD",
+			});
+			await db.insert("account_transactions", {
+				accountId: f.accountId,
+				amount: -12.5,
+				balanceAfter: 0.1 + 0.2,
+				createdAt: 1,
+				date: DATE,
+				expenseId: f.expenseId,
+				type: "expense",
+				userId: f.userId,
+			});
+		});
+		await switchCurrency(f, "JPY");
+		const args = { ...f.credential, operationId: opId(1) };
+		await f.t.mutation(expenseEditRefs.prepare, {
+			...args,
+			input: {
+				date: "2026-02-02",
+				expectedRevision: 1,
+				expenseId: f.expenseId,
+				note: "Corrected date",
+			},
+		});
+		expect(await f.t.mutation(expenseEditRefs.commit, args)).toMatchObject({
+			state: "committed",
+		});
+		expect((await moneyState(f)).expenses[0]?.amount).toBe(12.5);
+		expect((await moneyState(f)).accounts[0]?.currentBalance).toBe(0.3);
+
+		const removeArgs = { ...args, operationId: opId(2) };
+		await f.t.mutation(highImpactRefs.prepare, {
+			...removeArgs,
+			input: {
+				expectedRevision: 2,
+				expenseId: f.expenseId,
+				operation: "delete_expense",
+			},
+		});
+		const remove = await f.t.run((ctx) =>
+			highImpactApprovalView(ctx, f.userId, removeArgs.operationId)
+		);
+		await approveMoney(f, removeArgs.operationId, remove.snapshotHash);
+		expect(await f.t.mutation(highImpactRefs.commit, removeArgs)).toMatchObject(
+			{ state: "committed" }
+		);
+		expect((await moneyState(f)).accounts[0]?.currentBalance).toBe(12.8);
+
+		const moveArgs = { ...args, operationId: opId(3) };
+		await f.t.mutation(highImpactRefs.prepare, {
+			...moveArgs,
+			input: { ...transfer(f), expectedFromRevision: 3 },
+		});
+		const move = await f.t.run((ctx) =>
+			highImpactApprovalView(ctx, f.userId, moveArgs.operationId)
+		);
+		await approveMoney(f, moveArgs.operationId, move.snapshotHash);
+		expect(await f.t.mutation(highImpactRefs.commit, moveArgs)).toMatchObject({
+			state: "committed",
+		});
+		expect(
+			(await moneyState(f)).accounts.map((row) => row.currentBalance)
+		).toEqual([11.8, 1.3]);
+
+		const owner = f.t.withIdentity({ subject: "recovery-owner" });
+		await owner.mutation(api.cli.v1.accounts.adjustBalance, {
+			accountId: f.accountId,
+			date: DATE,
+			expectedPreferredCurrency: "JPY",
+			expectedRevision: 4,
+			idempotencyKey: "jpy-adjust",
+			newBalance: 11,
+		});
+		expect((await moneyState(f)).accounts[0]?.currentBalance).toBe(11);
+		const { ledger } = await moneyState(f);
+		expect(ledger.pop()).toMatchObject({
+			amount: -0.8,
+			currencySnapshot: "JPY",
+		});
+	});
+
+	it("rejects an expense continuation after changing its currency", async () => {
+		const f = await fixture();
+		await f.prepare(1);
+		await f.commit(opId(1));
+		const args = { ...f.credential, limit: 1 };
+		const first = await f.t.query(expenseReadRefs.list, args);
+		expect(first.nextCursor).not.toBeNull();
+		await switchCurrency(f, "EUR");
+		await expect(
+			f.t.query(expenseReadRefs.list, { ...args, cursor: first.nextCursor })
+		).rejects.toThrow("INVALID_INPUT");
+		expect(
+			(await f.t.query(expenseReadRefs.list, args)).expenses[0].currency
+		).toBe("EUR");
+	});
+});
 
 describe("P10.04 local money failures", () => {
 	it.each([
@@ -209,29 +583,27 @@ describe("P10.04 local money failures", () => {
 		},
 		{
 			amount: 0.1,
-			currency: undefined,
-			error: "MONEY_CURRENCY_UNKNOWN",
-			name: "legacy unknown account",
+			currency: "EUR",
+			error: "MONEY_CURRENCY_MISMATCH",
+			name: "caller currency different from the preference",
 		},
-	])(
+	] as const)(
 		"$name cannot debit an account or create an expense",
 		async ({ currency, amount, error }) => {
 			const f = await fixture();
-			await f.t.run(
-				async (ctx) =>
-					await ctx.db.patch(f.accountId, {
-						currency,
-						currentBalance: 3,
-						startingBalance: 3,
-					})
-			);
+			await f.t.run(async ({ db }) => {
+				if (currency === "JPY") {
+					await db.patch(f.userId, { currency });
+				}
+				await db.patch(f.accountId, {
+					currency: undefined,
+					currentBalance: 3,
+					startingBalance: 3,
+				});
+			});
 			const before = await moneyState(f);
 			await expect(
-				f.prepare(1, {
-					...f.input,
-					amount,
-					currency: currency === "JPY" ? "JPY" : "USD",
-				})
+				f.prepare(1, { ...f.input, amount, currency })
 			).rejects.toThrow(error);
 			expect(await moneyState(f)).toEqual(before);
 		}
@@ -252,7 +624,7 @@ describe("P10.04 local money failures", () => {
 			"USD",
 		]);
 	});
-	it("ordinary creation and high-impact transfer reject different recorded units without FX effects", async () => {
+	it("rejects a different caller currency but permits transfers with different saved units", async () => {
 		const f = await fixture();
 		await f.t.run(
 			async (ctx) => await ctx.db.patch(f.otherAccountId, { currency: "EUR" })
@@ -261,38 +633,39 @@ describe("P10.04 local money failures", () => {
 		await expect(f.prepare(1, { ...f.input, currency: "EUR" })).rejects.toThrow(
 			"MONEY_CURRENCY_MISMATCH"
 		);
-		await expect(
-			f.t.query(highImpactRefs.preflight, {
+		expect(
+			await f.t.query(highImpactRefs.preflight, {
 				...f.credential,
-				input: {
-					amount: 0.1,
-					date: DATE,
-					expectedFromRevision: 1,
-					expectedToRevision: 1,
-					fromAccountId: f.accountId,
-					operation: "transfer",
-					toAccountId: f.otherAccountId,
-				},
+				input: { ...transfer(f), amount: 0.1 },
 			})
-		).rejects.toThrow("MONEY_CURRENCY_MISMATCH");
+		).toMatchObject({
+			proposal: { balances: [{ currency: "USD" }, { currency: "USD" }] },
+		});
 		expect(await moneyState(f)).toEqual(before);
 	});
-	it("unknown legacy expense currency blocks both financial correction and a monetary report", async () => {
+	it("missing saved currency does not block a report or expense correction", async () => {
 		const f = await fixture();
 		await f.t.run(
 			async (ctx) =>
 				await ctx.db.patch(f.expenseId, { currencySnapshot: undefined })
 		);
 		const before = await moneyState(f);
-		await expect(
-			f.t.query(expenseEditRefs.preflight, {
+		expect(
+			await f.t.query(expenseEditRefs.preflight, {
 				...f.credential,
 				input: { amount: 0.2, expectedRevision: 1, expenseId: f.expenseId },
 			})
-		).rejects.toThrow("MONEY_CURRENCY_UNKNOWN");
-		await expect(
-			f.t.query(reportRefs.expenses, { ...f.credential, referenceDate: DATE })
-		).rejects.toThrow("MONEY_CURRENCY_UNKNOWN");
+		).toMatchObject({
+			proposal: { after: { amount: 0.2, currencySnapshot: "USD" } },
+		});
+		expect(
+			await f.t.query(reportRefs.expenses, {
+				...f.credential,
+				referenceDate: DATE,
+			})
+		).toMatchObject({
+			totals: { currency: "USD", expenseCount: 1, spent: 0.1 },
+		});
 		expect(await moneyState(f)).toEqual(before);
 	});
 });

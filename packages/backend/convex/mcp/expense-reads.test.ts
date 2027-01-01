@@ -194,25 +194,12 @@ describe("expense read contracts", () => {
 			{ cursor: "" },
 			{ currency: "XXX" },
 			{ currency: "usd" },
-			{ sort: "amount_asc" },
-			{ sort: "amount_desc" },
 		]) {
 			expect(listExpensesSchema.safeParse(input).success).toBe(false);
 		}
-		for (const currency of [
-			"USD",
-			"EUR",
-			"GBP",
-			"INR",
-			"CAD",
-			"AUD",
-			"JPY",
-			"AED",
-		]) {
-			expect(
-				listExpensesSchema.safeParse({ currency, sort: "amount_asc" }).success
-			).toBe(true);
-		}
+		expect(listExpensesSchema.safeParse({ sort: "amount_asc" }).success).toBe(
+			true
+		);
 		expect(
 			getExpenseSchema.safeParse({ expenseId: "id", userId: "other" }).success
 		).toBe(false);
@@ -252,12 +239,11 @@ describe("expense access boundaries", () => {
 				amount: 1,
 				category: { id: f.categoryId, name: "Food" },
 				createdSource: "web",
-				currency: "USD",
+				currency: "INR",
 				cycle: { id: f.cycleId, name: "March" },
 				date: DATE,
 				id: expenseId,
 				lastModifiedSource: "mcp",
-				moneyStatus: "known",
 				note: "Lunch",
 				revision: 3,
 				tags: [
@@ -457,7 +443,7 @@ describe("expense access boundaries", () => {
 	);
 });
 describe("expense filters and stable index ordering", () => {
-	it("combines ALL selected tags, note, dates, unit, cycle/category/account and null selectors without timezone", async () => {
+	it("combines ALL selected tags, note, dates, cycle/category/account and null selectors without timezone", async () => {
 		const f = await fixture();
 		const desired = await f.add({
 			accountId: f.accountId,
@@ -483,7 +469,6 @@ describe("expense filters and stable index ordering", () => {
 			...f.credential,
 			accountId: f.accountId,
 			categoryId: f.categoryId,
-			currency: "USD",
 			cycleId: f.cycleId,
 			fromDate: DATE,
 			query: " LUNCH ",
@@ -507,13 +492,16 @@ describe("expense filters and stable index ordering", () => {
 			(await f.t.run(async (ctx) => await ctx.db.get(f.userId)))?.timezone
 		).toBeUndefined();
 	});
-	it("preserves global amount index order within the explicit snapshot unit across pages", async () => {
+	it("preserves global amount index order across saved currencies across pages", async () => {
 		const f = await fixture();
 		const high = await f.add({ amount: 10, date: "2026-03-03" });
 		const low = await f.add({ amount: 0.1, date: "2026-03-02" });
 		const middle = await f.add({ amount: 2, date: DATE });
-		await f.add({ amount: 0.01, currencySnapshot: "EUR" });
-		await f.add({ amount: 0.01, currencySnapshot: undefined });
+		const different = await f.add({ amount: 0.01, currencySnapshot: "EUR" });
+		const unlabelled = await f.add({
+			amount: 0.02,
+			currencySnapshot: undefined,
+		});
 		for (const sort of ["amount_asc", "amount_desc"] as const) {
 			const seen: string[] = [];
 			let cursor: string | null = null;
@@ -521,17 +509,18 @@ describe("expense filters and stable index ordering", () => {
 				// biome-ignore lint/performance/noAwaitInLoops: Read each page in sequence using the preceding cursor or fixture state.
 				const page: ExpensePage = await f.t.query(expenseReadRefs.list, {
 					...f.credential,
-					currency: "USD",
 					cursor,
 					limit: 1,
 					sort,
 				});
-				expect(page.expenses[0].currency).toBe("USD");
+				expect(page.expenses[0].currency).toBe("INR");
 				seen.push(...page.expenses.map((row) => row.id));
 				cursor = page.nextCursor;
 			} while (cursor);
 			expect(seen).toEqual(
-				sort === "amount_asc" ? [low, middle, high] : [high, middle, low]
+				sort === "amount_asc"
+					? [different, unlabelled, low, middle, high]
+					: [high, middle, low, unlabelled, different]
 			);
 		}
 	});
@@ -577,7 +566,7 @@ describe("expense filters and stable index ordering", () => {
 				expect(page.nextCursor === null).toBe(page.isDone);
 				if (query && page.scanIncomplete) {
 					expect(page.expenses).toEqual([]);
-					expect(page.pageTotals).toEqual([]);
+					expect(page.pageTotal).toEqual({ amount: 0, currency: "INR" });
 				}
 				seen.push(...page.expenses.map((row) => row.id));
 				scanned += page.scanned;
@@ -596,10 +585,7 @@ describe("expense filters and stable index ordering", () => {
 		expect(whole).toMatchObject({
 			globalFilteredCount: 3,
 			pageMatchedCount: 3,
-			pageTotals: [
-				{ amount: 3, currency: "EUR" },
-				{ amount: 0.3, currency: "USD" },
-			],
+			pageTotal: { amount: 3.3, currency: "INR" },
 			pageTotalsError: null,
 			totalsScope: "page",
 		});
@@ -608,7 +594,7 @@ describe("expense filters and stable index ordering", () => {
 			limit: 2,
 			sort: "date_asc",
 		});
-		expect(first.pageTotals).toEqual([{ amount: 0.3, currency: "USD" }]);
+		expect(first.pageTotal).toEqual({ amount: 0.3, currency: "INR" });
 		const last = await f.t.query(expenseReadRefs.list, {
 			...f.credential,
 			cursor: first.nextCursor,
@@ -619,7 +605,7 @@ describe("expense filters and stable index ordering", () => {
 			complete: true,
 			globalFilteredCount: null,
 			pageMatchedCount: 1,
-			pageTotals: [{ amount: 3, currency: "EUR" }],
+			pageTotal: { amount: 3, currency: "INR" },
 		});
 	});
 });
@@ -654,7 +640,7 @@ describe("expense cursor integrity", () => {
 			{ tagIds: [f.tagA] },
 			{ fromDate: DATE },
 			{ toDate: "2026-04-01" },
-			{ currency: "USD" },
+			{ sort: "amount_desc" as const },
 			{ sort: "date_desc" as const },
 		]) {
 			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
@@ -728,42 +714,21 @@ describe("expense cursor integrity", () => {
 });
 
 describe("stored expense monetary and join integrity", () => {
-	it.each([undefined, "XXX"])(
-		"returns raw unknown/unsupported %s snapshots, never preferences/account fallback or partial totals",
+	it.each([undefined, "XXX", "USD"])(
+		"reads and totals fractional expenses under JPY without using the saved currency %s",
 		async (currencySnapshot) => {
 			const f = await fixture();
-			await f.add({ amount: 0.1 });
-			const expenseId = await f.add({
-				accountId: f.accountId,
-				amount: 0.123,
-				currencySnapshot,
-			});
+			await f.t.run(({ db }) => db.patch(f.userId, { currency: "JPY" }));
+			await f.add({ amount: 0.1 + 0.2 });
+			const expenseId = await f.add({ amount: 12.345, currencySnapshot });
 			const result = await f.t.query(expenseReadRefs.get, {
 				...f.credential,
 				expenseId,
 			});
-			expect(result.expense).toMatchObject({
-				amount: 0.123,
-				currency: null,
-				moneyStatus: currencySnapshot ? "unsupported" : "unknown",
-				warnings: [
-					currencySnapshot
-						? "MONEY_CURRENCY_UNSUPPORTED"
-						: "MONEY_CURRENCY_UNKNOWN",
-				],
-			});
+			expect(result.expense).toMatchObject({ amount: 12.345, currency: "JPY" });
 			const page = await f.t.query(expenseReadRefs.list, f.credential);
-			expect(page.pageTotals).toBeNull();
-			expect(page.pageTotalsError).toBe(
-				currencySnapshot
-					? "MONEY_CURRENCY_UNSUPPORTED"
-					: "MONEY_CURRENCY_UNKNOWN"
-			);
-			const filtered = await f.t.query(expenseReadRefs.list, {
-				...f.credential,
-				currency: "USD",
-			});
-			expect(filtered.pageTotals).toEqual([{ amount: 0.1, currency: "USD" }]);
+			expect(page.expenses.map(({ amount }) => amount)).toEqual([12.345, 0.3]);
+			expect(page.pageTotal).toEqual({ amount: 12.645, currency: "JPY" });
 		}
 	);
 	it.each([
@@ -771,8 +736,6 @@ describe("stored expense monetary and join integrity", () => {
 		[{ amount: -1 }, "MONEY_AMOUNT_INVALID"],
 		[{ amount: Number.NaN }, "MONEY_AMOUNT_INVALID"],
 		[{ amount: Number.POSITIVE_INFINITY }, "MONEY_AMOUNT_INVALID"],
-		[{ amount: 0.001 }, "MONEY_PRECISION_INVALID"],
-		[{ amount: 0.1, currencySnapshot: "JPY" }, "MONEY_PRECISION_INVALID"],
 		[{ amount: 1e16 }, "MONEY_AMOUNT_UNSAFE"],
 		[{ date: "2026-02-30" }, "DATA_INTEGRITY_ERROR"],
 		[{ revision: 0 }, "DATA_INTEGRITY_ERROR"],
@@ -796,10 +759,10 @@ describe("stored expense monetary and join integrity", () => {
 	);
 	it("returns safe error/null rather than unsafe summed totals", async () => {
 		const f = await fixture();
-		await f.add({ amount: 90_000_000_000_000 });
-		await f.add({ amount: 90_000_000_000_000 });
+		await f.add({ amount: 4_600_000_000_000_000 });
+		await f.add({ amount: 4_600_000_000_000_000 });
 		expect(await f.t.query(expenseReadRefs.list, f.credential)).toMatchObject({
-			pageTotals: null,
+			pageTotal: null,
 			pageTotalsError: "MONEY_AMOUNT_UNSAFE",
 		});
 	});
@@ -936,13 +899,12 @@ describe("bounded supporting setup choices", () => {
 				},
 				accountTypeArchived: true,
 				allowedForCreate: false,
-				currency: "EUR",
+				currency: "INR",
 				id: f.accountId,
 				isArchived: false,
 				kind: "accounts",
 				name: "Checking",
 				revision: 2,
-				warnings: [],
 			},
 		]);
 		expect(JSON.stringify(accounts)).not.toMatch(PRIVATE_CHOICE_FIELDS);
@@ -988,13 +950,12 @@ describe("bounded supporting setup choices", () => {
 			).choices
 		).toEqual([]);
 	});
-	it("never guesses legacy account currency from preferences and does not expose balances", async () => {
+	it("uses the preference for a legacy account and does not expose balances", async () => {
 		const f = await fixture();
 		await f.t.run(
 			async (ctx) =>
 				await ctx.db.patch(f.accountId, {
 					currency: undefined,
-					isArchived: true,
 				})
 		);
 		const page = await f.t.query(expenseReadRefs.choices, {
@@ -1003,12 +964,11 @@ describe("bounded supporting setup choices", () => {
 			kind: "accounts",
 		});
 		expect(page.choices[0]).toMatchObject({
-			allowedForCreate: false,
-			currency: null,
-			isArchived: true,
-			warnings: ["MONEY_CURRENCY_UNKNOWN"],
+			allowedForCreate: true,
+			currency: "INR",
+			isArchived: false,
 		});
-		expect(JSON.stringify(page)).not.toContain("INR");
+		expect(page.choices[0]).not.toHaveProperty("currentBalance");
 	});
 	it("requires an owned cycle, validates account type joins and category type/cycle ownership", async () => {
 		const f = await fixture();
@@ -1213,7 +1173,7 @@ describe("bounded supporting setup choices", () => {
 			complete: true,
 			expenses: [],
 			globalFilteredCount: 0,
-			pageTotals: [],
+			pageTotal: { amount: 0, currency: "INR" },
 		});
 		expect(
 			await f.t.run(async (ctx) => await ctx.db.query("accounts").collect())

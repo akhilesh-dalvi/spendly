@@ -14,7 +14,7 @@ export const prepareExpenseCreateSchema = z.strictObject({
 		.nullable()
 		.optional()
 		.describe(
-			"Omitted requires a valid owned active default account and active owned account type; null explicitly means no account debit. An account without persisted currency cannot be debited: choose explicit null or arrange an approved migration outside MCP."
+			"Omitted requires a valid owned active default account and active owned account type; null explicitly means no account debit."
 		),
 	amount: z.number().finite().min(0.01),
 	categoryId: idSchema
@@ -26,7 +26,7 @@ export const prepareExpenseCreateSchema = z.strictObject({
 	currency: expenseCurrencySchema
 		.optional()
 		.describe(
-			"New unassigned expenses use this currency or a verified saved profile currency. Assigned accounts require their own persisted supported currency and matching input; no FX or historical-unit guessing. MONEY_CURRENCY_UNKNOWN requires explicit accountId:null or an approved account migration outside MCP."
+			"Optional check: this must match the user's current Spendly currency. No currency conversion."
 		),
 	cycleId: idSchema
 		.nullable()
@@ -54,14 +54,15 @@ export const expenseWriteErrorCodeSchema = z.enum([
 	"DATA_INTEGRITY_ERROR",
 	"RESOURCE_LIMIT_EXCEEDED",
 	"OPERATION_EXPIRED",
+	"PREFERRED_CURRENCY_CHANGED",
 	"TIMEZONE_REQUIRED",
+	// Retained for recovery of receipts issued under the previous currency rule.
 	"MONEY_CURRENCY_UNKNOWN",
 	"MONEY_CURRENCY_UNSUPPORTED",
 	"MONEY_CURRENCY_MISMATCH",
 	"MONEY_AMOUNT_INVALID",
 	"MONEY_AMOUNT_UNSAFE",
 	"MONEY_PRECISION_INVALID",
-	"CURRENCY_REQUIRED",
 	"DEFAULT_REQUIRED",
 	"CYCLE_AMBIGUOUS",
 	"CATEGORY_CYCLE_MISMATCH",

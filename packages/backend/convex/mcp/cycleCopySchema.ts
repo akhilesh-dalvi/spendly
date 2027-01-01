@@ -126,6 +126,7 @@ export const cycleCopyTables = {
 		fingerprint: v.string(),
 		input: cycleCopyInputValidator,
 		operationId: v.string(),
+		preparedCurrency: v.optional(v.string()),
 		preparedFingerprint: v.string(),
 		proposal: cycleCopyProposalValidator,
 		result: v.union(cycleCopyResultValidator, v.null()),

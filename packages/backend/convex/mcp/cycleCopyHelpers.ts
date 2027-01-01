@@ -1,9 +1,11 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id, TableNames } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { verifyCurrency, verifyMoney } from "../domain/money";
+import type { SupportedCurrency } from "../domain/currencies";
+import { sumLedgerAmounts, verifyMoney } from "../domain/money";
 import { getRevision } from "../domain/revisions";
 import { categoryFingerprint } from "./categoryWriteHelpers";
+import { currencyForWrite, withoutSavedUnits } from "./currencyWrite";
 import { cycleDateSchema } from "./cycleContracts";
 import {
 	type CycleCopyErrorCode,
@@ -187,32 +189,22 @@ const resolvePlan = (
 	category: Doc<"categories">,
 	override: CopyOverride | undefined,
 	input: ResolvedCycleCopyInput,
-	currency: ReturnType<typeof verifyCurrency> | null
+	currency: SupportedCurrency
 ) => {
-	let plannedAmount: number | null = null;
-	// Validate every requested source plan BEFORE applying even clear/replacement overrides.
-	// A replacement is not permission to relabel or migrate unknown source money.
-	if (input.copyPlans && category.plannedAmount !== undefined) {
-		if (category.plannedAmount < 0) {
-			return rejectCycleCopy("MONEY_AMOUNT_INVALID");
-		}
-		const source = verifyMoney({
-			amount: category.plannedAmount,
-			currency: category.planCurrencySnapshot,
-		});
-		if (source.currency !== currency) {
-			return rejectCycleCopy("MONEY_CURRENCY_MISMATCH");
-		}
-		plannedAmount = source.amount;
-	}
 	if (override?.currency !== undefined && override.currency !== currency) {
 		return rejectCycleCopy("MONEY_CURRENCY_MISMATCH");
 	}
+	let plannedAmount: number | null = null;
 	if (override?.plannedAmount !== undefined) {
 		({ plannedAmount } = override);
-	}
-	if (plannedAmount !== null) {
-		verifyMoney({ amount: plannedAmount, currency });
+		if (plannedAmount !== null) {
+			verifyMoney({ amount: plannedAmount, currency });
+		}
+	} else if (input.copyPlans && category.plannedAmount !== undefined) {
+		if (category.plannedAmount < 0) {
+			return rejectCycleCopy("MONEY_AMOUNT_INVALID");
+		}
+		plannedAmount = sumLedgerAmounts([category.plannedAmount]);
 	}
 	return {
 		planCurrencySnapshot: plannedAmount === null ? null : currency,
@@ -224,7 +216,7 @@ const resolveCopiedCategory = async (
 	user: Doc<"users">,
 	category: Doc<"categories">,
 	input: ResolvedCycleCopyInput,
-	currency: ReturnType<typeof verifyCurrency> | null,
+	currency: SupportedCurrency,
 	dependencies: unknown[]
 ): Promise<CycleCopyProposal["categories"][number]> => {
 	validName(category.name);
@@ -272,17 +264,12 @@ export const resolveCycleCopy = async (
 		return rejectCycleCopy("INVALID_INPUT");
 	}
 	const monetary = hasMoney(categories, input);
-	if (!monetary && input.currency !== undefined) {
-		return rejectCycleCopy("INVALID_INPUT");
-	}
-	const currency = monetary
-		? verifyCurrency(input.currency ?? user.currency)
-		: null;
+	const currency = currencyForWrite(user, input.currency);
 	const dependencies: unknown[] = [
 		source,
-		categories,
+		categories.map(withoutSavedUnits),
 		overlaps,
-		{ profileCurrency: user.currency ?? null },
+		{ profileCurrency: currency },
 	];
 	const copied: CycleCopyProposal["categories"] = [];
 	for (const category of categories) {
@@ -303,7 +290,7 @@ export const resolveCycleCopy = async (
 	const proposal = cycleCopyProposalSchema.safeParse({
 		categories: copied,
 		copyPlans: input.copyPlans,
-		currency,
+		currency: monetary ? currency : null,
 		currencySource: monetary ? requestedCurrencySource : "none",
 		destination: {
 			endDate: input.endDate,

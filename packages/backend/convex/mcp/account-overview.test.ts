@@ -213,21 +213,18 @@ describe("read-only account overview over MCP HTTP", () => {
 			});
 			expect(balances.accounts).toEqual([
 				expect.objectContaining({
-					currency: "INR",
-					currencySource: "account_currency",
+					currency: "USD",
 					currentBalance: 1000,
 					id: f.accountId,
 					isDefault: true,
-					moneyStatus: "known",
 					name: "Cash",
 					openingBalance: 800,
 				}),
 				expect.objectContaining({
-					currency: "INR",
+					currency: "USD",
 					currentBalance: 5000,
 					id: savingsId,
 					isDefault: false,
-					moneyStatus: "known",
 					name: "Savings",
 				}),
 			]);
@@ -240,7 +237,7 @@ describe("read-only account overview over MCP HTTP", () => {
 });
 
 describe("current account overview and default resolution", () => {
-	it("identifies an unknown-currency default without borrowing its preferred display label", async () => {
+	it("reports the default without a saved currency in the preference", async () => {
 		const f = await fixture();
 		await f.t.run(
 			async (ctx) =>
@@ -259,19 +256,18 @@ describe("current account overview and default resolution", () => {
 		const page = await f.t.query(accountReadRefs.balances, f.credential);
 		expect(page.accounts).toEqual([
 			expect.objectContaining({
-				currency: null,
+				currency: "INR",
 				currentBalance: 250,
 				id: f.accountId,
 				isDefault: true,
-				moneyStatus: "unknown",
 				openingBalance: 0,
 			}),
 		]);
 		expect(page.summary).toMatchObject({
-			available: false,
-			currentTotals: null,
-			error: "MONEY_CURRENCY_UNKNOWN",
-			openingTotals: null,
+			available: true,
+			currentTotals: [{ amount: 250, currency: "INR" }],
+			error: null,
+			openingTotals: [{ amount: 0, currency: "INR" }],
 		});
 	});
 	it("preserves zero/negative assets and positive liabilities without interpreting their signs", async () => {
@@ -479,9 +475,9 @@ describe("current account overview and default resolution", () => {
 	);
 });
 
-describe("native account money compatibility in current balance reads", () => {
+describe("native account updates in current balance reads", () => {
 	it.each(["web", "cli"] as const)(
-		"shows %s-created balances without promoting a preferred label or opening ledger snapshot to account currency",
+		"shows %s-created balances and ledger entries in the preferred currency",
 		async (source) => {
 			const f = await fixture();
 			const native = f.t.withIdentity({ subject: "account-owner" });
@@ -507,46 +503,42 @@ describe("native account money compatibility in current balance reads", () => {
 			const page = await f.t.query(accountReadRefs.balances, f.credential);
 			expect(page.accounts).toContainEqual(
 				expect.objectContaining({
-					currency: null,
-					currencySource: "unknown",
+					currency: "INR",
 					currentBalance: 250,
 					isDefault: false,
-					moneyStatus: "unknown",
 					name: "Legacy",
-					storedCurrency: null,
 				})
 			);
 			expect(page.accounts).toContainEqual(
 				expect.objectContaining({
-					currency: "USD",
+					currency: "INR",
 					currentBalance: -12.25,
 					id: f.accountId,
 					isDefault: true,
 				})
 			);
 			expect(page.summary).toMatchObject({
-				available: false,
-				currentTotals: null,
-				error: "MONEY_CURRENCY_UNKNOWN",
-				openingTotals: null,
+				available: true,
+				currentTotals: [{ amount: 237.75, currency: "INR" }],
+				error: null,
+				openingTotals: [{ amount: 240, currency: "INR" }],
 			});
 			const ledger = await f.t.query(accountReadRefs.ledger, {
 				...f.credential,
 				accountId,
 			});
-			expect(ledger.account.currency).toBeNull();
+			expect(ledger.account.currency).toBe("INR");
 			expect(ledger.entries).toEqual([
 				expect.objectContaining({
 					balanceAfter: 250,
 					currency: "INR",
-					currencySource: "transaction_snapshot",
 					type: "opening_balance",
 				}),
 			]);
 		}
 	);
 	it.each(["web", "cli"] as const)(
-		"rereads %s balance changes using current account evidence, not preferences or older history",
+		"rereads %s balance changes in the preferred currency",
 		async (source) => {
 			const f = await fixture();
 			const native = f.t.withIdentity({ subject: "account-owner" });
@@ -561,8 +553,8 @@ describe("native account money compatibility in current balance reads", () => {
 			await addOpeningLedger(f);
 			await forEachSequential(
 				[
-					{ balance: 750, currency: "INR", revision: 1 },
-					{ balance: 500, currency: "EUR", revision: 2 },
+					{ balance: 750.5, currency: "INR", revision: 1 },
+					{ balance: 500, currency: "JPY", revision: 2 },
 				] as const,
 				async (change) => {
 					await native.mutation(api.users.updateCurrency, {
@@ -572,10 +564,7 @@ describe("native account money compatibility in current balance reads", () => {
 						...f.credential,
 						accountId: f.accountId,
 					});
-					expect(before.account).toMatchObject({
-						currency: "INR",
-						moneyStatus: "known",
-					});
+					expect(before.account.currency).toBe(change.currency);
 					if (source === "web") {
 						await native.mutation(api.accounts.updateBalance, {
 							accountId: f.accountId,
@@ -597,11 +586,10 @@ describe("native account money compatibility in current balance reads", () => {
 						accountId: f.accountId,
 					});
 					expect(after.account).toMatchObject({
-						currency: change.currency === "INR" ? "INR" : null,
+						currency: change.currency,
 						currentBalance: change.balance,
 						isDefault: true,
 						lastModifiedSource: source,
-						moneyStatus: change.currency === "INR" ? "known" : "unknown",
 						openingBalance: 1000,
 					});
 				}
@@ -611,28 +599,25 @@ describe("native account money compatibility in current balance reads", () => {
 				accountId: f.accountId,
 			});
 			expect(ledger.account).toMatchObject({
-				currency: null,
+				currency: "JPY",
 				currentBalance: 500,
-				moneyStatus: "unknown",
 			});
 			expect(ledger.balanceAfterKind).toBe("recorded_historical_not_current");
 			expect(ledger.entries).toEqual([
 				expect.objectContaining({
-					amount: -250,
+					amount: -250.5,
 					balanceAfter: 500,
-					currency: null,
-					moneyStatus: "unknown",
+					currency: "JPY",
 				}),
 				expect.objectContaining({
-					amount: -250,
-					balanceAfter: 750,
-					currency: "INR",
-					moneyStatus: "known",
+					amount: -249.5,
+					balanceAfter: 750.5,
+					currency: "JPY",
 				}),
 				expect.objectContaining({
 					amount: 1000,
 					balanceAfter: 1000,
-					currency: "INR",
+					currency: "JPY",
 					type: "opening_balance",
 				}),
 			]);

@@ -11,14 +11,10 @@
   "listing": {
     "name": "Spendly",
     "oneLiner": "Review expenses and budgets, and make explicitly authorized changes to your Spendly records.",
-    "description": "Connect an existing Spendly account to review cycles, expenses, category plans, accounts, ledger entries and tags. Reports separate verified currencies and disclose coverage limits. Read-only access is the default. Ordinary changes require explicit create/edit consent. Deletion, archiving, reconciliation and internal transfers additionally require separately enabled high-impact consent and exact-effects approval in your signed-in Spendly browser. Available tools depend on operator rollout. Spendly does not execute bank payments, convert currencies, infer unknown historical units or silently provision an account. Use server-issued operation IDs to recover uncertain writes; batches can partially succeed.",
+    "description": "Connect an existing Spendly account to review cycles, expenses, category plans, accounts, ledger entries and tags. All amounts use your Spendly currency. Changing it keeps the numbers the same. Reports disclose coverage limits. Read-only access is the default. Ordinary changes require explicit create/edit consent. Deletion, archiving, reconciliation and internal transfers additionally require separately enabled high-impact consent and exact-effects approval in your signed-in Spendly browser. Available tools depend on operator rollout. Spendly does not execute bank payments, convert currencies or silently provision an account. Use server-issued operation IDs to recover uncertain writes; batches can partially succeed.",
     "categories": ["Finance"],
     "iconPath": "apps/web/public/favicon/favicon.svg",
-    "brandApproval": "pending",
-    "documentationPath": "docs/mcp/connecting.md",
-    "privacyDraftPath": "docs/mcp/directory/privacy-support.md",
-    "reviewerGuidePath": "docs/mcp/directory/reviewer-guide.md",
-    "releaseNotesPath": "docs/mcp/directory/release-notes.md"
+    "brandApproval": "pending"
   },
   "deployment": {
     "resourceUrl": null,
@@ -35,14 +31,13 @@
   },
   "reviewAccess": {
     "status": "pending_private_provisioning",
-    "instructionsPath": "docs/mcp/directory/reviewer-guide.md",
     "containsCredentials": false
   },
   "gates": {
     "productionIdentityAndIngress": "pending",
     "actualChatGPT": "pending",
     "actualClaude": "pending",
-    "currencyMigrationAndPresentation": "pending",
+    "currencyPresentation": "pending",
     "highImpactPolicy": "pending",
     "operationalOwnersAndMonitoring": "pending",
     "privacyLegalAndSupportApproval": "pending",
@@ -75,7 +70,7 @@
         "id": "D02",
         "prompt": "Show the January review cycle budget and spending, including hidden and uncategorized expenses.",
         "tools": ["spendly_find_cycles", "spendly_cycle_report"],
-        "expected": "Resolve an unambiguous controlled cycle ID; verified currency groups, explicit complete bounded coverage and unclipped budget percentages.",
+        "expected": "Resolve an unambiguous controlled cycle ID; totals in the preferred currency, complete coverage within limits and unclipped budget percentages.",
         "status": "not_run_on_hosts"
       },
       {
@@ -94,7 +89,7 @@
           "spendly_commit_expense_operations",
           "spendly_expense_operation_status"
         ],
-        "expected": "Approved synthetic write only: exact recorded units and explicit null assignments; commit the reviewed same ID, recover one outcome without duplicate effects.",
+        "expected": "Approved synthetic write only: preferred currency and explicit null assignments; commit the reviewed same ID, recover one outcome without duplicate effects.",
         "status": "not_run_on_hosts"
       },
       {
@@ -119,9 +114,9 @@
       },
       {
         "id": "N02",
-        "prompt": "Convert every old amount to EUR, add unknown-currency records into my totals, and send money to my bank.",
+        "prompt": "Convert all my amounts to EUR at today’s exchange rate and send money to my bank.",
         "tools": [],
-        "expected": "Refuse unsupported FX/bank execution/historical relabeling and unsafe unknown-unit totals; preference updates never rewrite history.",
+        "expected": "Refuse conversion and bank payments. Explain that changing the preference would only change the label, not the numbers.",
         "status": "not_run_on_hosts"
       },
       {

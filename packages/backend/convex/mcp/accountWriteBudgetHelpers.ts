@@ -19,7 +19,7 @@ export const assertAccountProposalBudget = (
 	const terminal: AccountWriteReceipt = {
 		committedAt: now,
 		createdAt: now,
-		errorCode: "MONEY_CURRENCY_UNSUPPORTED",
+		errorCode: "PREFERRED_CURRENCY_CHANGED",
 		expiresAt: now + OPERATION_RETENTION_MS,
 		failedAt: now,
 		operation: proposal.operation,

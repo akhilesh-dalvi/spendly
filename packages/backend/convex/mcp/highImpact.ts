@@ -6,6 +6,7 @@ import {
 } from "convex/server";
 import { v } from "convex/values";
 import { internalMutation, internalQuery } from "../_generated/server";
+import { resolvePreferredCurrency } from "../domain/currencies";
 import { requireAccess } from "./access";
 import { OPERATION_RETENTION_MS } from "./foundation";
 import {
@@ -118,6 +119,7 @@ export const prepare = internalMutation({
 			operation: input.operation,
 			operationId: args.operationId,
 			permissionsRevision: connection.permissionsRevision ?? 1,
+			preparedCurrency: resolvePreferredCurrency(user.currency),
 			preparedExpiresAt: now + HIGH_IMPACT_PREPARATION_MS,
 			proposal: resolved.proposal,
 			snapshotHash: await highImpactSnapshot(

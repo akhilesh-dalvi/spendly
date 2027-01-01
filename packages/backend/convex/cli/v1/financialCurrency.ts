@@ -1,9 +1,9 @@
 // biome-ignore-all lint/style/useFilenamingConvention: Convex module filenames use camelCase.
 import { ConvexError } from "convex/values";
-import { normalizeCurrencyCode } from "../../domain/accountOperations";
+import { resolvePreferredCurrency } from "../../domain/currencies";
 
 export const getEffectivePreferredCurrency = (currency?: string): string =>
-	normalizeCurrencyCode(currency) ?? "USD";
+	resolvePreferredCurrency(currency);
 
 export const assertExpectedPreferredCurrency = (
 	currency: string | undefined,

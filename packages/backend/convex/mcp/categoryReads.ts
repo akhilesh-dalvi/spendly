@@ -8,6 +8,7 @@ import {
 import { v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalQuery, type QueryCtx } from "../_generated/server";
+import { resolvePreferredCurrency } from "../domain/currencies";
 import { requireAccess } from "./access";
 import {
 	type CategoryMetadata,
@@ -104,6 +105,7 @@ export const list = internalQuery({
 		const matching = categoryMatching(input);
 		const binding = await expenseCursorBinding([
 			"categories.list",
+			resolvePreferredCurrency(user.currency),
 			cycle._id,
 			{ categoryTypeId: input.categoryTypeId },
 			matching,
@@ -122,7 +124,7 @@ export const list = internalQuery({
 		const categories: CategoryMetadata[] = [];
 		for (const row of page.page) {
 			// biome-ignore lint/performance/noAwaitInLoops: Charge the shared page budget before reading the next category.
-			const category = await presentCategory(ctx, user._id, row, budget);
+			const category = await presentCategory(ctx, user, row, budget);
 			if (row.cycleId !== cycle._id) {
 				return fail("DATA_INTEGRITY_ERROR");
 			}
@@ -171,7 +173,7 @@ export const get = internalQuery({
 		return boundExpenseResult(categoryDetailSchema, {
 			category: await presentCategory(
 				ctx,
-				user._id,
+				user,
 				category,
 				categoryReadBudget()
 			),
@@ -205,6 +207,7 @@ export const previous = internalQuery({
 		const matching = categoryMatching(input);
 		const binding = await expenseCursorBinding([
 			"categories.previous",
+			resolvePreferredCurrency(user.currency),
 			current._id,
 			prior?._id ?? null,
 			matching,
@@ -238,7 +241,7 @@ export const previous = internalQuery({
 		}[] = [];
 		for (const row of page.page) {
 			// biome-ignore lint/performance/noAwaitInLoops: Charge the shared page budget before reading the next prior category.
-			const category = await presentCategory(ctx, user._id, row, budget);
+			const category = await presentCategory(ctx, user, row, budget);
 			if (row.cycleId !== prior?._id) {
 				return fail("DATA_INTEGRITY_ERROR");
 			}

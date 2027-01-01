@@ -2,8 +2,9 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id, TableNames } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { normalizeSpentOnForSearch } from "../domain/expenseOperations";
-import { sumMoney, verifyCurrency, verifyMoney } from "../domain/money";
+import { sumLedgerAmounts, verifyMoney } from "../domain/money";
 import { getRevision } from "../domain/revisions";
+import { currencyForWrite, withoutSavedUnits } from "./currencyWrite";
 import { cycleDateSchema } from "./cycleContracts";
 import { resolveDate } from "./dates";
 import {
@@ -184,7 +185,7 @@ const inferCategory = async (
 		.order("desc")
 		.take(3);
 	if (expenses.length < 3) {
-		return { category: null, evidence: expenses };
+		return { category: null, evidence: expenses.map(withoutSavedUnits) };
 	}
 	const historicalCategories = await Promise.all(
 		expenses.map(async (expense) =>
@@ -200,7 +201,13 @@ const inferCategory = async (
 	);
 	const [name] = names;
 	if (names.size !== 1 || !name) {
-		return { category: null, evidence: [expenses, historicalCategories] };
+		return {
+			category: null,
+			evidence: [
+				expenses.map(withoutSavedUnits),
+				historicalCategories.map((row) => row && withoutSavedUnits(row)),
+			],
+		};
 	}
 	const categories = await ctx.db
 		.query("categories")
@@ -220,7 +227,11 @@ const inferCategory = async (
 	}
 	return {
 		category: matches[0] ?? null,
-		evidence: [expenses, historicalCategories, matches],
+		evidence: [
+			expenses.map(withoutSavedUnits),
+			historicalCategories.map((row) => row && withoutSavedUnits(row)),
+			matches.map(withoutSavedUnits),
+		],
 	};
 };
 const resolveCategory = async (
@@ -267,25 +278,14 @@ const sourceFor = <T extends "user_default" | "history" | "date">(
 };
 const balanceFor = (
 	account: Doc<"accounts"> | null,
-	amount: number,
-	currency: string
+	amount: number
 ): ExpenseCreateProposal["balance"] => {
 	if (!account) {
 		return null;
 	}
-	const before = verifyMoney({
-		amount: account.currentBalance,
-		currency,
-	}).amount;
-	const after = sumMoney([
-		{ amount: before, currency },
-		{ amount: -amount, currency },
-	]);
-	if (!after) {
-		throw new Error("Nonempty verified money sum returned no result");
-	}
+	const before = sumLedgerAmounts([account.currentBalance]);
 	return {
-		after: after.amount,
+		after: sumLedgerAmounts([before, -amount]),
 		before,
 		delta: -amount,
 		expectedRevision: getRevision(account.revision),
@@ -294,7 +294,7 @@ const balanceFor = (
 };
 export const expenseProfileFingerprint = (user: Doc<"users">): string =>
 	JSON.stringify({
-		currency: user.currency ?? null,
+		currency: currencyForWrite(user),
 		defaultAccountId: user.defaultAccountId ?? null,
 		timezone: user.timezone ?? null,
 	});
@@ -323,21 +323,9 @@ export const resolveExpenseCreate = async (
 			async (id) => await owned(ctx, "tags", id, user._id)
 		)
 	);
-	// Persisted account.currency alone establishes the unit of its historical balance.
-	// Neither current profile currency nor an explicit input can repair unknown units.
-	if (!account && input.currency === undefined && user.currency === undefined) {
-		return rejectExpenseWrite("CURRENCY_REQUIRED");
-	}
-	const currency = verifyCurrency(
-		account ? account.currency : (input.currency ?? user.currency)
-	);
-	if (account && input.currency !== undefined && input.currency !== currency) {
-		return rejectExpenseWrite("MONEY_CURRENCY_MISMATCH");
-	}
+	const currency = currencyForWrite(user, input.currency);
 	const { amount } = verifyMoney({ amount: input.amount, currency });
-	const balance = balanceFor(account, amount, currency);
-	const unassignedCurrencySource =
-		input.currency === undefined ? "user_default" : "explicit";
+	const balance = balanceFor(account, amount);
 	const raw: ExpenseCreateProposal = {
 		account: reference(account),
 		accountType: accountType
@@ -364,7 +352,7 @@ export const resolveExpenseCreate = async (
 		sources: {
 			account: sourceFor(!!account, input.accountId, "user_default"),
 			category: sourceFor(!!category, input.categoryId, "history"),
-			currency: account ? "account" : unassignedCurrencySource,
+			currency: input.currency === undefined ? "user_default" : "explicit",
 			cycle: sourceFor(!!cycle, input.cycleId, "date"),
 			date: input.date === undefined ? "user_timezone" : "explicit",
 		},
@@ -386,9 +374,9 @@ export const resolveExpenseCreate = async (
 	}
 	const proposal = parsed.data;
 	const fingerprint = JSON.stringify({
-		account,
+		account: account ? withoutSavedUnits(account) : null,
 		accountType,
-		category,
+		category: category ? withoutSavedUnits(category) : null,
 		categoryType,
 		cycle,
 		evidence,

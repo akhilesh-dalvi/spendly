@@ -590,7 +590,10 @@ describe("timezone, legacy currency and revisions", () => {
 				...f.credential,
 				operationId: operationId(100),
 			})
-		).toMatchObject({ errorCode: "REVISION_CONFLICT", state: "failed" });
+		).toMatchObject({
+			errorCode: "PREFERRED_CURRENCY_CHANGED",
+			state: "failed",
+		});
 	});
 });
 

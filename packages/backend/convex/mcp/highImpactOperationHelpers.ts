@@ -1,5 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { resolvePreferredCurrency } from "../domain/currencies";
 import { type McpCredential, requireAccess } from "./access";
 import {
 	HIGH_IMPACT_SCOPE,
@@ -109,6 +110,7 @@ export const highImpactPreparedStamp = (
 		| "snapshotHash"
 		| "createdAt"
 		| "preparedExpiresAt"
+		| "preparedCurrency"
 		| "expiresAt"
 		| "approvalMode"
 		| "permissionsRevision"
@@ -122,6 +124,9 @@ export const highImpactPreparedStamp = (
 		operation: record.operation,
 		operationId: record.operationId,
 		preparedExpiresAt: record.preparedExpiresAt,
+		...(record.preparedCurrency === undefined
+			? {}
+			: { preparedCurrency: record.preparedCurrency }),
 		proposal: record.proposal,
 		snapshotHash: record.snapshotHash,
 		userId: record.userId,
@@ -204,6 +209,9 @@ export const revalidateHighImpact = async (
 	operation: HighImpactOperation
 ) => {
 	const now = Date.now();
+	if (operation.preparedCurrency !== resolvePreferredCurrency(user.currency)) {
+		rejectHighImpact("PREFERRED_CURRENCY_CHANGED");
+	}
 	if (operation.preparedExpiresAt <= now) {
 		rejectHighImpact("OPERATION_EXPIRED");
 	}
@@ -315,11 +323,14 @@ export const highImpactApprovalView = async (
 	);
 	if (operation.state === "prepared") {
 		await revalidateHighImpact(ctx, user, operation);
+	} else if (operation.errorCode === "PREFERRED_CURRENCY_CHANGED") {
+		rejectHighImpact("PREFERRED_CURRENCY_CHANGED");
 	}
 	return highImpactApprovalViewSchema.parse({
 		approvalExpiresAt: operation.approvalExpiresAt ?? null,
 		connectionName,
 		operationId,
+		preparedCurrency: operation.preparedCurrency,
 		preparedExpiresAt: operation.preparedExpiresAt,
 		proposal: operation.proposal,
 		snapshotHash: operation.snapshotHash,

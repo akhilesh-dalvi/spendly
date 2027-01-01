@@ -7,10 +7,10 @@ import {
 	backendEventValidator,
 	outcomeFlagsValidator,
 } from "./domain/analyticsEvents";
+import { supportedCurrencyValidator } from "./domain/currencies";
 import { accountWriteTables } from "./mcp/accountWriteSchema";
 import { categoryWriteTables } from "./mcp/categoryWriteSchema";
 import { cycleCopyTables } from "./mcp/cycleCopySchema";
-import { cycleMoneyReviewTables } from "./mcp/cycleMoneyReviewSchema";
 import { cycleWriteTables } from "./mcp/cycleWriteSchema";
 import { expenseEditTables } from "./mcp/expenseEditSchema";
 import { expenseWriteTables } from "./mcp/expenseWriteSchema";
@@ -24,7 +24,6 @@ export default defineSchema({
 	...accountWriteTables,
 	...categoryWriteTables,
 	...cycleCopyTables,
-	...cycleMoneyReviewTables,
 	...cycleWriteTables,
 	...expenseEditTables,
 	...expenseWriteTables,
@@ -102,7 +101,7 @@ export default defineSchema({
 		accountTypeId: v.id("account_types"),
 		createdAt: v.number(),
 		createdSource: v.optional(actionSourceValidator),
-		// MCP records an explicit unit; Web/CLI display still uses user preferences.
+		// Legacy only. Account balances use the user's preferred currency.
 		currency: v.optional(v.string()),
 		currentBalance: v.number(),
 		isArchived: v.optional(v.boolean()),
@@ -323,6 +322,7 @@ export default defineSchema({
 		createdAt: v.number(),
 		expenseId: v.id("expenses"),
 		expiresAt: v.number(),
+		preparedCurrency: v.optional(v.string()),
 		revision: v.number(),
 		usedAt: v.optional(v.number()),
 		userId: v.id("users"),
@@ -391,12 +391,22 @@ export default defineSchema({
 			"date",
 		])
 		.index("by_userId_date_createdAt", ["userId", "date", "createdAt"])
+		.index("by_userId_amount", ["userId", "amount", "date"])
 		.index("by_userId_currencySnapshot_amount", [
 			"userId",
 			"currencySnapshot",
 			"amount",
 			"date",
 		]),
+	// Retained for existing data and account erasure; no new confirmations are written.
+	mcp_cycle_money_confirmations: defineTable({
+		confirmedAt: v.number(),
+		currency: supportedCurrencyValidator,
+		cycleId: v.id("expense_cycles"),
+		reviewedHash: v.string(),
+		snapshotHash: v.string(),
+		userId: v.id("users"),
+	}).index("by_userId_cycleId", ["userId", "cycleId"]),
 
 	tags: defineTable({
 		createdAt: v.number(),

@@ -11,6 +11,7 @@ import {
 	internalQuery,
 	type MutationCtx,
 } from "../_generated/server";
+import { resolvePreferredCurrency } from "../domain/currencies";
 import { recordCycleCreation } from "../domain/cycleOperations";
 import { requireAccess } from "./access";
 import { categoryFingerprint } from "./categoryWriteHelpers";
@@ -74,6 +75,7 @@ const preparedStamp = (
 		| "proposal"
 		| "fingerprint"
 		| "createdAt"
+		| "preparedCurrency"
 		| "expiresAt"
 	>
 ) =>
@@ -85,6 +87,9 @@ const preparedStamp = (
 		input: record.input,
 		operationId: record.operationId,
 		proposal: record.proposal,
+		...(record.preparedCurrency === undefined
+			? {}
+			: { preparedCurrency: record.preparedCurrency }),
 		userId: record.userId,
 	});
 const findOperation = async (
@@ -203,6 +208,7 @@ export const prepare = internalMutation({
 			fingerprint: resolved.fingerprint,
 			input,
 			operationId: args.operationId,
+			preparedCurrency: resolvePreferredCurrency(user.currency),
 			proposal: resolved.proposal,
 			userId: user._id,
 		};
@@ -307,6 +313,11 @@ export const commit = internalMutation({
 		try {
 			if (operation.expiresAt <= now) {
 				rejectCycleCopy("OPERATION_EXPIRED");
+			}
+			if (
+				operation.preparedCurrency !== resolvePreferredCurrency(user.currency)
+			) {
+				rejectCycleCopy("PREFERRED_CURRENCY_CHANGED");
 			}
 			if (
 				operation.result !== null ||

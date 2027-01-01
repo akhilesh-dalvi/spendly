@@ -600,7 +600,7 @@ describe("category metadata, money, type and ordering semantics", () => {
 			expect(await f.entities()).toEqual(before);
 		}
 	);
-	it("preserves unknown legacy plan on unrelated metadata edits and same-value no-op", async () => {
+	it("treats the same amount as a no-op and stamps the preference on metadata writes", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
 			await ctx.db.patch(f.categoryId, { planCurrencySnapshot: undefined });
@@ -612,16 +612,21 @@ describe("category metadata, money, type and ordering semantics", () => {
 		expect(
 			(await f.t.run(async (ctx) => await ctx.db.get(f.categoryId)))
 				?.planCurrencySnapshot
-		).toBeUndefined();
+		).toBe("USD");
 	});
-	it("does not relabel same-value unknown legacy plan via explicit currency", async () => {
+	it("accepts a matching explicit currency without changing the existing amount", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
 			await ctx.db.patch(f.categoryId, { planCurrencySnapshot: undefined });
 		});
-		await expect(
-			f.prepare(f.update({ currency: "USD", plannedAmount: 10 }))
-		).rejects.toThrow("MONEY_CURRENCY_UNKNOWN");
+		const p = await f.prepare(
+			f.update({ currency: "USD", name: "Food", plannedAmount: 10 })
+		);
+		expect(p.proposal.after).toMatchObject({
+			planCurrencySnapshot: "USD",
+			plannedAmount: 10,
+		});
+		expect(p.proposal.changed).toBe(false);
 	});
 	it("blocks known plan currency replacement rather than implicitly converting", async () => {
 		const f = await fixture();
@@ -637,6 +642,7 @@ describe("category metadata, money, type and ordering semantics", () => {
 		"validates plan precision $currency $amount",
 		async ({ amount, currency, error }) => {
 			const f = await fixture();
+			await f.t.run(({ db }) => db.patch(f.userId, { currency }));
 			await expect(
 				f.prepare({ ...f.create, currency, plannedAmount: amount })
 			).rejects.toThrow(error);
@@ -655,25 +661,22 @@ describe("category metadata, money, type and ordering semantics", () => {
 			).toBe(false);
 		}
 	);
-	it("requires a supported saved or explicit currency; metadata-only creation needs none", async () => {
-		const f = await fixture();
-		await f.t.run(async (ctx) => {
-			await ctx.db.patch(f.userId, { currency: undefined });
-		});
-		await expect(f.prepare({ ...f.create, plannedAmount: 0 })).rejects.toThrow(
-			"MONEY_CURRENCY_UNKNOWN"
-		);
-		await f.prepare();
-		await f.commit();
-		await f.prepare({ ...f.create, currency: "JPY", plannedAmount: 0 }, 1);
-		expect((await f.commit(1)).state).toBe("committed");
-		await f.t.run(async (ctx) => {
-			await ctx.db.patch(f.userId, { currency: "XYZ" });
-		});
-		await expect(
-			f.prepare({ ...f.create, plannedAmount: 0 }, 2)
-		).rejects.toThrow("MONEY_CURRENCY_UNSUPPORTED");
-	});
+	it.each([undefined, "XYZ"])(
+		"uses the USD default for plans if the saved preference is %s",
+		async (currency) => {
+			const f = await fixture();
+			await f.t.run(({ db }) => db.patch(f.userId, { currency }));
+			await expect(
+				f.preflight({ ...f.create, currency: "JPY", plannedAmount: 0 })
+			).rejects.toThrow("MONEY_CURRENCY_MISMATCH");
+			const plan = await f.prepare({ ...f.create, plannedAmount: 0 });
+			expect(plan.proposal.after).toMatchObject({
+				planCurrencySnapshot: "USD",
+				plannedAmount: 0,
+			});
+			expect((await f.commit()).state).toBe("committed");
+		}
+	);
 	it("type create/edit enforce trimmed case-insensitive uniqueness and preserve order/color omission", async () => {
 		const f = await fixture();
 		await expect(
@@ -761,7 +764,7 @@ describe("explicit actual-spending plans", () => {
 			await f.t.run(async (ctx) => await ctx.db.get(f.categoryId))
 		).toMatchObject({ planCurrencySnapshot: "USD", plannedAmount: 0.3 });
 	});
-	it("supports verified zero actual but rejects empty source history", async () => {
+	it("uses zero for a complete source with no expense records", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
 			await ctx.db.patch(f.expenseId, { amount: 0 });
@@ -770,14 +773,17 @@ describe("explicit actual-spending plans", () => {
 		await f.t.run(async (ctx) => {
 			await ctx.db.delete(f.expenseId);
 		});
-		await expect(f.prepare(f.actual)).rejects.toThrow("MONEY_CURRENCY_UNKNOWN");
+		expect((await f.prepare(f.actual)).proposal.actual).toMatchObject({
+			amount: 0,
+			currency: "USD",
+		});
 	});
 	it.each([
 		"unknown_source",
 		"mixed_source",
 		"unknown_destination",
 		"mismatched_destination",
-	])("fails closed for %s currency", async (kind) => {
+	])("derives plans regardless of %s saved currency", async (kind) => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
 			if (kind === "unknown_source") {
@@ -801,11 +807,12 @@ describe("explicit actual-spending plans", () => {
 				await ctx.db.patch(f.categoryId, { planCurrencySnapshot: "EUR" });
 			}
 		});
-		await expect(f.prepare(f.actual)).rejects.toThrow(
-			kind.startsWith("unknown")
-				? "MONEY_CURRENCY_UNKNOWN"
-				: "MONEY_CURRENCY_MISMATCH"
-		);
+		const prepared = await f.prepare(f.actual);
+		expect(prepared.proposal.actual).toMatchObject({
+			amount: kind === "mixed_source" ? 1.1 : 0.1,
+			currency: "USD",
+		});
+		expect((await f.commit()).state).toBe("committed");
 	});
 	it.each(["wrong_cycle", "wrong_name", "newer_cycle", "tie", "overlap"])(
 		"requires explicit nearest previous matching source: %s",
@@ -836,30 +843,24 @@ describe("explicit actual-spending plans", () => {
 			);
 		}
 	);
-	it.each([
-		"foreign",
-		"cycle",
-		"date",
-		"invalid_date",
-		"unknown_unit",
-		"negative",
-		"precision",
-	])("validates every source expense: %s", async (kind) => {
-		const f = await fixture();
-		await f.t.run(async (ctx) => {
-			await ctx.db.patch(f.expenseId, {
-				...(kind === "foreign" ? { userId: f.foreignUserId } : {}),
-				...(kind === "cycle" ? { cycleId: f.cycleId } : {}),
-				...(kind === "date" ? { date: "2026-03-01" } : {}),
-				...(kind === "invalid_date" ? { date: "2026-02-30" } : {}),
-				...(kind === "unknown_unit" ? { currencySnapshot: undefined } : {}),
-				...(kind === "negative" ? { amount: -1 } : {}),
-				...(kind === "precision" ? { amount: 0.001 } : {}),
+	it.each(["foreign", "cycle", "date", "invalid_date", "negative", "unsafe"])(
+		"validates every source expense: %s",
+		async (kind) => {
+			const f = await fixture();
+			await f.t.run(async (ctx) => {
+				await ctx.db.patch(f.expenseId, {
+					...(kind === "foreign" ? { userId: f.foreignUserId } : {}),
+					...(kind === "cycle" ? { cycleId: f.cycleId } : {}),
+					...(kind === "date" ? { date: "2026-03-01" } : {}),
+					...(kind === "invalid_date" ? { date: "2026-02-30" } : {}),
+					...(kind === "negative" ? { amount: -1 } : {}),
+					...(kind === "unsafe" ? { amount: 1e16 } : {}),
+				});
 			});
-		});
-		await expect(f.prepare(f.actual)).rejects.toThrow();
-		expect((await f.records()).operations).toHaveLength(0);
-	});
+			await expect(f.prepare(f.actual)).rejects.toThrow();
+			expect((await f.records()).operations).toHaveLength(0);
+		}
+	);
 	it("fails closed beyond full source expense cap and bounded duplicate-type cap", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
@@ -937,7 +938,10 @@ describe("commit snapshots, concurrency, idempotency and atomicity", () => {
 			const before = await f.entities();
 			const failed = await f.commit();
 			expect(failed).toMatchObject({
-				errorCode: "REVISION_CONFLICT",
+				errorCode:
+					kind === "profile"
+						? "PREFERRED_CURRENCY_CHANGED"
+						: "REVISION_CONFLICT",
 				proposal: p.proposal,
 				state: "failed",
 			});

@@ -4,7 +4,7 @@ import type { MutationCtx } from "../_generated/server";
 import { applyAccountBalanceChange } from "../helpers";
 import { forEachSequential } from "../lib/async";
 import type { ActionSource } from "./actionSource";
-import { withoutDrift } from "./ledgerBalances";
+import { sumNativeAmounts } from "./money";
 
 type Expense = Doc<"expenses">;
 
@@ -28,20 +28,20 @@ const getRecordedByDate = async (
 		.withIndex("by_expenseId", (q) => q.eq("expenseId", expense._id))
 		.collect();
 	const recorded = new Map<string, number>();
-	let total = 0;
+	const amounts: number[] = [];
 	for (const entry of entries) {
 		if (entry.accountId === accountId) {
 			recorded.set(
 				entry.date,
-				withoutDrift((recorded.get(entry.date) ?? 0) + entry.amount)
+				sumNativeAmounts([recorded.get(entry.date) ?? 0, entry.amount])
 			);
-			total += entry.amount;
+			amounts.push(entry.amount);
 		}
 	}
 	const expected = expense.accountId === accountId ? -expense.amount : 0;
 	// Trust the expense over a ledger that does not match it, so that correcting
 	// the days never changes the current balance by more than the edit does.
-	return withoutDrift(total - expected) === 0
+	return sumNativeAmounts([...amounts, -expected]) === 0
 		? recorded
 		: new Map([[expense.date, expected]]);
 };
@@ -81,7 +81,7 @@ export const applyExpenseLedgerChange = async (
 		await forEachSequential(days, async (date) => {
 			const isCharge = date === chargeDate;
 			const target = isCharge && after ? -after.amount : 0;
-			const amount = withoutDrift(target - (recorded.get(date) ?? 0));
+			const amount = sumNativeAmounts([target, -(recorded.get(date) ?? 0)]);
 			if (amount === 0) {
 				return;
 			}

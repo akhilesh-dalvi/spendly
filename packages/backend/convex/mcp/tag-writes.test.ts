@@ -1233,7 +1233,10 @@ describe("byte admission and independent partial flows", () => {
 						...f.credential,
 						operationId: operationId(1),
 					})
-				).toMatchObject({ errorCode: "REVISION_CONFLICT", state: "failed" });
+				).toMatchObject({
+					errorCode: "PREFERRED_CURRENCY_CHANGED",
+					state: "failed",
+				});
 			}
 			// Cancellation deliberately makes no commit call; no multi-tool compensation occurs.
 			expect(await f.receipt()).toEqual(tag);

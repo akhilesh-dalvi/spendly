@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { ConvexError } from "convex/values";
 import type { z } from "zod";
+import { moneyWriteMessages } from "./currencyWrite";
 import {
 	adjacentCyclesSchema,
 	cycleAdjacentSchema,
@@ -33,7 +34,7 @@ const result = (data: Record<string, unknown>) => {
 		throw new ConvexError({ code: "RESOURCE_LIMIT_EXCEEDED" });
 	}
 	return {
-		content: [{ text, type: "text" as const }],
+		content: [{ text, type: "text" as const }, ...moneyWriteMessages(data)],
 		structuredContent: data,
 	};
 };

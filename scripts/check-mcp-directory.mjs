@@ -1,9 +1,11 @@
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { registeredTools } from "./check-mcp-coverage.mjs";
 
 export const DIRECTORY_DRAFT = "docs/mcp/directory/draft.json";
+const MCP = "packages/backend/convex/mcp";
+const TOOL_REGISTRATION =
+	/\bserver\.registerTool\(\s*["'](spendly_[a-z_]+)["']/gu;
 const SOURCES = [
 	"https://developers.openai.com/plugins/deploy/submission",
 	"https://developers.openai.com/plugins/deploy/app-review",
@@ -14,7 +16,7 @@ const GATES = [
 	"productionIdentityAndIngress",
 	"actualChatGPT",
 	"actualClaude",
-	"currencyMigrationAndPresentation",
+	"currencyPresentation",
 	"highImpactPolicy",
 	"operationalOwnersAndMonitoring",
 	"privacyLegalAndSupportApproval",
@@ -40,6 +42,22 @@ const SVG_WIDTH = /\swidth="(\d+)"/u;
 const SVG_HEIGHT = /\sheight="(\d+)"/u;
 const present = (value, max = 2000) =>
 	typeof value === "string" && value.trim().length > 0 && value.length <= max;
+export function registeredTools(root) {
+	const result = new Set();
+	for (const name of readdirSync(resolve(root, MCP))) {
+		if (!name.endsWith(".ts") || name.endsWith(".test.ts")) {
+			continue;
+		}
+		const source = readFileSync(resolve(root, MCP, name), "utf8");
+		for (const match of source.matchAll(TOOL_REGISTRATION)) {
+			if (result.has(match[1])) {
+				throw new Error(`Duplicate tool registration: ${match[1]}`);
+			}
+			result.add(match[1]);
+		}
+	}
+	return result;
+}
 function validation(root) {
 	const errors = [];
 	const fail = (message) => errors.push(message);
@@ -98,10 +116,6 @@ function listingAudit(ctx, listing) {
 				"categories",
 				"iconPath",
 				"brandApproval",
-				"documentationPath",
-				"privacyDraftPath",
-				"reviewerGuidePath",
-				"releaseNotesPath",
 			],
 			"listing"
 		)
@@ -127,14 +141,6 @@ function listingAudit(ctx, listing) {
 	}
 	if (listing.brandApproval !== "pending") {
 		ctx.fail("Brand ownership/approval cannot be inferred from a local asset");
-	}
-	for (const key of [
-		"documentationPath",
-		"privacyDraftPath",
-		"reviewerGuidePath",
-		"releaseNotesPath",
-	]) {
-		ctx.file(listing[key], ".md", key);
 	}
 	const icon = ctx.file(listing.iconPath, ".svg", "iconPath");
 	if (!icon) {
@@ -173,22 +179,14 @@ function accessAndGates(ctx, draft) {
 	if (
 		ctx.keys(
 			draft.reviewAccess,
-			["status", "instructionsPath", "containsCredentials"],
+			["status", "containsCredentials"],
 			"reviewAccess"
-		)
+		) &&
+		(draft.reviewAccess.status !== "pending_private_provisioning" ||
+			draft.reviewAccess.containsCredentials !== false)
 	) {
-		if (
-			draft.reviewAccess.status !== "pending_private_provisioning" ||
-			draft.reviewAccess.containsCredentials !== false
-		) {
-			ctx.fail(
-				"Reviewer access must remain privately unprovisioned; no secrets in artifacts"
-			);
-		}
-		ctx.file(
-			draft.reviewAccess.instructionsPath,
-			".md",
-			"reviewAccess.instructionsPath"
+		ctx.fail(
+			"Reviewer access must remain privately unprovisioned; no secrets in artifacts"
 		);
 	}
 	if (ctx.keys(draft.gates, GATES, "gates")) {

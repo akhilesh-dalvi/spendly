@@ -2,8 +2,8 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { ActionSource } from "./domain/actionSource";
-import type { SupportedCurrency } from "./domain/currencies";
-import { sumDerivedAmounts, verifyCurrency, verifyMoney } from "./domain/money";
+import { resolvePreferredCurrency } from "./domain/currencies";
+import { sumNativeAmounts } from "./domain/money";
 import { nextRevision } from "./domain/revisions";
 
 export async function getCurrentUser(ctx: QueryCtx | MutationCtx) {
@@ -66,22 +66,6 @@ export async function validateCycleOwnership(
 	return cycle;
 }
 
-/** Remove report-only evidence in the same transaction as an owned cycle deletion. */
-export async function deleteCycleMoneyConfirmation(
-	ctx: MutationCtx,
-	cycle: Doc<"expense_cycles">
-) {
-	const confirmation = await ctx.db
-		.query("mcp_cycle_money_confirmations")
-		.withIndex("by_userId_cycleId", (q) =>
-			q.eq("userId", cycle.userId).eq("cycleId", cycle._id)
-		)
-		.unique();
-	if (confirmation) {
-		await ctx.db.delete(confirmation._id);
-	}
-}
-
 export async function validateCategoryOwnership(
 	ctx: QueryCtx | MutationCtx,
 	categoryId: Id<"categories">,
@@ -106,27 +90,6 @@ export async function validateAccountOwnership(
 	return account;
 }
 
-/** Optional evidence for legacy writers: unsupported/unknown money stays unknown. */
-export function getVerifiedCurrencySnapshot(
-	currency: string | undefined,
-	amounts: readonly number[]
-): SupportedCurrency | undefined {
-	try {
-		const verified = verifyCurrency(
-			currency?.trim().toUpperCase() || undefined
-		);
-		for (const amount of amounts) {
-			verifyMoney({ amount, currency: verified });
-		}
-		return verified;
-	} catch (error) {
-		if (error instanceof ConvexError) {
-			return undefined;
-		}
-		throw error;
-	}
-}
-
 export async function applyAccountBalanceChange(
 	ctx: MutationCtx,
 	args: {
@@ -136,6 +99,7 @@ export async function applyAccountBalanceChange(
 		amount: number;
 		date: string;
 		note?: string;
+		resultingBalance?: number;
 		expenseId?: Id<"expenses">;
 		transferId?: Id<"account_transfers">;
 		allowArchived?: boolean;
@@ -152,45 +116,13 @@ export async function applyAccountBalanceChange(
 		throw new ConvexError("ACCOUNT_ARCHIVED");
 	}
 
-	let balanceAfter = account.currentBalance + args.amount;
-	let currencySnapshot: SupportedCurrency | undefined;
-	if (account.currency !== undefined) {
-		const user = await ctx.db.get(args.userId);
-		const expense = args.expenseId ? await ctx.db.get(args.expenseId) : null;
-		const recordedCurrency = getVerifiedCurrencySnapshot(account.currency, [
-			account.currentBalance,
-			args.amount,
-		]);
-		const preferredCurrency = getVerifiedCurrencySnapshot(user?.currency, [
-			args.amount,
-		]);
-		// Use exact cents only when both inputs already carry compatible evidence.
-		// Otherwise keep native arithmetic without relabeling an unknown balance.
-		if (
-			recordedCurrency !== undefined &&
-			account.currency === recordedCurrency &&
-			recordedCurrency === preferredCurrency &&
-			(!args.expenseId ||
-				(expense?.userId === args.userId &&
-					expense.currencySnapshot === recordedCurrency))
-		) {
-			try {
-				balanceAfter = sumDerivedAmounts(
-					[account.currentBalance, args.amount],
-					recordedCurrency
-				);
-				currencySnapshot = recordedCurrency;
-			} catch (error) {
-				if (!(error instanceof ConvexError)) {
-					throw error;
-				}
-				// Native writes still allow legacy precision and amounts outside
-				// the MCP safe-money range; such results have no verified unit.
-			}
-		}
-	}
+	const user = await ctx.db.get(args.userId);
+	const currencySnapshot = resolvePreferredCurrency(user?.currency);
+	// An adjustment sets a target balance, not a reconstructed float sum.
+	const balanceAfter =
+		args.resultingBalance ??
+		sumNativeAmounts([account.currentBalance, args.amount]);
 	await ctx.db.patch(args.accountId, {
-		currency: currencySnapshot,
 		currentBalance: balanceAfter,
 		lastModifiedSource: args.source,
 		revision: nextRevision(account.revision),
