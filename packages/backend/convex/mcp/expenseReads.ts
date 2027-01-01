@@ -70,7 +70,7 @@ const validateFilters = async (
 		await ownedExpenseEntity(ctx, userId, "tags", tag);
 	}
 };
-const matches = (row: Doc<"expenses">, input: ListInput) =>
+const matchesSelectors = (row: Doc<"expenses">, input: ListInput) =>
 	(input.cycleId === undefined || (row.cycleId ?? null) === input.cycleId) &&
 	(input.categoryId === undefined ||
 		(row.categoryId ?? null) === input.categoryId) &&
@@ -78,13 +78,17 @@ const matches = (row: Doc<"expenses">, input: ListInput) =>
 		(row.accountId ?? null) === input.accountId) &&
 	(input.fromDate === undefined || row.date >= input.fromDate) &&
 	(input.toDate === undefined || row.date < input.toDate) &&
-	(input.query === undefined ||
-		(row.spentOn ?? "")
-			.toLowerCase()
-			.includes(normalizeQuery(input.query) ?? "")) &&
 	(input.tagIds ?? []).every((tag) =>
 		row.tagIds?.some((stored) => stored === tag)
 	);
+const matchesSearch = (expense: ExpenseMetadata, query: string | null) =>
+	query === null ||
+	[
+		expense.date,
+		expense.note,
+		expense.category?.name,
+		expense.account?.name,
+	].some((field) => field?.toLowerCase().includes(query));
 
 const scanExpenses = async (
 	ctx: QueryCtx,
@@ -101,9 +105,19 @@ const scanExpenses = async (
 				.order(order)
 				.paginate({ cursor, numItems: input.limit });
 		}
+		const { fromDate, toDate } = input;
 		return await ctx.db
 			.query("expenses")
-			.withIndex("by_userId_date_createdAt", (q) => q.eq("userId", userId))
+			.withIndex("by_userId_date_createdAt", (q) => {
+				const owned = q.eq("userId", userId);
+				if (fromDate !== undefined && toDate !== undefined) {
+					return owned.gte("date", fromDate).lt("date", toDate);
+				}
+				if (fromDate !== undefined) {
+					return owned.gte("date", fromDate);
+				}
+				return toDate === undefined ? owned : owned.lt("date", toDate);
+			})
 			.order(order)
 			.paginate({ cursor, numItems: input.limit });
 	} catch (error) {
@@ -137,16 +151,22 @@ export const list = internalQuery({
 		const { user } = await requireAccess(ctx, args, READ_SCOPE);
 		const { tokenHash: _tokenHash, resource: _resource, ...raw } = args;
 		const input = parseExpenseInput(listExpensesSchema, raw);
+		const query = normalizeQuery(input.query);
 		await validateFilters(ctx, user._id, input);
+		const currency = resolvePreferredCurrency(user.currency);
+		const dateBounded =
+			input.sort.startsWith("date_") &&
+			(input.fromDate !== undefined || input.toDate !== undefined);
+		// Restart old cursors only when the text predicate or index range changed.
 		const binding = await expenseCursorBinding([
-			"expenses.list.v3",
-			resolvePreferredCurrency(user.currency),
+			query !== null || dateBounded ? "expenses.list.v4" : "expenses.list.v3",
+			currency,
 			{
 				accountId: input.accountId,
 				categoryId: input.categoryId,
 				cycleId: input.cycleId,
 				fromDate: input.fromDate,
-				query: normalizeQuery(input.query),
+				query,
 				sort: input.sort,
 				tagIds: normalizedTags(input.tagIds),
 				toDate: input.toDate,
@@ -161,12 +181,11 @@ export const list = internalQuery({
 		const page = await scanExpenses(ctx, user._id, input, cursor);
 		const expenses: ExpenseMetadata[] = [];
 		const matchedAmounts: number[] = [];
-		const currency = resolvePreferredCurrency(user.currency);
 		for (const row of page.page) {
 			// Validate ALL scanned amounts, dates and stored joins before filtering.
 			// biome-ignore lint/performance/noAwaitInLoops: Validate the bounded scan in order before admitting filtered expense rows.
 			const expense = await presentExpense(ctx, user._id, row, currency);
-			if (matches(row, input)) {
+			if (matchesSelectors(row, input) && matchesSearch(expense, query)) {
 				expenses.push(expense);
 				matchedAmounts.push(row.amount);
 			}

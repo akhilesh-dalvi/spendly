@@ -40,7 +40,9 @@ const expenseFilters = listExpensesSchema.shape;
 const filteredInput = {
 	accountId: expenseFilters.accountId,
 	fromDate: expenseFilters.fromDate,
-	query: expenseFilters.query,
+	query: expenseFilters.query.describe(
+		"Case-insensitive substring of the expense note (spentOn) only. Use structured ID and date filters for other fields."
+	),
 	tagIds: expenseFilters.tagIds,
 	toDate: expenseFilters.toDate,
 };

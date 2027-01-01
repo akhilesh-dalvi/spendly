@@ -330,9 +330,33 @@ describe("Phase 3 SDK expense integration", () => {
 		const f = await fixture(true, false);
 		const client = await f.connect("read");
 		try {
-			const names = (await client.listTools()).tools.map((tool) => tool.name);
-			expect(names).toContain("spendly_list_expenses");
-			expect(names).not.toContain("spendly_prepare_expense_create");
+			const { tools } = await client.listTools();
+			const list = tools.find(({ name }) => name === "spendly_list_expenses");
+			expect(list).toMatchObject({
+				annotations: { readOnlyHint: true },
+				inputSchema: {
+					properties: {
+						query: {
+							description: expect.stringContaining(
+								"category name or account name"
+							),
+						},
+					},
+				},
+			});
+			for (const guidance of [
+				"tagIds",
+				"includeArchived",
+				"month names",
+				"empty pages",
+				"no match",
+				"page totals",
+			]) {
+				expect(list?.description).toContain(guidance);
+			}
+			expect(tools.map(({ name }) => name)).not.toContain(
+				"spendly_prepare_expense_create"
+			);
 			expect(
 				(
 					await client.callTool({
@@ -361,6 +385,57 @@ describe("Phase 3 SDK expense integration", () => {
 			});
 		} finally {
 			await readonly.close();
+		}
+	});
+	it("finds category text with an account, tag and March date range over an empty HTTP page", async () => {
+		const f = await fixture(true, false);
+		const matchingId = await f.t.run(async ({ db }) => {
+			const expense = {
+				accountId: f.accountId,
+				amount: 0.2,
+				categoryId: f.categoryId,
+				createdAt: 1,
+				cycleId: f.cycleId,
+				spentOn: "Ticket",
+				userId: f.userId,
+			};
+			await db.insert("expenses", { ...expense, date: "2026-03-01" });
+			const tagged = { ...expense, tagIds: [f.tagId] };
+			await db.insert("expenses", { ...tagged, date: "2026-04-01" });
+			return await db.insert("expenses", { ...tagged, date: "2026-03-31" });
+		});
+		const client = await f.connect("read");
+		try {
+			const args = {
+				accountId: f.accountId,
+				fromDate: "2026-03-01",
+				limit: 1,
+				query: " fOO ",
+				sort: "date_asc",
+				tagIds: [f.tagId],
+				toDate: "2026-04-01",
+			};
+			const search = async (cursor?: string | null) =>
+				expensePageSchema.parse(
+					(
+						await client.callTool({
+							arguments: { ...args, cursor },
+							name: "spendly_list_expenses",
+						})
+					).structuredContent
+				);
+			const first = await search();
+			expect(first).toMatchObject({ expenses: [], scanIncomplete: true });
+			expect(first.nextCursor).not.toBeNull();
+			const last = await search(first.nextCursor);
+			expect(last.expenses.map((row) => row.id)).toEqual([matchingId]);
+			expect(last).toMatchObject({
+				complete: true,
+				globalFilteredCount: null,
+				pageTotal: { amount: 0.2, currency: "USD" },
+			});
+		} finally {
+			await client.close();
 		}
 	});
 	it("atomically records exact-money expenses and recovers original receipts through READ", async () => {
