@@ -14,7 +14,7 @@ export const metadata: Metadata = createMarketingMetadata({
 });
 
 // Change this whenever the meaning of the page changes.
-const lastUpdated = { date: "2026-12-30", label: "30 December 2026" };
+const lastUpdated = { date: "2026-12-31", label: "31 December 2026" };
 
 /** Readers keep their place on this page, so links that leave it open a new tab. */
 function NewTabLink({ children, href }: { children: ReactNode; href: string }) {
@@ -151,8 +151,10 @@ export default function PrivacyPage() {
 				<ul>
 					<li>
 						<strong>We send</strong> which features you use, whether on the web,
-						the CLI or an AI agent, which of our links brought you here, and an
-						ID that isn't your name or email.
+						the CLI or an AI agent, which of our links brought you here, which
+						of our public pages you saw first, roughly how long your first
+						expense took after signing up, and an ID that isn't your name or
+						email.
 					</li>
 					<li>
 						<strong>We never send</strong> amounts, balances, notes, names,
@@ -167,7 +169,7 @@ export default function PrivacyPage() {
 					Turn it off any time in {settingsLink} <NextStep />{" "}
 					<strong>Help improve Spendly</strong>
 					{analyticsEnabled
-						? ", with Privacy preferences at the bottom of any page,"
+						? ", with Privacy preferences at the bottom of this page,"
 						: ""}{" "}
 					or{" "}
 					<NewTabLink href="/docs/cli#analytics-privacy">

@@ -17,12 +17,12 @@ const state = vi.hoisted(() => ({
 	authLoaded: true,
 	authLoading: false,
 	browserAllowed: true,
-	capture: vi.fn(),
+	capture: vi.fn((_event: string, ..._rest: unknown[]) => true),
 	consent: {
 		allowed: true,
 		decision: "granted",
 		generation: 1,
-		requiredNoticeVersion: "1",
+		requiredNoticeVersion: "2",
 		stale: false,
 		subject: "alice",
 	} as
@@ -101,7 +101,6 @@ vi.mock("convex/react", () => ({
 vi.mock("./browser-consent", () => ({
 	initializeBrowserConsent: state.initializeConsent,
 	readBrowserMeasurement: () => state.browserAllowed,
-	showBrowserPreferences: async () => undefined,
 	subscribeBrowserMeasurement: (callback: () => void) => {
 		state.subscribers.add(callback);
 		return () => state.subscribers.delete(callback);
@@ -148,11 +147,13 @@ vi.mock("./attribution-sync", async (importOriginal) => {
 	const original = await importOriginal<typeof import("./attribution-sync")>();
 	return { ...original, sendAttribution: state.send };
 });
-vi.mock("../components/ui/button", () => ({ Button: () => null }));
 
 function Form({ editing = false }: { editing?: boolean }) {
 	useExpenseCreationAnalytics(editing);
 	return null;
+}
+function Undecided() {
+	return useAnalyticsConsent().undecided ? "Undecided" : null;
 }
 let root: ReturnType<typeof createRoot>;
 async function render(children: ReactNode = createElement("div")) {
@@ -199,7 +200,7 @@ beforeEach(() => {
 		allowed: true,
 		decision: "granted",
 		generation: 1,
-		requiredNoticeVersion: "1",
+		requiredNoticeVersion: "2",
 		stale: false,
 		subject: "alice",
 	};
@@ -318,13 +319,19 @@ it("does not replay a pending route entry after a batched browser withdrawal/re-
 	expect(count("comparison_viewed")).toBe(1);
 });
 
-it("counts real form mounts independently, suppressing StrictMode and ordinary rerenders and excluding edits", async () => {
+it("counts a form that reappears within seconds once, and later openings again, excluding edits", async () => {
+	const now = vi.spyOn(Date, "now").mockReturnValue(1_800_000_000_000);
 	await render();
 	await render(createElement(Form, { key: "first" }));
 	await render(createElement(Form, { key: "first" }));
 	expect(count("expense_form_opened")).toBe(1);
+	now.mockReturnValue(1_800_000_004_999);
+	await render(createElement(Form, { key: "redrawn" }));
+	expect(count("expense_form_opened")).toBe(1);
+	now.mockReturnValue(1_800_000_005_000);
 	await render(createElement(Form, { key: "second" }));
 	expect(count("expense_form_opened")).toBe(2);
+	now.mockRestore();
 	await render(createElement(Form, { editing: true, key: "edit" }));
 	expect(count("expense_form_opened")).toBe(2);
 });
@@ -353,7 +360,7 @@ it("coordinates the first anonymous handoff before stopping the anonymous SDK, n
 		allowed: true,
 		decision: "granted",
 		generation: 1,
-		requiredNoticeVersion: "1",
+		requiredNoticeVersion: "2",
 		stale: false,
 		subject: "bob",
 	};
@@ -398,7 +405,7 @@ it("cannot hand anonymous attribution or identity to Bob while Alice's preferenc
 		allowed: true,
 		decision: "granted",
 		generation: 1,
-		requiredNoticeVersion: "1",
+		requiredNoticeVersion: "2",
 		stale: false,
 		subject: "bob",
 	};
@@ -447,7 +454,7 @@ it("aborts old grant requests immediately on watch updates and blocks late-token
 			allowed: true,
 			decision: "granted",
 			generation: 3,
-			requiredNoticeVersion: "1",
+			requiredNoticeVersion: "2",
 			stale: false,
 			subject: "alice",
 		};
@@ -467,7 +474,7 @@ it("aborts old grant requests immediately on watch updates and blocks late-token
 			allowed: true,
 			decision: "granted",
 			generation: 5,
-			requiredNoticeVersion: "1",
+			requiredNoticeVersion: "2",
 			stale: false,
 			subject: "alice",
 		};
@@ -530,7 +537,7 @@ it("provider retains an owned observation while the initial user query is pendin
 			allowed: true,
 			decision: "granted",
 			generation: 1,
-			requiredNoticeVersion: "1",
+			requiredNoticeVersion: "2",
 			stale: false,
 			subject: "alice",
 		};
@@ -557,7 +564,7 @@ it("provider reopen after offline withdrawal/regrant cannot reuse prior-generati
 		allowed: true,
 		decision: "granted",
 		generation: 3,
-		requiredNoticeVersion: "1",
+		requiredNoticeVersion: "2",
 		stale: false,
 		subject: "alice",
 	};
@@ -585,7 +592,7 @@ it("unknown signup choice preserves a consented anonymous funnel, denial does no
 		allowed: false,
 		decision: "unknown",
 		generation: null,
-		requiredNoticeVersion: "1",
+		requiredNoticeVersion: "2",
 		stale: false,
 		subject: "alice",
 	};
@@ -598,7 +605,7 @@ it("unknown signup choice preserves a consented anonymous funnel, denial does no
 			allowed: true,
 			decision: "granted",
 			generation: 1,
-			requiredNoticeVersion: "1",
+			requiredNoticeVersion: "2",
 			stale: false,
 			subject: "alice",
 		};
@@ -614,7 +621,7 @@ it("unknown signup choice preserves a consented anonymous funnel, denial does no
 });
 
 it.each([
-	{ decision: "denied", requiredNoticeVersion: "1", stale: false },
+	{ decision: "denied", requiredNoticeVersion: "2", stale: false },
 	{ decision: "granted", stale: true },
 	{ decision: undefined, stale: undefined },
 ])(
@@ -642,7 +649,7 @@ it.each([
 				allowed: true,
 				decision: "granted",
 				generation: 1,
-				requiredNoticeVersion: "1",
+				requiredNoticeVersion: "2",
 				stale: false,
 				subject: "alice",
 			};
@@ -656,6 +663,26 @@ it.each([
 		).toBe(false);
 	}
 );
+
+it.each([
+	["no answer yet", { decision: "unknown", stale: false }, true],
+	["an answer to an older notice", { decision: "granted", stale: true }, true],
+	["a current no", { decision: "denied", stale: false }, false],
+])("asks a signed-in person with %s: %#", async (_name, answer, expected) => {
+	state.subject = "alice";
+	state.consent = {
+		allowed: false,
+		generation: 0,
+		requiredNoticeVersion: "2",
+		subject: "alice",
+		...answer,
+	};
+	const view = document.createElement("div");
+	await act(async () => root.unmount());
+	root = createRoot(view);
+	await render(createElement(Undecided));
+	expect(view.textContent === "Undecided").toBe(expected);
+});
 
 it("observes query-only navigation once after consent, with new UUID even for the same campaign", async () => {
 	state.subject = "alice";
@@ -693,7 +720,7 @@ it("provider ownership transaction defeats a preloaded stale tab and pending-own
 		allowed: false,
 		decision: "unknown",
 		generation: null,
-		requiredNoticeVersion: "1",
+		requiredNoticeVersion: "2",
 		stale: false,
 		subject: "alice",
 	};
@@ -716,7 +743,7 @@ it("uses a fresh post-erasure measurement identity while keeping attribution acc
 		analyticsSubject: "fresh-analytics-id",
 		decision: "granted",
 		generation: 3,
-		requiredNoticeVersion: "1",
+		requiredNoticeVersion: "2",
 		stale: false,
 		subject: "alice",
 	};
@@ -739,7 +766,7 @@ it("fails closed when a signed-in consent snapshot has no measurement identity",
 		analyticsSubject: null,
 		decision: "granted",
 		generation: 3,
-		requiredNoticeVersion: "1",
+		requiredNoticeVersion: "2",
 		stale: false,
 		subject: "alice",
 	};

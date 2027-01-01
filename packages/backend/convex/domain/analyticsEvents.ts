@@ -22,11 +22,40 @@ export const backendEventValidator = v.union(
 	v.literal("expense_updated"),
 	v.literal("expense_deleted"),
 	v.literal("account_created"),
+	v.literal("cycle_created"),
 	v.literal("transfer_created"),
 	v.literal("onboarding_step_completed"),
 	v.literal("onboarding_completed")
 );
 export type BackendEvent = typeof backendEventValidator.type;
+/** Rough ranges only: an exact duration could help single out a person. */
+export const timeToFirstExpenseValidator = v.union(
+	v.literal("under_10_minutes"),
+	v.literal("under_1_hour"),
+	v.literal("under_1_day"),
+	v.literal("under_1_week"),
+	v.literal("over_1_week")
+);
+type TimeToFirstExpense = typeof timeToFirstExpenseValidator.type;
+const MINUTE_MS = 60_000;
+const TIME_RANGES: readonly [number, TimeToFirstExpense][] = [
+	[10 * MINUTE_MS, "under_10_minutes"],
+	[60 * MINUTE_MS, "under_1_hour"],
+	[24 * 60 * MINUTE_MS, "under_1_day"],
+	[7 * 24 * 60 * MINUTE_MS, "under_1_week"],
+];
+export function timeToFirstExpense(
+	signedUpAt: number,
+	recordedAt: number
+): TimeToFirstExpense {
+	const elapsed = recordedAt - signedUpAt;
+	return TIME_RANGES.find(([limit]) => elapsed < limit)?.[1] ?? "over_1_week";
+}
+function isTimeToFirstExpense(value: unknown): value is TimeToFirstExpense {
+	return (
+		value === "over_1_week" || TIME_RANGES.some(([, range]) => range === value)
+	);
+}
 export const outcomeFlagsValidator = v.object({
 	account_status: v.optional(
 		v.union(v.literal("skipped"), v.literal("completed"))
@@ -35,10 +64,13 @@ export const outcomeFlagsValidator = v.object({
 	has_category: v.optional(v.boolean()),
 	has_tags: v.optional(v.boolean()),
 	is_activation: v.optional(v.boolean()),
+	/** The person already had another cycle when they created this one. */
+	is_repeat: v.optional(v.boolean()),
 	path: v.optional(v.union(v.literal("free"), v.literal("plan"))),
 	step: v.optional(
 		v.union(v.literal("cycle"), v.literal("categories"), v.literal("account"))
 	),
+	time_to_first_expense: v.optional(timeToFirstExpenseValidator),
 });
 export type OutcomeFlags = typeof outcomeFlagsValidator.type;
 export function validatedCampaign(
@@ -88,6 +120,15 @@ export function sanitizeOutcomeFlags(
 				flags[key] = input[key];
 			}
 		}
+		if (
+			input.is_activation === true &&
+			isTimeToFirstExpense(input.time_to_first_expense)
+		) {
+			flags.time_to_first_expense = input.time_to_first_expense;
+		}
+	}
+	if (event === "cycle_created" && typeof input.is_repeat === "boolean") {
+		flags.is_repeat = input.is_repeat;
 	}
 	if (
 		event.startsWith("onboarding_") &&
@@ -140,6 +181,12 @@ export function buildBackendProperties(input: {
 				properties[key] = value;
 			}
 		}
+	}
+	if (flags.time_to_first_expense) {
+		properties.time_to_first_expense = flags.time_to_first_expense;
+	}
+	if (typeof flags.is_repeat === "boolean") {
+		properties.is_repeat = flags.is_repeat;
 	}
 	if (flags.step) {
 		properties.step = flags.step;

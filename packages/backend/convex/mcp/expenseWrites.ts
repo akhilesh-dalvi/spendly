@@ -13,7 +13,10 @@ import {
 	type QueryCtx,
 } from "../_generated/server";
 import { resolvePreferredCurrency } from "../domain/currencies";
-import { normalizeSpentOnForSearch } from "../domain/expenseOperations";
+import {
+	normalizeSpentOnForSearch,
+	recordExpenseCreation,
+} from "../domain/expenseOperations";
 import { INITIAL_REVISION } from "../domain/revisions";
 import { requireAccess } from "./access";
 import { expenseWritesEnabled, WRITE_SCOPE } from "./config";
@@ -268,6 +271,11 @@ const writeExpense = async (
 			userId,
 		});
 	}
+	const expense = await ctx.db.get(expenseId);
+	if (!expense) {
+		throw new Error("Created expense was not found");
+	}
+	await recordExpenseCreation(ctx, { expense, now, source: "mcp", userId });
 	return {
 		expenseId,
 		ledgerTransactionId,

@@ -4,6 +4,7 @@ import {
 	claimSessionEvent,
 	clearAnalyticsSessions,
 	createAnalyticsSessions,
+	getEntryPage,
 	routeAnalyticsEvents,
 	touchAnalyticsSession,
 } from "./analytics-session";
@@ -47,5 +48,22 @@ it("resets on withdrawal and uses only explicit route events, never expense edit
 	expect(routeAnalyticsEvents("/onboarding/start")).toContain(
 		"onboarding_started"
 	);
-	expect(routeAnalyticsEvents("/docs/cli")).toEqual([]);
+	expect(routeAnalyticsEvents("/privacy")).toEqual([]);
+});
+it("names public pages without passing on their address", () => {
+	const pages = {
+		"/": "home",
+		"/about": "about",
+		"/docs/cli/expenses": "docs",
+		"/faqs": "faqs",
+		"/features": "features",
+		"/pricing": "pricing",
+	};
+	for (const [pathname, page] of Object.entries(pages)) {
+		expect(getEntryPage(pathname)).toBe(page);
+		expect(routeAnalyticsEvents(pathname)).toEqual(["landing_viewed"]);
+	}
+	for (const pathname of ["/docsx", "/dashboard", "/privacy", "/sign-in"]) {
+		expect(getEntryPage(pathname)).toBeNull();
+	}
 });

@@ -53,10 +53,22 @@ export const get = query({
 	}),
 });
 
+/**
+ * Whether the account certainly never agreed: it made no choice, or its only one
+ * was not a yes. Anything less clear still goes through PostHog's own check.
+ */
+function hasNeverShared(preference: Doc<"analytics_consent"> | null): boolean {
+	return (
+		preference === null ||
+		(preference.decision !== "granted" && preference.generation === 1)
+	);
+}
+
+/** Returns whether the account never agreed, read before its choice is replaced. */
 async function withdrawForDeletion(
 	ctx: MutationCtx,
 	user: Doc<"users">
-): Promise<void> {
+): Promise<boolean> {
 	const preference = await ctx.db
 		.query("analytics_consent")
 		.withIndex("by_userId", (q) => q.eq("userId", user._id))
@@ -73,6 +85,7 @@ async function withdrawForDeletion(
 	} else {
 		await ctx.db.insert("analytics_consent", state);
 	}
+	return hasNeverShared(preference);
 }
 
 async function scheduleCleanup(
@@ -90,7 +103,8 @@ async function startJob(
 	ctx: MutationCtx,
 	subject: string,
 	user: Doc<"users"> | null,
-	mode: "account" | "analytics"
+	mode: "account" | "analytics",
+	neverShared: boolean
 ): Promise<void> {
 	const subjectHash = await deletionSubjectHash(subject);
 	const existing = await ctx.db
@@ -118,6 +132,7 @@ async function startJob(
 		leaseUntil: undefined,
 		localComplete: !user,
 		mode,
+		neverShared,
 		nextAttemptAt: now + DELETION_GRACE_MS,
 		personIds: [],
 		phase: "lookup" as const,
@@ -146,11 +161,12 @@ export const request = mutation({
 		if (args.expectedSubject !== user.clerkId) {
 			throw new ConvexError("ANALYTICS_SUBJECT_CHANGED");
 		}
+		let neverShared = false;
 		if (user.analyticsDeletionAt === undefined) {
 			await ctx.db.patch(user._id, { analyticsDeletionAt: Date.now() });
-			await withdrawForDeletion(ctx, user);
+			neverShared = await withdrawForDeletion(ctx, user);
 		}
-		await startJob(ctx, user.clerkId, user, "analytics");
+		await startJob(ctx, user.clerkId, user, "analytics", neverShared);
 		return null;
 	},
 	returns: v.null(),
@@ -176,14 +192,15 @@ export const accountDeleted = internalMutation({
 			.query("users")
 			.withIndex("by_clerkId", (q) => q.eq("clerkId", args.subject))
 			.unique();
+		let neverShared = false;
 		if (user) {
 			await ctx.db.patch(user._id, {
 				analyticsDeletionAt: Date.now(),
 				deletedAt: Date.now(),
 			});
-			await withdrawForDeletion(ctx, user);
+			neverShared = await withdrawForDeletion(ctx, user);
 		}
-		await startJob(ctx, args.subject, user, "account");
+		await startJob(ctx, args.subject, user, "account", neverShared);
 		return null;
 	},
 	returns: v.null(),
@@ -378,6 +395,10 @@ export const cleanup = internalMutation({
 			localComplete: true,
 			userId: job.mode === "account" ? undefined : job.userId,
 		});
+		if (job.neverShared) {
+			// PostHog never had this identity, so there is nothing to ask it to erase.
+			await finishDeletion(ctx, job, "never_shared");
+		}
 		return null;
 	},
 	returns: v.null(),
@@ -436,7 +457,7 @@ export const foundPersons = internalMutation({
 async function finishDeletion(
 	ctx: MutationCtx,
 	job: Doc<"analytics_deletions">,
-	verificationMethod: "vendor" | "operator"
+	verificationMethod: "never_shared" | "operator" | "vendor"
 ): Promise<void> {
 	const now = Date.now();
 	if (job.mode === "analytics" && job.userId) {

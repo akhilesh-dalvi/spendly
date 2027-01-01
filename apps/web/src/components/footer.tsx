@@ -1,6 +1,7 @@
 import { SignedIn, SignedOut } from "@clerk/nextjs";
 import type { Route } from "next";
 import Link from "next/link";
+import { PrivacyPreferencesButton } from "./privacy-preferences-button";
 
 const links = [
 	{
@@ -43,6 +44,7 @@ export default function FooterSection() {
 						<span className="text-muted-foreground text-xs">
 							A calmer way to track spending · © {new Date().getFullYear()}
 						</span>
+						<PrivacyPreferencesButton />
 					</div>
 					<div className="order-first flex flex-wrap justify-center gap-6 text-sm md:order-last">
 						{links.map((link) => (

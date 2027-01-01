@@ -14,6 +14,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AnalyticsQuestion } from "@/components/analytics-question";
 import { BalanceInput } from "@/components/balance-input";
 import { OnboardingStepControls } from "@/components/onboarding-shell";
 import { Badge } from "@/components/ui/badge";
@@ -72,6 +73,7 @@ function OnboardingSuccess({ accountCreated }: { accountCreated: boolean }) {
 					</Button>
 				</div>
 			</CardContent>
+			<AnalyticsQuestion />
 		</Card>
 	);
 }

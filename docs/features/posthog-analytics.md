@@ -17,7 +17,7 @@ payloads or tracking people who have not opted in.
 - **Activation:** a user's first successful expense creation. Onboarding
   completion is a separate milestone, not activation.
 - **Primary retention:** weekly expense-recording retention, including successful
-  web, CLI, and agent operations, segmented by `web`, `cli`, and `cli_agent`.
+  web, CLI, and agent operations, segmented by `web`, `cli`, `cli_agent`, and `mcp`.
 - **Secondary engagement:** weekly web visits. Do not interpret this as total
   engagement across CLI and agents.
 - **First-touch acquisition:** the first valid tagged acquisition touch observed
@@ -46,7 +46,13 @@ unknown values instead of forwarding arbitrary strings. Exclude `utm_term` and
 | GitHub bio | `github` | `profile` | `bio` |
 | Instagram bio | `instagram` | `profile` | `bio` |
 | X bio | `x` | `profile` | `bio` |
+| YouTube channel page | `youtube` | `profile` | `bio` |
+| Instagram launch story | `instagram` | `social` | `launch` |
 | X launch post | `x` | `social` | `launch` |
+| YouTube launch video description | `youtube` | `social` | `launch` |
+| Later Instagram story | `instagram` | `social` | `post` |
+| Later X post | `x` | `social` | `post` |
+| Later YouTube video description | `youtube` | `social` | `post` |
 
 Example:
 
@@ -54,7 +60,7 @@ Example:
 https://spendly.akhileshdalvi.com/?utm_source=github&utm_medium=profile&utm_campaign=bio
 ```
 
-These are the approved initial campaign tuples. Values are case-sensitive; all
+These are the approved campaign tuples. Values are case-sensitive; all
 three parameters must occur exactly once and match one complete tuple. Reject
 missing, duplicate, empty, differently cased, oversized, or unknown combinations.
 Ignore unrelated parameters without forwarding them. Add intentional campaign
@@ -87,6 +93,9 @@ confusion with Spendly's financial accounts.
 - The Help improve Spendly switch in Settings is one explicit choice for both: turning
   it on grants the user preference and then this browser's measurement, turning it
   off withdraws both. Settings says so when this browser's choice differs.
+- The last setup screen asks the same question once, with equal yes and no buttons.
+  Either answer covers the account and this browser. It is skipped when the account
+  or this browser already answered the current notice, and ignoring it shares nothing.
 - Derive preference ownership from authenticated Clerk/Convex identity. Clients
   cannot grant consent or send events on behalf of another user.
 - Unknown state, policy-version mismatch, and failed synchronization fail closed

@@ -184,6 +184,8 @@ export default defineSchema({
 		leaseUntil: v.optional(v.number()),
 		localComplete: v.boolean(),
 		mode: v.union(v.literal("analytics"), v.literal("account")),
+		// The person never agreed, so PostHog was never sent this identity.
+		neverShared: v.optional(v.boolean()),
 		nextAttemptAt: v.number(),
 		personIds: v.array(v.string()),
 		phase: v.union(
@@ -201,7 +203,11 @@ export default defineSchema({
 		userId: v.optional(v.id("users")),
 		vendorQueuedAt: v.optional(v.number()),
 		verificationMethod: v.optional(
-			v.union(v.literal("vendor"), v.literal("operator"))
+			v.union(
+				v.literal("vendor"),
+				v.literal("operator"),
+				v.literal("never_shared")
+			)
 		),
 	})
 		.index("by_subjectHash", ["subjectHash"])

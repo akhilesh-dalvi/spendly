@@ -11,6 +11,7 @@ import {
 } from "../helpers";
 import { forEachSequential } from "../lib/async";
 import type { ActionSource } from "./actionSource";
+import { timeToFirstExpense } from "./analyticsEvents";
 import { scheduleAnalyticsOutcome } from "./analyticsQueue";
 import { resolvePreferredCurrency } from "./currencies";
 import { resolveLocalDate } from "./dates";
@@ -302,6 +303,42 @@ export const prepareExpenseCreate = async (
 	};
 };
 
+/** Every way of creating an expense must call this, or its first one is missed. */
+export const recordExpenseCreation = async (
+	ctx: MutationCtx,
+	options: {
+		expense: Doc<"expenses">;
+		now: number;
+		source: ActionSource;
+		userId: Id<"users">;
+	}
+): Promise<void> => {
+	const { expense, now, source, userId } = options;
+	const user = await ctx.db.get(userId);
+	const firstCreation =
+		user?.expenseRecordingVersion === 1 &&
+		user.firstExpenseCreatedAt === undefined;
+	// Minimal operational milestone survives deletion and denial; never replay it on grant.
+	if (user && firstCreation) {
+		await ctx.db.patch(user._id, { firstExpenseCreatedAt: now });
+	}
+	await scheduleAnalyticsOutcome(ctx, {
+		deduplicationKey: `expense:created:${expense._id}`,
+		event: "expense_created",
+		flags: {
+			has_account: Boolean(expense.accountId),
+			has_category: Boolean(expense.categoryId),
+			has_tags: Boolean(expense.tagIds?.length),
+			is_activation: firstCreation,
+			...(user && firstCreation
+				? { time_to_first_expense: timeToFirstExpense(user._creationTime, now) }
+				: {}),
+		},
+		source,
+		userId,
+	});
+};
+
 export const commitExpenseCreate = async (
 	ctx: MutationCtx,
 	options: {
@@ -345,23 +382,9 @@ export const commitExpenseCreate = async (
 	if (!expense) {
 		throw new ConvexError("EXPENSE_NOT_FOUND");
 	}
-	const user = await ctx.db.get(options.userId);
-	const firstCreation =
-		user?.expenseRecordingVersion === 1 &&
-		user.firstExpenseCreatedAt === undefined;
-	// Minimal operational milestone survives deletion and denial; never replay it on grant.
-	if (user && firstCreation) {
-		await ctx.db.patch(user._id, { firstExpenseCreatedAt: now });
-	}
-	await scheduleAnalyticsOutcome(ctx, {
-		deduplicationKey: `expense:created:${expenseId}`,
-		event: "expense_created",
-		flags: {
-			has_account: Boolean(expense.accountId),
-			has_category: Boolean(expense.categoryId),
-			has_tags: Boolean(expense.tagIds?.length),
-			is_activation: firstCreation,
-		},
+	await recordExpenseCreation(ctx, {
+		expense,
+		now,
 		source: options.source,
 		userId: options.userId,
 	});

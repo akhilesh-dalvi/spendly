@@ -7,6 +7,16 @@ export type BrowserEvent =
 	| "comparison_viewed"
 	| "expense_form_opened"
 	| "onboarding_started";
+const ENTRY_PAGES = [
+	"about",
+	"docs",
+	"faqs",
+	"features",
+	"home",
+	"pricing",
+] as const;
+/** The public page a visit started on. */
+export type EntryPage = (typeof ENTRY_PAGES)[number];
 type AnalyticsSdk = Pick<
 	PostHog,
 	| "identify"
@@ -63,6 +73,12 @@ export function scrubBrowserEvent(event: CaptureResult): CaptureResult | null {
 				properties[`${prefix}_utm_medium`] = campaign.medium;
 				properties[`${prefix}_utm_campaign`] = campaign.campaign;
 			}
+		}
+		const entryPage = ENTRY_PAGES.find(
+			(page) => page === event.properties.entry_page
+		);
+		if (event.event === "landing_viewed" && entryPage) {
+			properties.entry_page = entryPage;
 		}
 		if (typeof event.properties.$session_id === "string") {
 			properties.$session_id = event.properties.$session_id;
@@ -270,7 +286,8 @@ export function createPostHogAdapter(
 
 	function capture(
 		event: BrowserEvent,
-		attribution?: Attribution | null
+		attribution?: Attribution | null,
+		entryPage?: EntryPage | null
 	): boolean {
 		if (!canCapture()) {
 			stop();
@@ -280,8 +297,10 @@ export function createPostHogAdapter(
 			return false;
 		}
 		try {
+			const page = entryPage ? { entry_page: entryPage } : undefined;
 			if (attribution && attribution.expiresAt > Date.now()) {
 				sdk.capture(event, {
+					...page,
 					first_utm_campaign: attribution.first.campaign,
 					first_utm_medium: attribution.first.medium,
 					first_utm_source: attribution.first.source,
@@ -290,7 +309,7 @@ export function createPostHogAdapter(
 					latest_utm_source: attribution.latest.source,
 				});
 			} else {
-				sdk.capture(event);
+				sdk.capture(event, ...(page ? [page] : []));
 			}
 			return true;
 		} catch {

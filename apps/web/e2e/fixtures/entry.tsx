@@ -5,6 +5,7 @@ import {
 	AnalyticsConsentProvider,
 	useAnalyticsConsent,
 } from "../../src/components/analytics-consent-provider";
+import { PrivacyPreferencesButton } from "../../src/components/privacy-preferences-button";
 import { navigate } from "./navigation";
 
 function Controls() {
@@ -35,6 +36,7 @@ function Controls() {
 			>
 				Open expense form
 			</button>
+			<PrivacyPreferencesButton />
 		</main>
 	);
 }

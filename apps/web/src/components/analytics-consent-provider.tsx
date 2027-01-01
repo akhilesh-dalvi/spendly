@@ -25,6 +25,7 @@ import { resolveAnalyticsPermission } from "../lib/analytics-permission";
 import {
 	claimSessionEvent,
 	clearAnalyticsSessions,
+	getEntryPage,
 	routeAnalyticsEvents,
 	touchAnalyticsSession,
 } from "../lib/analytics-session";
@@ -37,7 +38,6 @@ import {
 import {
 	initializeBrowserConsent,
 	readBrowserMeasurement,
-	showBrowserPreferences,
 	subscribeBrowserMeasurement,
 	watchBrowserConsent,
 } from "../lib/browser-consent";
@@ -47,13 +47,17 @@ import {
 	createPostHogAdapter,
 } from "../lib/posthog-adapter";
 import { useAnalyticsEntry } from "../lib/use-analytics-entry";
-import { Button } from "./ui/button";
+
+/** A form that reappears this soon is the same opening, not another one. */
+const REOPEN_MS = 5000;
 
 const ConsentContext = createContext<{
 	enabled: boolean;
 	browserAllowed: boolean;
 	userAllowed: boolean;
 	userReady: boolean;
+	/** Signed in, and has not answered the current notice. */
+	undecided: boolean;
 	/** The signed-in preference could not be read, so it is unknown. */
 	userFailed: boolean;
 	stop: () => void;
@@ -104,6 +108,7 @@ export function AnalyticsConsentProvider({
 	currentIdentity.current = userId ?? null;
 	const syncTransport = useRef<AbortController | null>(null);
 	const synced = useRef<string | null>(null);
+	const formOpenedAt = useRef(Number.NEGATIVE_INFINITY);
 	const { isLoading, isAuthenticated } = useConvexAuth();
 	const connection = useConvexConnectionState();
 	const enabled = env.NEXT_PUBLIC_POSTHOG_ENABLED === true;
@@ -280,6 +285,13 @@ export function AnalyticsConsentProvider({
 		if (!browserAllowed || (userReady && !userAllowed)) {
 			clearAnalyticsSessions();
 		}
+		const captureEvent = (event: BrowserEvent) => {
+			adapter.capture(
+				event,
+				attribution.current,
+				event === "landing_viewed" ? getEntryPage(pathname) : null
+			);
+		};
 		const captureRoute = () => {
 			for (const event of routeAnalyticsEvents(pathname)) {
 				const isVisit = event === "app_visited" || event === "landing_viewed";
@@ -289,7 +301,7 @@ export function AnalyticsConsentProvider({
 						? claimSessionEvent(sessionScope, event)
 						: entry.allowed && !entry.captured)
 				) {
-					adapter.capture(event, attribution.current);
+					captureEvent(event);
 					if (!isVisit) {
 						entry.captured = true;
 					}
@@ -391,7 +403,7 @@ export function AnalyticsConsentProvider({
 						(event === "app_visited" || event === "landing_viewed") &&
 						claimSessionEvent(sessionScope, event)
 					) {
-						adapter.capture(event, attribution.current);
+						captureEvent(event);
 					}
 				}
 				touchAnalyticsSession(sessionScope);
@@ -423,12 +435,27 @@ export function AnalyticsConsentProvider({
 		navigation,
 	]);
 
+	const undecided =
+		enabled &&
+		userReady &&
+		(consent?.decision === "unknown" || consent?.stale === true);
 	const value = useMemo(
 		() => ({
 			browserAllowed,
 			capture: (event: BrowserEvent) => {
-				if (adapter.isReady()) {
-					adapter.capture(event, attribution.current);
+				const now = Date.now();
+				if (
+					event === "expense_form_opened" &&
+					now - formOpenedAt.current < REOPEN_MS
+				) {
+					return;
+				}
+				if (
+					adapter.isReady() &&
+					adapter.capture(event, attribution.current) &&
+					event === "expense_form_opened"
+				) {
+					formOpenedAt.current = now;
 				}
 			},
 			enabled,
@@ -447,6 +474,7 @@ export function AnalyticsConsentProvider({
 				attribution.current = null;
 				clearAnalyticsSessions();
 			},
+			undecided,
 			userAllowed,
 			userFailed,
 			userReady,
@@ -456,6 +484,7 @@ export function AnalyticsConsentProvider({
 			enabled,
 			browserAllowed,
 			userAllowed,
+			undecided,
 			userFailed,
 			userReady,
 			userId,
@@ -468,13 +497,6 @@ export function AnalyticsConsentProvider({
 			<Suspense fallback={null}>
 				<AnalyticsNavigation onEntry={setNavigation} />
 			</Suspense>
-			{enabled && (
-				<div className="flex justify-center p-2">
-					<Button onClick={showBrowserPreferences} size="sm" variant="ghost">
-						Privacy preferences
-					</Button>
-				</div>
-			)}
 		</ConsentContext>
 	);
 }

@@ -1,6 +1,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Doc } from "../_generated/dataModel";
+import { ANALYTICS_NOTICE_VERSION } from "../domain/analyticsPolicy";
 import schema from "../schema";
 import { modules } from "../test.setup";
 import {
@@ -1906,4 +1907,52 @@ describe("durable intent, replay, rollback and bounded retention", () => {
 			"prepared"
 		);
 	});
+});
+
+it("reports MCP expenses as recorded, the first one only once, without their details", async () => {
+	vi.useFakeTimers();
+	const f = await fixture();
+	vi.stubEnv("POSTHOG_ENABLED", "true");
+	vi.stubEnv("POSTHOG_PROJECT_TOKEN", "fake-token");
+	await f.t.run(async (ctx) => {
+		await ctx.db.patch(f.userId, { expenseRecordingVersion: 1 });
+		await ctx.db.insert("analytics_consent", {
+			decision: "granted",
+			generation: 1,
+			noticeVersion: ANALYTICS_NOTICE_VERSION,
+			updatedAt: Date.now(),
+			userId: f.userId,
+		});
+	});
+	for (const index of [0, 1]) {
+		// biome-ignore lint/performance/noAwaitInLoops: The second expense must follow the first.
+		await f.prepare(
+			{ ...baseInput, amount: 0.1, date: `2026-03-0${index + 5}` },
+			index
+		);
+		await f.commit(index);
+		// Retrying a finished operation must not report it again.
+		await f.commit(index);
+	}
+	const outcomes = await f.t.run(async (ctx) =>
+		(await ctx.db.system.query("_scheduled_functions").collect()).map(
+			(job) => job.args[0]
+		)
+	);
+	expect(outcomes).toMatchObject([
+		{
+			event: "expense_created",
+			flags: { is_activation: true, time_to_first_expense: "under_10_minutes" },
+			source: "mcp",
+		},
+		{
+			event: "expense_created",
+			flags: { is_activation: false },
+			source: "mcp",
+		},
+	]);
+	expect(outcomes).toHaveLength(2);
+	expect(JSON.stringify(outcomes)).not.toContain("Lunch");
+	const user = await f.t.run(async (ctx) => await ctx.db.get(f.userId));
+	expect(user?.firstExpenseCreatedAt).toBeTypeOf("number");
 });

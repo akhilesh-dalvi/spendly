@@ -148,6 +148,7 @@ test("opt-in payload allowlist, route/session dedup, fresh campaign, withdrawal"
 	// Consent UI state precedes async SDK readiness; wait for the actual first event.
 	await expect.poll(() => requests.length).toBeGreaterThan(0);
 	expect(payload(requests[0])).toContain("landing_viewed");
+	expect(payload(requests[0])).toContain('"entry_page":"home"');
 	await page.getByRole("button", { name: "Open expense form" }).click();
 	await expect
 		.poll(() =>
@@ -233,6 +234,7 @@ test("opt-in payload allowlist, route/session dedup, fresh campaign, withdrawal"
 		"source",
 		"schema_version",
 		"$session_id",
+		"entry_page",
 		"first_utm_source",
 		"first_utm_medium",
 		"first_utm_campaign",

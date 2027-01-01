@@ -6,6 +6,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { checkCycleOverlap, validateCycleOwnership } from "../helpers";
 import { forEachSequential } from "../lib/async";
 import type { ActionSource } from "./actionSource";
+import { scheduleAnalyticsOutcome } from "./analyticsQueue";
 import { resolvePreferredCurrency } from "./currencies";
 import { validateLocalDate } from "./dates";
 import { fingerprintRequest } from "./idempotency";
@@ -334,6 +335,29 @@ export const commitCycleDelete = async (
 	await ctx.db.delete(prepared.cycle._id);
 };
 
+/** Every way of creating a cycle must call this after saving it. */
+export const recordCycleCreation = async (
+	ctx: MutationCtx,
+	options: {
+		cycleId: Id<"expense_cycles">;
+		source: ActionSource;
+		userId: Id<"users">;
+	}
+): Promise<void> => {
+	const { cycleId, source, userId } = options;
+	const cycles = await ctx.db
+		.query("expense_cycles")
+		.withIndex("by_userId", (q) => q.eq("userId", userId))
+		.take(2);
+	await scheduleAnalyticsOutcome(ctx, {
+		deduplicationKey: `cycle:created:${cycleId}`,
+		event: "cycle_created",
+		flags: { is_repeat: cycles.length > 1 },
+		source,
+		userId,
+	});
+};
+
 export const commitCycleCreate = async (
 	ctx: MutationCtx,
 	userId: Id<"users">,
@@ -368,5 +392,6 @@ export const commitCycleCreate = async (
 	if (!cycle) {
 		throw new Error("Created cycle was not found");
 	}
+	await recordCycleCreation(ctx, { cycleId: id, source, userId });
 	return cycle;
 };
