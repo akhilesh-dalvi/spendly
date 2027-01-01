@@ -1,6 +1,6 @@
 {
   "name": "spendly",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Spendly command-line interface",
   "keywords": [
     "expense-tracker",
