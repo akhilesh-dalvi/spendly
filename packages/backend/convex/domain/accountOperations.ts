@@ -208,12 +208,15 @@ export const commitAccountUpdate = async (
 ): Promise<Doc<"accounts">> => {
 	const { source, ...prepareOptions } = options;
 	const prepared = await prepareAccountUpdate(ctx, prepareOptions);
-	const {
-		_creationTime: _ignoredCreationTime,
-		_id,
-		...updates
-	} = prepared.after;
-	await ctx.db.patch(_id, { ...updates, lastModifiedSource: source });
+	const { _id, accountTypeId, name, revision, updatedAt } = prepared.after;
+	// Do not copy legacy fields from the account into the metadata patch.
+	await ctx.db.patch(_id, {
+		accountTypeId,
+		lastModifiedSource: source,
+		name,
+		revision,
+		updatedAt,
+	});
 	const updated = await ctx.db.get(_id);
 	if (!updated) {
 		throw new ConvexError("ACCOUNT_NOT_FOUND");

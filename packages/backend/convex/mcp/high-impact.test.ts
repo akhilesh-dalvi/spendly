@@ -598,8 +598,9 @@ describe("ten exact high-impact operations", () => {
 		});
 		expect(await f.entities()).toEqual(before);
 	});
-	it("transfers exact cents atomically with paired signed ledger and no liability conversion", async () => {
+	it("transfers exact cents with paired signed ledger despite different legacy currencies", async () => {
 		const f = await fixture();
+		await f.t.run(({ db }) => db.patch(f.otherAccountId, { currency: "EUR" }));
 		const result = await f.approveCommit(f.transfer(0.1));
 		const after = await f.entities();
 		expect(result.result?.transferId).toBeTruthy();
@@ -609,7 +610,7 @@ describe("ten exact high-impact operations", () => {
 		);
 		expect(
 			after.accounts.find((row) => row._id === f.otherAccountId)
-		).toMatchObject({ currentBalance: 5.1, revision: 2 });
+		).toMatchObject({ currency: "EUR", currentBalance: 5.1, revision: 2 });
 		expect(
 			after.ledger
 				.slice(1)

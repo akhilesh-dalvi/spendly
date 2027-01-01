@@ -82,7 +82,6 @@ const writeAccount = async (
 		accountTypeId: resolvedId(ctx, "account_types", after.accountTypeId),
 		createdAt: now,
 		createdSource: "mcp",
-		currency: opening.currency,
 		currentBalance: opening.amount,
 		isArchived: false,
 		lastModifiedSource: "mcp",

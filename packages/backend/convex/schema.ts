@@ -101,7 +101,7 @@ export default defineSchema({
 		accountTypeId: v.id("account_types"),
 		createdAt: v.number(),
 		createdSource: v.optional(actionSourceValidator),
-		// MCP records an explicit unit; Web/CLI display still uses user preferences.
+		// Legacy only. Account balances use the user's preferred currency.
 		currency: v.optional(v.string()),
 		currentBalance: v.number(),
 		isArchived: v.optional(v.boolean()),

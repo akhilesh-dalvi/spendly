@@ -237,8 +237,8 @@ describe("Phase 5 account SDK integration", () => {
 				if (!account) {
 					throw new Error("Expected created account");
 				}
+				expect(account).not.toHaveProperty("currency");
 				expect(account).toMatchObject({
-					currency: "USD",
 					currentBalance: 0,
 					startingBalance: 0,
 				});
@@ -445,9 +445,9 @@ describe("Phase 5 account SDK integration", () => {
 				if (!account) {
 					throw new Error("Expected created account");
 				}
+				expect(account).not.toHaveProperty("currency");
 				expect(account).toMatchObject({
 					createdSource: "mcp",
-					currency: "USD",
 					currentBalance: -0.2,
 					revision: 1,
 					startingBalance: -0.2,

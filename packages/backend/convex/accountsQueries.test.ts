@@ -267,8 +267,8 @@ describe("web account queries and ledger", () => {
 		).toEqual(transactions.map((transaction) => transaction._id));
 	});
 
-	it("names the other account of each transfer, following renames and archiving", async () => {
-		const { owner, accountType } = await setup();
+	it("names the other account of each transfer, following renames and archiving of legacy accounts", async () => {
+		const { test, owner, accountType } = await setup();
 		const createAccount = (name: string) =>
 			owner.mutation(api.accounts.create, {
 				accountTypeId: accountType._id,
@@ -277,6 +277,7 @@ describe("web account queries and ledger", () => {
 			});
 		const wallet = await createAccount("Wallet");
 		const savings = await createAccount("Savings");
+		await test.run(({ db }) => db.patch(savings._id, { currency: "EUR" }));
 		await owner.mutation(api.accounts.transfer, {
 			amount: 10,
 			fromAccountId: wallet._id,
