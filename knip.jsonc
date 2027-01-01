@@ -5,7 +5,6 @@
       // Standalone MCP checks and evaluation scripts are invoked directly.
       "entry": [
         "skills/spendly/evals/*.mjs",
-        "scripts/check-mcp-coverage.mjs",
         "scripts/check-mcp-directory.mjs",
         "scripts/check-mcp-runtime-bundle.mjs"
       ],

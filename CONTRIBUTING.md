@@ -48,9 +48,7 @@ Keep workspace `.env.example` files synchronized with configuration changes.
 
 The local MCP integration additionally uses `SPENDLY_MCP_RESOURCE_URL` and
 `SPENDLY_WEB_URL`; missing configuration leaves it disabled. Its opaque OAuth
-credentials are separate from Clerk Web/CLI sessions. Read the
-[MCP connection guide](docs/mcp/connecting.md) and
-[operator safeguards](docs/mcp/operations.md) before authorized rollout.
+credentials are separate from Clerk Web/CLI sessions.
 `pnpm mcp:check` is local verification, not deployment or actual-host acceptance.
 
 ## Product analytics (in progress)

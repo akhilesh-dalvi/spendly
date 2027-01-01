@@ -32,7 +32,7 @@ configured for Convex. Full setup details: [CONTRIBUTING.md](CONTRIBUTING.md#set
 
 - [CONTRIBUTING.md](CONTRIBUTING.md) — setup, checks, contribution workflow, branching.
 - [E2E harness](packages/e2e/README.md) — live browser and CLI tests.
-- [Repository docs](docs/README.md) — scratch specs, reference snapshots, runbooks.
+- [Repository docs](docs/README.md) — scratch specs and runbooks.
 
 ## License
 

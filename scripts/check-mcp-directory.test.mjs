@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
 	DIRECTORY_DRAFT,
+	registeredTools,
 	validateDirectoryDraft,
 } from "./check-mcp-directory.mjs";
 
@@ -14,7 +15,7 @@ const original = JSON.parse(
 );
 const fixture = () => structuredClone(original);
 const validate = (draft = fixture()) => validateDirectoryDraft({ draft, root });
-test("validates bounded directory copy, safe existing icon, registered review tools and local materials without readiness", () => {
+test("validates bounded directory copy, safe existing icon, registered review tools without readiness", () => {
 	const result = validate();
 	assert.deepEqual(result.errors, []);
 	assert.equal(result.submissionReady, false);
@@ -25,6 +26,9 @@ test("validates bounded directory copy, safe existing icon, registered review to
 	assert.ok(result.blockers.includes("actualClaude"));
 	assert.equal(original.reviewCases.positive.length, 5);
 	assert.equal(original.reviewCases.negative.length, 3);
+});
+test("finds every uniquely registered tool", () => {
+	assert.equal(registeredTools(root).size, 57);
 });
 const mutations = [
 	[
@@ -139,12 +143,6 @@ const mutations = [
 		"too many categories",
 		(d) => {
 			d.listing.categories = new Array(6).fill("Finance");
-		},
-	],
-	[
-		"missing privacy draft",
-		(d) => {
-			d.listing.privacyDraftPath = "missing.md";
 		},
 	],
 	[
