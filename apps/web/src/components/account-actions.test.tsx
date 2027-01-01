@@ -4,7 +4,6 @@ import type { Id } from "@spendly/backend/convex/_generated/dataModel";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { getFunctionName } from "convex/server";
-import { ConvexError } from "convex/values";
 import { format, subDays } from "date-fns";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ResolvedAccount } from "@/lib/accounts";
@@ -12,7 +11,6 @@ import { AccountActionDialogs } from "./account-actions";
 
 const mocks = vi.hoisted(() => ({
 	adjust: vi.fn(),
-	adjustmentContext: vi.fn(),
 	error: vi.fn(),
 	info: vi.fn(),
 	push: vi.fn(),
@@ -25,12 +23,6 @@ vi.mock("convex/react", () => ({
 		getFunctionName(reference) === "accounts:updateBalance"
 			? mocks.adjust
 			: mocks.transfer,
-	useQuery: (reference: Parameters<typeof getFunctionName>[0]) => {
-		if (getFunctionName(reference) === "accounts:getBalanceAdjustmentContext") {
-			return mocks.adjustmentContext();
-		}
-		throw new Error("Unexpected query");
-	},
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push }) }));
 vi.mock("sonner", () => ({
@@ -102,7 +94,6 @@ const renderActions = (
 beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.adjust.mockResolvedValue(undefined);
-	mocks.adjustmentContext.mockReturnValue({ status: "legacy" });
 	mocks.transfer.mockResolvedValue(undefined);
 });
 
@@ -172,101 +163,28 @@ describe("AccountActionDialogs", () => {
 		});
 	});
 
-	it("shows and submits the saved currency, not the current preference", async () => {
+	it("opens and adjusts a fractional balance in the current currency without an extra step", async () => {
 		const user = userEvent.setup();
-		mocks.adjustmentContext.mockReturnValue({
-			amount: 100,
-			currency: "USD",
-			status: "recorded",
-		});
-		renderActions(source, accounts, "EUR");
-		await user.click(screen.getByRole("button", { name: "Adjust balance" }));
-		const balance = screen.getByLabelText("Actual balance (USD)");
-		expect(balance).toHaveValue(100);
-		expect(screen.getByRole("dialog")).toHaveAccessibleDescription(
-			"Enter the balance your bank or wallet shows. Spendly records the difference. This account is in USD."
+		renderActions(
+			{ ...source, currency: "USD", currentBalance: 12.5 },
+			accounts,
+			"JPY"
 		);
-		expect(
-			screen.queryByLabelText("Actual balance (EUR)")
-		).not.toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "Adjust balance" }));
+		const dialog = screen.getByRole("dialog", { name: "Adjust Checking" });
+		expect(dialog).toHaveAccessibleDescription(
+			"Enter the balance your bank or wallet shows. Spendly records the difference."
+		);
+		const balance = screen.getByLabelText("Actual balance (JPY)");
+		expect(balance).toHaveFocus();
+		expect(balance).toHaveValue(12.5);
+		expect(balance).toBeValid();
 		await user.clear(balance);
-		await user.type(balance, "75");
+		await user.type(balance, "12");
 		await user.click(screen.getByRole("button", { name: "Update balance" }));
 		expect(mocks.adjust).toHaveBeenCalledExactlyOnceWith(
-			expect.objectContaining({
-				expectedRecordedCurrency: "USD",
-				newBalance: 75,
-			})
+			expect.objectContaining({ accountId: source._id, newBalance: 12 })
 		);
-		expect(mocks.success).toHaveBeenCalledWith("Balance updated", {
-			description: "Checking now matches $75.00.",
-		});
-	});
-
-	it("discards the draft if the recorded unit changes and reports a stale save", async () => {
-		const user = userEvent.setup();
-		mocks.adjustmentContext.mockReturnValue({
-			amount: 100,
-			currency: "USD",
-			status: "recorded",
-		});
-		const { rerender } = renderActions();
-		await user.click(screen.getByRole("button", { name: "Adjust balance" }));
-		const usd = screen.getByLabelText("Actual balance (USD)");
-		await user.clear(usd);
-		await user.type(usd, "75");
-		mocks.adjustmentContext.mockReturnValue({
-			amount: 150,
-			currency: "JPY",
-			status: "recorded",
-		});
-		rerender(
-			<AccountActionDialogs
-				account={source}
-				accounts={accounts}
-				defaultCurrency="USD"
-			/>
-		);
-		const jpy = screen.getByLabelText("Actual balance (JPY)");
-		expect(jpy).toHaveValue(150);
-		expect(jpy).toHaveAttribute("step", "1");
-		await user.clear(jpy);
-		await user.type(jpy, "140");
-		mocks.adjust.mockRejectedValueOnce(
-			new ConvexError("BALANCE_ADJUSTMENT_CURRENCY_CHANGED")
-		);
-		await user.click(screen.getByRole("button", { name: "Update balance" }));
-		await waitFor(() =>
-			expect(mocks.error).toHaveBeenCalledWith(
-				"This account’s currency changed. Open Adjust balance again before saving."
-			)
-		);
-		expect(mocks.success).not.toHaveBeenCalled();
-	});
-
-	it("does not show a preferred-currency form while saved evidence is loading or unusable", async () => {
-		const user = userEvent.setup();
-		mocks.adjustmentContext.mockReturnValue(undefined);
-		const { rerender } = renderActions();
-		await user.click(screen.getByRole("button", { name: "Adjust balance" }));
-		expect(screen.getByRole("status")).toHaveTextContent(
-			"Checking saved balance"
-		);
-		expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
-		mocks.adjustmentContext.mockReturnValue({ status: "blocked" });
-		rerender(
-			<AccountActionDialogs
-				account={source}
-				accounts={accounts}
-				defaultCurrency="USD"
-			/>
-		);
-		expect(screen.getByRole("alert")).toHaveTextContent(
-			"This balance can’t be adjusted"
-		);
-		expect(
-			screen.queryByRole("button", { name: "Update balance" })
-		).not.toBeInTheDocument();
 	});
 
 	it.each([

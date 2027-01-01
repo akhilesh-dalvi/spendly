@@ -83,7 +83,10 @@ export const setCurrency = mutation({
 						throw new ConvexError("PREFERRED_CURRENCY_CONFLICT");
 					}
 					if (changed) {
-						await ctx.db.patch(user._id, { currency });
+						await ctx.db.patch(user._id, {
+							currency,
+							mcpPreferencesRevision: (user.mcpPreferencesRevision ?? 1) + 1,
+						});
 					}
 					return { changed, currency };
 				},

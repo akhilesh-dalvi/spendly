@@ -1,4 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
+import type { SupportedCurrency } from "../domain/currencies";
+import { verifyMoney } from "../domain/money";
+import { currencyForWrite } from "./currencyWrite";
 import { cycleDateSchema } from "./cycleContracts";
 import {
 	EXPENSE_EDIT_NOTICE,
@@ -67,7 +70,8 @@ interface StateInput {
 }
 const accountSnapshot = (
 	account: Doc<"accounts"> | null,
-	accountType: Doc<"account_types"> | null
+	accountType: Doc<"account_types"> | null,
+	currency: SupportedCurrency
 ): ExpenseEditSnapshot["account"] => {
 	if (!(account && accountType)) {
 		return null;
@@ -79,7 +83,7 @@ const accountSnapshot = (
 			balanceNature: accountType.balanceNature,
 			isArchived: accountType.isArchived ?? false,
 		},
-		currency: account.currency ?? null,
+		currency,
 		isArchived: account.isArchived ?? false,
 	};
 };
@@ -87,7 +91,8 @@ const snapshot = async (
 	ctx: ExpenseEditContext,
 	expense: Doc<"expenses">,
 	state: StateInput,
-	deps: unknown[]
+	deps: unknown[],
+	currency: SupportedCurrency
 ) => {
 	const { userId } = expense;
 	const account = state.accountId
@@ -157,7 +162,7 @@ const snapshot = async (
 		);
 	}
 	const parsed = expenseEditSnapshotSchema.safeParse({
-		account: accountSnapshot(account, accountType),
+		account: accountSnapshot(account, accountType, currency),
 		amount: state.amount,
 		category: category
 			? {
@@ -166,7 +171,7 @@ const snapshot = async (
 					cycleId: category.cycleId,
 				}
 			: null,
-		currencySnapshot: expense.currencySnapshot ?? null,
+		currencySnapshot: currency,
 		cycle: cycle
 			? {
 					...editReference(cycle),
@@ -281,7 +286,7 @@ const validateAssignments = (
 		return rejectExpenseEdit("RESOURCE_NOT_FOUND");
 	}
 };
-/** No current preferences, implicit defaults, category inference or legacy-unit relabeling. */
+/** No implicit defaults or category inference. */
 export const resolveExpenseEdit = async (
 	ctx: ExpenseEditContext,
 	user: Doc<"users">,
@@ -299,6 +304,10 @@ export const resolveExpenseEdit = async (
 	if (revision !== input.expectedRevision) {
 		return rejectExpenseEdit("REVISION_CONFLICT");
 	}
+	const currency = currencyForWrite(user);
+	if (input.amount !== undefined) {
+		verifyMoney({ amount: input.amount, currency });
+	}
 	const beforeState: StateInput = {
 		accountId: expense.accountId ?? null,
 		amount: expense.amount,
@@ -308,7 +317,7 @@ export const resolveExpenseEdit = async (
 		note: expense.spentOn ?? null,
 		tagIds: expense.tagIds ?? [],
 	};
-	const before = await snapshot(ctx, expense, beforeState, deps);
+	const before = await snapshot(ctx, expense, beforeState, deps, currency);
 	const afterState = await resolveAfterState(
 		ctx,
 		expense,
@@ -316,7 +325,7 @@ export const resolveExpenseEdit = async (
 		input,
 		deps
 	);
-	const after = await snapshot(ctx, expense, afterState, deps);
+	const after = await snapshot(ctx, expense, afterState, deps, currency);
 	validateAssignments(before, after, afterState.date);
 	const changedFields = fieldsChanged(before.value, after.value);
 	const changed = changedFields.length > 0;
@@ -336,6 +345,7 @@ export const resolveExpenseEdit = async (
 				{ amount: afterState.amount, date: afterState.date },
 				before.account,
 				after.account,
+				currency,
 				deps
 			)
 		: [];

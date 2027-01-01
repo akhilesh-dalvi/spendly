@@ -72,6 +72,7 @@ export const cycleWriteTables = {
 		failedAt: v.optional(v.number()),
 		noOp: v.union(v.boolean(), v.null()),
 		operationId: v.string(),
+		preparedCurrency: v.optional(v.string()),
 		result: v.union(cycleWriteResultValidator, v.null()),
 		state: v.union(
 			v.literal("prepared"),

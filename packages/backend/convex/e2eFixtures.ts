@@ -101,11 +101,6 @@ export const removeUser = internalMutation({
 		}
 		const ownedQueries = [
 			ctx.db
-				.query("account_currency_confirmations")
-				.withIndex("by_userId_accountId", (query) =>
-					query.eq("userId", user._id)
-				),
-			ctx.db
 				.query("accounts")
 				.withIndex("by_userId", (query) => query.eq("userId", user._id)),
 			ctx.db

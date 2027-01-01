@@ -222,6 +222,7 @@ afterEach(() => vi.unstubAllEnvs());
 describe("F027 expense creation regressions", () => {
 	it("saves every explicit 350 INR lunch field and recovers a dropped commit response without a second debit", async () => {
 		const f = await fixture();
+		await f.t.run(({ db }) => db.patch(f.userId, { currency: "INR" }));
 		const selected = await f.t.run(async (ctx) => {
 			const defaultAccount = await ctx.db.get(f.accountId);
 			if (!defaultAccount) {
@@ -282,7 +283,7 @@ describe("F027 expense creation regressions", () => {
 				sources: {
 					account: "explicit",
 					category: "explicit",
-					currency: "account",
+					currency: "explicit",
 					cycle: "explicit",
 					date: "explicit",
 				},
@@ -341,11 +342,9 @@ describe("F027 expense creation regressions", () => {
 				category: prepared.proposal.category,
 				createdSource: "mcp",
 				currency: "INR",
-				currencySource: "expense_snapshot",
 				cycle: { id: f.cycleId, name: "March" },
 				date: "2026-03-15",
 				id: result.expenseId,
-				moneyStatus: "known",
 				note: "Team lunch",
 				revision: 1,
 				tags: prepared.proposal.tags,

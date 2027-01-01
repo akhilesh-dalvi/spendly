@@ -135,6 +135,7 @@ export const expenseEditTables = {
 		fingerprint: v.string(),
 		input: expenseEditInputValidator,
 		operationId: v.string(),
+		preparedCurrency: v.optional(v.string()),
 		preparedFingerprint: v.string(),
 		proposal: expenseEditProposalValidator,
 		result: v.union(expenseEditResultValidator, v.null()),

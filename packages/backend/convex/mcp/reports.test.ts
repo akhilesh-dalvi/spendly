@@ -1,5 +1,4 @@
 import type { FunctionArgs } from "convex/server";
-import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -208,18 +207,10 @@ const fixture = async (write = false) => {
 	};
 };
 type Fixture = Awaited<ReturnType<typeof fixture>>;
-// Existing success/failure scenarios still require a complete available report.
-// Recovery data itself is covered directly in cycle-money-review.test.ts.
-const readAvailableCycle = async (
+const readAvailableCycle = (
 	f: Fixture,
 	input: FunctionArgs<typeof reportRefs.cycle>
-) => {
-	const report = await f.t.query(reportRefs.cycle, input);
-	if ("code" in report) {
-		throw new ConvexError(report);
-	}
-	return report;
-};
+) => f.t.query(reportRefs.cycle, input);
 const allReports = async (f: Fixture) => {
 	await readAvailableCycle(f, f.cycleArgs);
 	await f.t.query(reportRefs.category, { ...f.args, categoryId: f.categoryId });
@@ -246,6 +237,9 @@ afterEach(() => {
 
 describe("report contracts and authority", () => {
 	it("strictly validates selectors, bounded pages, dates, comparison cardinality and sort inputs", () => {
+		expect(
+			expenseReportInputSchema.safeParse({ sort: "amount_asc" }).success
+		).toBe(true);
 		expect(cycleReportInputSchema.parse({ cycleId: "id" })).toMatchObject({
 			limit: 20,
 			recentLimit: 5,
@@ -277,7 +271,7 @@ describe("report contracts and authority", () => {
 		}
 		for (const input of [
 			{ limit: 50 },
-			{ sort: "amount_asc" },
+			{ currency: "INR" },
 			{ fromDate: DATE, toDate: DATE },
 			{ tagIds: new Array(21).fill("id") },
 			{ highImpact: true },
@@ -418,24 +412,26 @@ describe("whole-source money and cycle metrics", () => {
 	it("sums 0.1 + 0.2 exactly, preserves negative remaining and uncapped >100 progress", async () => {
 		const f = await fixture();
 		await f.t.run(
-			async (ctx) => await ctx.db.patch(f.categoryId, { plannedAmount: 0.1 })
+			async (ctx) =>
+				await ctx.db.patch(f.categoryId, {
+					planCurrencySnapshot: undefined,
+					plannedAmount: 0.1,
+				})
 		);
-		await f.add({ amount: 0.1 });
-		await f.add({ amount: 0.2 });
+		await f.add({ amount: 0.1, currencySnapshot: undefined });
+		await f.add({ amount: 0.2, currencySnapshot: "EUR" });
 		const report = await readAvailableCycle(f, f.cycleArgs);
 		expect(cycleReportSchema.parse(report)).toEqual(report);
-		expect(report.totals.groups).toEqual([
-			expect.objectContaining({
-				budgetStatus: "overspent",
-				currency: "USD",
-				over: 0.2,
-				planned: 0.1,
-				progressState: "percentage",
-				remaining: -0.2,
-				spent: 0.3,
-			}),
-		]);
-		expect(report.totals.groups[0].progressPercent).toBe(300);
+		expect(report.totals).toMatchObject({
+			budgetStatus: "overspent",
+			currency: "INR",
+			over: 0.2,
+			planned: 0.1,
+			progressState: "percentage",
+			remaining: -0.2,
+			spent: 0.3,
+		});
+		expect(report.totals.progressPercent).toBe(300);
 		expect(report.cycle).toMatchObject({
 			daysRemaining: 17,
 			durationDays: 31,
@@ -444,13 +440,13 @@ describe("whole-source money and cycle metrics", () => {
 		});
 		expect(report.text).toContain("remaining -0.2");
 	});
-	it("keeps empty unknown units, missing plan, verified zero plan and zero expense distinct", async () => {
+	it("keeps empty spending, missing plan, verified zero plan and zero expense distinct", async () => {
 		const f = await fixture();
 		const empty = await readAvailableCycle(f, {
 			...f.cycleArgs,
 			cycleId: f.priorCycleId,
 		});
-		expect(empty.totals.groups).toEqual([]);
+		expect(empty.totals).toMatchObject({ planned: null, spent: 0 });
 		const noPlan = await f.category({ name: "Unset" });
 		const zero = await f.category({
 			name: "Zero",
@@ -461,19 +457,17 @@ describe("whole-source money and cycle metrics", () => {
 			...f.args,
 			categoryId: zero,
 		});
-		expect(zeroReport.actualAndPlan.groups).toEqual([
-			expect.objectContaining({
-				budgetStatus: "at_budget",
-				planned: 0,
-				progressPercent: null,
-				progressState: "zero_plan",
-				spent: 0,
-			}),
-		]);
+		expect(zeroReport.actualAndPlan).toMatchObject({
+			budgetStatus: "at_budget",
+			planned: 0,
+			progressPercent: null,
+			progressState: "zero_plan",
+			spent: 0,
+		});
 		expect(
 			(await f.t.query(reportRefs.category, { ...f.args, categoryId: noPlan }))
-				.actualAndPlan.groups
-		).toEqual([]);
+				.actualAndPlan
+		).toMatchObject({ planned: null, spent: 0 });
 		await f.add({ amount: 0, categoryId: zero });
 		expect(
 			(await f.t.query(reportRefs.category, { ...f.args, categoryId: zero }))
@@ -484,7 +478,7 @@ describe("whole-source money and cycle metrics", () => {
 			...f.args,
 			categoryId: zero,
 		});
-		expect(over.actualAndPlan.groups[0]).toMatchObject({
+		expect(over.actualAndPlan).toMatchObject({
 			budgetStatus: "overspent",
 			over: 1,
 			progressPercent: null,
@@ -494,7 +488,7 @@ describe("whole-source money and cycle metrics", () => {
 		await f.add({ amount: 3, categoryId: noPlan });
 		expect(
 			(await f.t.query(reportRefs.category, { ...f.args, categoryId: noPlan }))
-				.actualAndPlan.groups[0]
+				.actualAndPlan
 		).toMatchObject({
 			budgetStatus: "no_plan",
 			over: null,
@@ -515,7 +509,7 @@ describe("whole-source money and cycle metrics", () => {
 			...f.cycleArgs,
 			visibility: "visible",
 		});
-		expect(report.totals.groups[0]).toMatchObject({ planned: 10, spent: 7 });
+		expect(report.totals).toMatchObject({ planned: 10, spent: 7 });
 		expect(report.rows.map((row) => row.kind)).toEqual(["uncategorized"]);
 		expect(report.recentActivity).toHaveLength(2);
 		expect(report.recentActivity.find((row) => row.category)?.cycle?.id).toBe(
@@ -525,11 +519,11 @@ describe("whole-source money and cycle metrics", () => {
 			...f.cycleArgs,
 			breakdown: "type",
 		});
+		expect(type.rows.find((row) => row.name === "Needs")?.metrics.spent).toBe(
+			3
+		);
 		expect(
-			type.rows.find((row) => row.name === "Needs")?.metrics.groups[0].spent
-		).toBe(3);
-		expect(
-			type.rows.find((row) => row.kind === "uncategorized")?.metrics.groups[0]
+			type.rows.find((row) => row.kind === "uncategorized")?.metrics
 		).toMatchObject({ planned: null, spent: 4 });
 	});
 	it("rejects mismatched explicit-cycle/category joins instead of excluding or double counting", async () => {
@@ -552,15 +546,13 @@ describe("whole-source money and cycle metrics", () => {
 		});
 	});
 	it.each([
-		{ currencySnapshot: undefined, error: "MONEY_CURRENCY_UNKNOWN" },
-		{ currencySnapshot: "XXX", error: "MONEY_CURRENCY_UNSUPPORTED" },
 		{ amount: Number.NaN, error: "MONEY_AMOUNT_INVALID" },
 		{ amount: Number.POSITIVE_INFINITY, error: "MONEY_AMOUNT_INVALID" },
 		{ amount: -1, error: "MONEY_AMOUNT_INVALID" },
-		{ amount: 0.001, error: "MONEY_PRECISION_INVALID" },
-		{ amount: Number.MAX_SAFE_INTEGER, error: "MONEY_AMOUNT_UNSAFE" },
+
+		{ amount: Number.MAX_SAFE_INTEGER + 1, error: "MONEY_AMOUNT_UNSAFE" },
 	])(
-		"fails the ENTIRE selected report for invalid expense evidence $error / $amount / $currencySnapshot",
+		"fails the ENTIRE selected report for invalid expense evidence $error / $amount",
 		async ({ error, ...values }) => {
 			const f = await fixture();
 			await f.add({ amount: 2 });
@@ -571,7 +563,7 @@ describe("whole-source money and cycle metrics", () => {
 		}
 	);
 	it.each([undefined, "XXX"])(
-		"never labels a legacy plan with preferences or an expense unit (%s)",
+		"budgets against a plan regardless of its saved currency (%s)",
 		async (snapshot) => {
 			const f = await fixture();
 			await f.add();
@@ -579,62 +571,47 @@ describe("whole-source money and cycle metrics", () => {
 				async (ctx) =>
 					await ctx.db.patch(f.categoryId, { planCurrencySnapshot: snapshot })
 			);
-			const code =
-				snapshot === undefined
-					? "MONEY_CURRENCY_UNKNOWN"
-					: "MONEY_CURRENCY_UNSUPPORTED";
-			await expect(readAvailableCycle(f, f.cycleArgs)).rejects.toThrow(code);
-			await expect(
-				f.t.query(reportRefs.category, { ...f.args, categoryId: f.categoryId })
-			).rejects.toThrow(code);
-			await expect(
-				f.t.query(reportRefs.compare, {
-					...f.args,
-					cycleIds: [f.cycleId, f.priorCycleId],
-				})
-			).rejects.toThrow(code);
-		}
-	);
-	it("keeps plan and expense snapshot currencies separate and refuses unlike-unit ranking", async () => {
-		const f = await fixture();
-		await f.add({ amount: 3, currencySnapshot: "EUR" });
-		const report = await readAvailableCycle(f, f.cycleArgs);
-		expect(report.totals.groups).toEqual([
-			expect.objectContaining({
-				currency: "EUR",
-				planned: null,
-				remaining: null,
-				spent: 3,
-			}),
-			expect.objectContaining({
-				currency: "USD",
+			const report = await readAvailableCycle(f, f.cycleArgs);
+			expect(report.totals).toMatchObject({
+				currency: "INR",
+				over: 0,
 				planned: 10,
-				remaining: 10,
-				spent: 0,
-			}),
-		]);
-		await expect(
-			readAvailableCycle(f, { ...f.cycleArgs, sort: "spent_desc" })
-		).rejects.toThrow("CURRENCY_REQUIRED");
-		await expect(
-			readAvailableCycle(f, { ...f.cycleArgs, budgetStatus: "overspent" })
-		).rejects.toThrow("CURRENCY_REQUIRED");
-		await expect(
-			f.t.query(reportRefs.compare, {
+				remaining: 9,
+				spent: 1,
+			});
+			const category = await f.t.query(reportRefs.category, {
+				...f.args,
+				categoryId: f.categoryId,
+			});
+			expect(category.actualAndPlan).toEqual(report.rows[0].metrics);
+			const comparison = await f.t.query(reportRefs.compare, {
 				...f.args,
 				cycleIds: [f.cycleId, f.priorCycleId],
-				sort: "remaining_asc",
-			})
-		).rejects.toThrow("CURRENCY_REQUIRED");
-		const ranked = await readAvailableCycle(f, {
+			});
+			expect(comparison.aggregate).toMatchObject({
+				currency: "INR",
+				planned: 10,
+				remaining: 9,
+				spent: 1,
+			});
+		}
+	);
+	it("ranks spending and budget status despite different saved currencies", async () => {
+		const f = await fixture();
+		await f.add({ amount: 12, currencySnapshot: "EUR" });
+		const report = await readAvailableCycle(f, {
 			...f.cycleArgs,
+			budgetStatus: "overspent",
 			sort: "spent_desc",
-			sortCurrency: "EUR",
 		});
-		expect(ranked.totals).toEqual(report.totals);
-		expect(ranked.rows[0].metrics.groups).toEqual(
-			report.rows[0].metrics.groups
-		);
+		expect(report.totals).toMatchObject({
+			currency: "INR",
+			over: 2,
+			planned: 10,
+			remaining: -2,
+			spent: 12,
+		});
+		expect(report.rows[0].metrics).toEqual(report.totals);
 	});
 	it("computes useful name/spent/planned/remaining sorting and real budget filters", async () => {
 		const f = await fixture();
@@ -680,7 +657,7 @@ describe("whole-source money and cycle metrics", () => {
 					budgetStatus,
 				});
 				expect(report.rows.map((row) => row.key)).toEqual([expected]);
-				expect(report.totals.groups[0].spent).toBe(23);
+				expect(report.totals.spent).toBe(23);
 			}
 		);
 	});
@@ -781,7 +758,7 @@ describe("category-type spending and plans", () => {
 		const report = await readAvailableCycle(f, f.typeArgs);
 		const inr = (key: string) => {
 			const row = report.rows.find((item) => item.key === key);
-			const money = row?.metrics.groups.find((item) => item.currency === "INR");
+			const money = row?.metrics;
 			return {
 				ids: row?.sourceCategoryIds,
 				kind: row?.kind,
@@ -826,9 +803,9 @@ describe("category-type spending and plans", () => {
 			remaining: null,
 			spent: 60,
 		});
-		expect(report.totals.groups[0]).toMatchObject({
+		expect(report.totals).toMatchObject({
 			currency: "INR",
-			planned: 16_000,
+			planned: 16_010,
 			spent: 13_050,
 		});
 		// An ambiguous label returns both types rather than one merged answer.
@@ -886,16 +863,19 @@ describe("category-type spending and plans", () => {
 					key: f.categoryTypeId,
 					metrics: {
 						categoryCount: 2,
-						groups: [{ currency: "USD", planned, remaining, spent: 150 }],
+						currency: "INR",
+						planned,
 						plannedCategoryCount: plans,
 						planState: state,
+						remaining,
+						spent: 150,
 						unplannedCategoryCount: 2 - plans,
 					},
 				},
 			]);
 		}
 	);
-	it("never nets a type's plan against spending recorded in another currency", async () => {
+	it("nets spending and plans in the preferred currency even with different saved labels", async () => {
 		const f = await typeFixture();
 		await f.add({
 			amount: 25,
@@ -905,45 +885,29 @@ describe("category-type spending and plans", () => {
 		const report = await readAvailableCycle(f, {
 			...f.typeArgs,
 			query: "Essentials",
+			sort: "spent_desc",
 		});
 		expect(report.rows).toMatchObject([
 			{
+				key: f.essentials,
 				metrics: {
-					groups: [
-						{
-							currency: "INR",
-							planned: 15_000,
-							remaining: 3000,
-							spent: 12_000,
-						},
-						{ currency: "USD", planned: null, remaining: null, spent: 25 },
-					],
+					currency: "INR",
+					planned: 15_000,
+					remaining: 2975,
+					spent: 12_025,
 				},
 			},
 		]);
-		await expect(
-			readAvailableCycle(f, { ...f.typeArgs, sort: "spent_desc" })
-		).rejects.toThrow("CURRENCY_REQUIRED");
-		const ranked = await readAvailableCycle(f, {
-			...f.typeArgs,
-			sort: "spent_desc",
-			sortCurrency: "INR",
-		});
-		expect(ranked.rows[0]?.key).toBe(f.essentials);
 	});
-	it("withholds a fully recorded type when unrelated money in the same cycle is unlabelled", async () => {
+	it("includes missing saved currencies even when filtering the type breakdown", async () => {
 		const f = await typeFixture();
-		await f.add({ currencySnapshot: undefined });
-		const result = await f.t.query(reportRefs.cycle, {
+		await f.add({ amount: 1, currencySnapshot: undefined });
+		const result = await readAvailableCycle(f, {
 			...f.typeArgs,
 			query: "Essentials",
 		});
-		expect(result).toMatchObject({
-			code: "MONEY_CURRENCY_UNKNOWN",
-			cycleCurrencyReview: { missingExpenseCount: 1, missingPlanCount: 0 },
-		});
-		expect(result).not.toHaveProperty("rows");
-		expect(result).not.toHaveProperty("totals");
+		expect(result.rows).toHaveLength(1);
+		expect(result.totals).toMatchObject({ currency: "INR", spent: 12_001 });
 	});
 	it("totals every expense in a type and pages complete type rows without changing the totals", async () => {
 		const f = await typeFixture();
@@ -969,7 +933,9 @@ describe("category-type spending and plans", () => {
 			full.rows.find((row) => row.key === f.essentials)?.metrics
 		).toMatchObject({
 			expenseCount: 602,
-			groups: [{ planned: 15_000, remaining: 2400, spent: 12_600 }],
+			planned: 15_000,
+			remaining: 2400,
+			spent: 12_600,
 		});
 		const rows: typeof full.rows = [];
 		let cursor: string | null = null;
@@ -1027,17 +993,14 @@ describe("category-type spending and plans", () => {
 			).rejects.toThrow("REVISION_CONFLICT");
 			const fresh = await readAvailableCycle(f, f.typeArgs);
 			const spentByName = Object.fromEntries(
-				fresh.rows.map((row) => [
-					row.name,
-					row.metrics.groups.find((group) => group.currency === "INR")?.spent,
-				])
+				fresh.rows.map((row) => [row.name, row.metrics?.spent])
 			);
 			expect(spentByName).toEqual(
 				{
 					"expense category": { Essentials: 10_000, Needs: 2000 },
 					membership: { Essentials: 2000, Needs: 10_000 },
-					"type name": { Basics: 12_000, Needs: undefined },
-					"type removal": { Needs: undefined, "No type": 12_000 },
+					"type name": { Basics: 12_000, Needs: 0 },
+					"type removal": { Needs: 0, "No type": 12_000 },
 				}[change]
 			);
 		}
@@ -1107,21 +1070,14 @@ describe("F060 standalone category budget metrics", () => {
 			});
 			expect(actualAndPlan).toMatchObject({
 				categoryCount: 1,
+				currency: "INR",
 				expenseCount: actual === undefined ? 0 : 1,
-				groups:
-					state === null
-						? []
-						: [
-								{
-									currency: "USD",
-									planned: plan ?? null,
-									progressPercent: progress,
-									progressState: state,
-									remaining,
-									spent: actual ?? 0,
-								},
-							],
+				planned: plan ?? null,
 				planState: plan === undefined ? "none" : "complete",
+				progressPercent: progress,
+				progressState: state ?? "no_plan",
+				remaining,
+				spent: actual ?? 0,
 			});
 		}
 	);
@@ -1158,91 +1114,85 @@ describe("F060 standalone category budget metrics", () => {
 			isHidden: true,
 		});
 		expect(report.actualAndPlan).toMatchObject({
+			currency: "INR",
 			expenseCount: 2,
-			groups: [
-				{
-					currency: "USD",
-					planned: 2,
-					progressPercent: 15,
-					remaining: 1.7,
-					spent: 0.3,
-				},
-			],
+			planned: 2,
+			progressPercent: 15,
+			remaining: 1.7,
+			spent: 0.3,
 		});
 		expect(report.filteredExpenses).toMatchObject({
 			expenseCount: 1,
-			groups: [{ planned: null, progressPercent: null, spent: 0.1 }],
+			planned: null,
+			progressPercent: null,
+			spent: 0.1,
 		});
 		expect(report.recentActivity.map((row) => row.id)).toEqual([first]);
 		expect(report.prior).toMatchObject({
-			actual: { groups: [{ planned: null, spent: 8 }] },
+			actual: { planned: null, spent: 8 },
 			sourceCategoryIds: [prior],
 		});
 	});
 
-	it("does not turn INR spending against a USD plan into an overall utilization percentage", async () => {
+	it("calculates budget use when expense and plan snapshots differ", async () => {
 		const f = await fixture();
-		await f.add({ amount: 2, currencySnapshot: "INR" });
-		const { actualAndPlan, moneySource } = await f.t.query(
-			reportRefs.category,
-			{
-				...f.args,
-				categoryId: f.categoryId,
-			}
-		);
-		expect(moneySource).toBe("persisted_expense_and_plan_snapshots_only");
-		expect(actualAndPlan.groups).toMatchObject([
-			{
-				currency: "INR",
-				planned: null,
-				progressPercent: null,
-				remaining: null,
-				spent: 2,
-			},
-			{
-				currency: "USD",
-				planned: 10,
-				progressPercent: 0,
-				remaining: 10,
-				spent: 0,
-			},
-		]);
+		await f.add({ amount: 2, currencySnapshot: "EUR" });
+		const { actualAndPlan } = await f.t.query(reportRefs.category, {
+			...f.args,
+			categoryId: f.categoryId,
+		});
+		expect(actualAndPlan).toMatchObject({
+			currency: "INR",
+			planned: 10,
+			progressPercent: 20,
+			remaining: 8,
+			spent: 2,
+		});
 	});
 
-	it.each([
-		{ currency: undefined, error: "MONEY_CURRENCY_UNKNOWN" },
-		{ currency: "XXX", error: "MONEY_CURRENCY_UNSUPPORTED" },
-	])(
-		"withholds category totals for $error even when activity filters would omit the linked expense",
-		async ({ currency, error }) => {
+	it.each([undefined, "XXX"])(
+		"includes amounts whose saved currency is %s across activity filters",
+		async (currencySnapshot) => {
 			const f = await fixture();
-			await f.add({ amount: 2 });
-			await f.add({ amount: 0, currencySnapshot: currency });
-			await expect(
-				f.t.query(reportRefs.category, {
-					...f.args,
-					categoryId: f.categoryId,
-					currency: "USD",
-				})
-			).rejects.toThrow(error);
+			await f.add({ amount: 2, spentOn: "match" });
+			await f.add({ amount: 1, currencySnapshot });
+			const report = await f.t.query(reportRefs.category, {
+				...f.args,
+				categoryId: f.categoryId,
+				query: "match",
+			});
+			expect(report.actualAndPlan).toMatchObject({
+				currency: "INR",
+				expenseCount: 2,
+				spent: 3,
+			});
+			expect(report.filteredExpenses).toMatchObject({
+				currency: "INR",
+				expenseCount: 1,
+				spent: 2,
+			});
 		}
 	);
 
-	it.each([
-		{ currency: undefined, error: "MONEY_CURRENCY_UNKNOWN" },
-		{ currency: "XXX", error: "MONEY_CURRENCY_UNSUPPORTED" },
-	])(
-		"does not treat a stored zero plan with $error as unset or borrow the expense currency",
-		async ({ currency, error }) => {
+	it.each([undefined, "XXX"])(
+		"preserves a zero plan whose saved currency is %s",
+		async (planCurrencySnapshot) => {
 			const f = await fixture();
 			const categoryId = await f.category({
-				planCurrencySnapshot: currency,
+				planCurrencySnapshot,
 				plannedAmount: 0,
 			});
 			await f.add({ amount: 2, categoryId });
-			await expect(
-				f.t.query(reportRefs.category, { ...f.args, categoryId })
-			).rejects.toThrow(error);
+			const { actualAndPlan } = await f.t.query(reportRefs.category, {
+				...f.args,
+				categoryId,
+			});
+			expect(actualAndPlan).toMatchObject({
+				currency: "INR",
+				over: 2,
+				planned: 0,
+				progressState: "unbounded",
+			});
 		}
 	);
 
@@ -1272,16 +1222,12 @@ describe("F060 standalone category budget metrics", () => {
 		expect(report.coverage).toMatchObject({ expensesScanned: 501, full: true });
 		expect(report.recentActivity).toHaveLength(5);
 		expect(report.actualAndPlan).toMatchObject({
+			currency: "INR",
 			expenseCount: 501,
-			groups: [
-				{
-					currency: "USD",
-					planned: 10,
-					progressPercent: 5010,
-					remaining: -491,
-					spent: 501,
-				},
-			],
+			planned: 10,
+			progressPercent: 5010,
+			remaining: -491,
+			spent: 501,
 		});
 	});
 
@@ -1300,16 +1246,12 @@ describe("F060 standalone category budget metrics", () => {
 		});
 		expect(report.recentActivity).toHaveLength(5);
 		expect(report.actualAndPlan).toMatchObject({
+			budgetStatus: "at_budget",
 			expenseCount: 10,
-			groups: [
-				{
-					budgetStatus: "at_budget",
-					planned: 10,
-					progressPercent: 100,
-					remaining: 0,
-					spent: 10,
-				},
-			],
+			planned: 10,
+			progressPercent: 100,
+			remaining: 0,
+			spent: 10,
 		});
 	});
 });
@@ -1357,10 +1299,12 @@ describe("category prior actuals and filtered expense reports", () => {
 			sourceCategoryIds: [a, b],
 			state: "matched",
 		});
-		expect(report.prior.actual?.groups).toEqual([
-			expect.objectContaining({ currency: "USD", planned: null, spent: 5 }),
-		]);
-		expect(report.actualAndPlan.groups[0]).toMatchObject({
+		expect(report.prior.actual).toMatchObject({
+			currency: "INR",
+			planned: null,
+			spent: 5,
+		});
+		expect(report.actualAndPlan).toMatchObject({
 			planned: 10,
 			spent: 0,
 		});
@@ -1385,7 +1329,7 @@ describe("category prior actuals and filtered expense reports", () => {
 			f.t.query(reportRefs.category, { ...f.args, categoryId: f.categoryId })
 		).rejects.toThrow("CYCLE_AMBIGUOUS");
 	});
-	it("supports complete cycle/account/category/null/ALL-tag/date/note/currency filters", async () => {
+	it("supports complete cycle/account/category/null/ALL-tag/date/note filters", async () => {
 		const f = await fixture();
 		await f.add({
 			accountId: f.accountId,
@@ -1411,7 +1355,6 @@ describe("category prior actuals and filtered expense reports", () => {
 		await f.add({ amount: 20, categoryId: undefined, cycleId: undefined });
 		const filters = {
 			accountId: f.accountId,
-			currency: "USD",
 			fromDate: "2026-03-10",
 			query: " MEAL ",
 			tagIds: [f.tagB, f.tagA],
@@ -1424,8 +1367,8 @@ describe("category prior actuals and filtered expense reports", () => {
 		});
 		expect(expenseReportSchema.parse(report)).toEqual(report);
 		expect(report.totals.expenseCount).toBe(2);
-		expect(report.totals.groups[0]).toMatchObject({
-			currency: "USD",
+		expect(report.totals).toMatchObject({
+			currency: "INR",
 			planned: null,
 			spent: 0.3,
 		});
@@ -1442,7 +1385,7 @@ describe("category prior actuals and filtered expense reports", () => {
 			categoryId: null,
 			cycleId: null,
 		});
-		expect(unassigned.totals.groups[0].spent).toBe(20);
+		expect(unassigned.totals.spent).toBe(20);
 		await expect(
 			f.t.query(reportRefs.expenses, {
 				...f.args,
@@ -1518,7 +1461,6 @@ describe("filtered expense totals (F023)", () => {
 		const combined = {
 			accountId: f.accountId,
 			categoryId: f.categoryId,
-			currency: "INR",
 			cycleId: f.cycleId,
 			fromDate: "2026-03-10",
 			query: " WEEKLY shop ",
@@ -1526,7 +1468,7 @@ describe("filtered expense totals (F023)", () => {
 			toDate: "2026-03-12",
 		};
 		const cases = [
-			{ filters: combined, ids: [first, legacy], spent: 800 },
+			{ filters: combined, ids: [first, legacy, usd], spent: 900 },
 			{
 				filters: { ...combined, accountId: null },
 				ids: [unassigned],
@@ -1534,18 +1476,13 @@ describe("filtered expense totals (F023)", () => {
 			},
 			{
 				filters: { ...combined, tagIds: [] },
-				ids: [first, legacy, oneTag],
-				spent: 870,
+				ids: [first, legacy, oneTag, usd],
+				spent: 970,
 			},
 			{
 				filters: { ...combined, query: "OTHER" },
 				ids: [otherNote],
 				spent: 90,
-			},
-			{
-				filters: { ...combined, currency: "USD" },
-				ids: [usd],
-				spent: 100,
 			},
 			{
 				filters: { accountId: null, categoryId: null, cycleId: null },
@@ -1572,9 +1509,7 @@ describe("filtered expense totals (F023)", () => {
 				new Set(ids)
 			);
 			expect(report.totals.expenseCount).toBe(ids.length);
-			expect(report.totals.groups).toEqual([
-				expect.objectContaining({ planned: null, spent }),
-			]);
+			expect(report.totals).toMatchObject({ planned: null, spent });
 			expect(report.page).toMatchObject({
 				countScope: "complete_filtered_expenses",
 				isDone: true,
@@ -1593,7 +1528,11 @@ describe("filtered expense totals (F023)", () => {
 					...f.args,
 					query,
 				});
-				expect(report.totals).toMatchObject({ expenseCount: 0, groups: [] });
+				expect(report.totals).toMatchObject({
+					expenseCount: 0,
+					planned: null,
+					spent: 0,
+				});
 			}
 		);
 		await expect(
@@ -1626,7 +1565,7 @@ describe("filtered expense totals (F023)", () => {
 			coverage: { expensesScanned: 14, full: true },
 			page: null,
 			recentActivity: [],
-			totals: { expenseCount: 13, groups: [{ currency: "USD", spent: 1300 }] },
+			totals: { currency: "INR", expenseCount: 13, spent: 1300 },
 			totalsScope: "all_matching_expenses_no_plan_metrics",
 		});
 		let cursor: string | null = null;
@@ -1644,7 +1583,7 @@ describe("filtered expense totals (F023)", () => {
 		expect(cursor).toBeNull();
 		expect(seen).toEqual([...ids].reverse());
 	});
-	it("distinguishes no matching sources from verified zero and keeps unlike currencies separate", async () => {
+	it("distinguishes no matching sources from verified zero and totals expenses across saved currencies", async () => {
 		const f = await fixture();
 		await f.add({ amount: 0, currencySnapshot: "INR", spentOn: "zero" });
 		await f.add({ amount: 0.1, currencySnapshot: "USD", spentOn: "mixed" });
@@ -1654,7 +1593,11 @@ describe("filtered expense totals (F023)", () => {
 			...f.args,
 			query: "absent",
 		});
-		expect(empty.totals).toMatchObject({ expenseCount: 0, groups: [] });
+		expect(empty.totals).toMatchObject({
+			expenseCount: 0,
+			planned: null,
+			spent: 0,
+		});
 		expect(empty.page).toMatchObject({
 			isDone: true,
 			pageCount: 0,
@@ -1665,43 +1608,23 @@ describe("filtered expense totals (F023)", () => {
 			query: "zero",
 		});
 		expect(zero.totals).toMatchObject({
+			currency: "INR",
 			expenseCount: 1,
-			groups: [{ currency: "INR", planned: null, spent: 0 }],
+			planned: null,
+			spent: 0,
 		});
 		const mixed = await f.t.query(reportRefs.expenses, {
 			...f.args,
 			query: "mixed",
 		});
-		expect(mixed.totals.groups).toEqual([
-			expect.objectContaining({ currency: "INR", spent: 1000 }),
-			expect.objectContaining({ currency: "USD", spent: 0.3 }),
-		]);
+		expect(mixed.totals).toMatchObject({ currency: "INR", spent: 1000.3 });
 	});
 	it.each([
-		{ amount: 0, currencySnapshot: undefined, error: "MONEY_CURRENCY_UNKNOWN" },
-		{
-			amount: 200,
-			currencySnapshot: undefined,
-			error: "MONEY_CURRENCY_UNKNOWN",
-		},
-		{
-			amount: 200,
-			currencySnapshot: "XXX",
-			error: "MONEY_CURRENCY_UNSUPPORTED",
-		},
-		{
-			amount: 0.001,
-			currencySnapshot: "USD",
-			error: "MONEY_PRECISION_INVALID",
-		},
-		{
-			amount: Number.MAX_SAFE_INTEGER,
-			currencySnapshot: "USD",
-			error: "MONEY_AMOUNT_UNSAFE",
-		},
+		{ amount: -1, error: "MONEY_AMOUNT_INVALID" },
+		{ amount: Number.MAX_SAFE_INTEGER + 1, error: "MONEY_AMOUNT_UNSAFE" },
 	])(
 		"withholds the whole filtered total for $error, including money beyond the first activity page",
-		async ({ amount, currencySnapshot, error }) => {
+		async ({ amount, error }) => {
 			const f = await fixture();
 			await forEachSequential(
 				Array.from({ length: 5 }).keys(),
@@ -1716,7 +1639,6 @@ describe("filtered expense totals (F023)", () => {
 			);
 			await f.add({
 				amount,
-				currencySnapshot,
 				date: "2026-03-01",
 				spentOn: "shop",
 			});
@@ -1753,7 +1675,7 @@ describe("filtered expense totals (F023)", () => {
 			[
 				{ accountId: null },
 				{ categoryId: null },
-				{ currency: "INR" },
+				{ sort: "amount_desc" },
 				{ cycleId: null },
 				{ fromDate: "2026-03-02" },
 				{ toDate: "2026-03-30" },
@@ -1849,8 +1771,9 @@ describe("filtered expense totals (F023)", () => {
 			full: true,
 		});
 		expect(report.totals).toMatchObject({
+			currency: "INR",
 			expenseCount: 5000,
-			groups: [{ currency: "USD", spent: 0 }],
+			spent: 0,
 		});
 		const categoryInput = { ...f.args, categoryId: f.categoryId };
 		const before = await f.t.query(reportRefs.category, categoryInput);
@@ -1873,7 +1796,7 @@ describe("filtered expense totals (F023)", () => {
 		expect(detail.category.usage).toMatchObject({
 			complete: true,
 			expenseCount: 1,
-			totals: [{ amount: 1, currency: "USD" }],
+			total: { amount: 1, currency: "INR" },
 		});
 	}, 20_000);
 });
@@ -1919,11 +1842,11 @@ describe("comparison complete aggregation", () => {
 				duplicateNamesMerged: true,
 				metrics: expect.objectContaining({
 					categoryCount: 2,
-					groups: [
-						expect.objectContaining({ planned: 10, remaining: 3, spent: 7 }),
-					],
+					planned: 10,
 					plannedCategoryCount: 1,
 					planState: "partial",
+					remaining: 3,
+					spent: 7,
 					unplannedCategoryCount: 1,
 				}),
 				sourceCategoryIds: [f.categoryId, duplicate],
@@ -1931,22 +1854,22 @@ describe("comparison complete aggregation", () => {
 			}),
 			expect.objectContaining({
 				metrics: expect.objectContaining({
-					groups: [
-						expect.objectContaining({
-							planned: 0,
-							progressPercent: null,
-							progressState: "unbounded",
-							remaining: -1,
-							spent: 1,
-						}),
-					],
+					planned: 0,
 					planState: "complete",
+					progressPercent: null,
+					progressState: "unbounded",
+					remaining: -1,
+					spent: 1,
 				}),
 				sourceCategoryIds: [zero],
 				state: "present",
 			}),
 			expect.objectContaining({
-				metrics: expect.objectContaining({ categoryCount: 0, groups: [] }),
+				metrics: expect.objectContaining({
+					categoryCount: 0,
+					planned: null,
+					spent: 0,
+				}),
 				sourceCategoryIds: [],
 				state: "missing_category",
 			}),
@@ -1955,10 +1878,11 @@ describe("comparison complete aggregation", () => {
 			report.rows.find((row) => row.key === "category:unset")?.cycles[0]
 		).toMatchObject({
 			metrics: {
-				groups: [
-					{ budgetStatus: "no_plan", planned: null, remaining: null, spent: 2 },
-				],
+				budgetStatus: "no_plan",
+				planned: null,
 				planState: "none",
+				remaining: null,
+				spent: 2,
 			},
 			state: "present",
 		});
@@ -1969,16 +1893,18 @@ describe("comparison complete aggregation", () => {
 			metrics: {
 				categoryCount: 1,
 				expenseCount: 0,
-				groups: [],
+				planned: null,
 				planState: "none",
+				spent: 0,
 			},
 			state: "present",
 		});
 		expect(report.cycles[2].totals).toMatchObject({
 			categoryCount: 0,
 			expenseCount: 0,
-			groups: [],
+			planned: null,
 			planState: "none",
+			spent: 0,
 		});
 		const hidden = await f.t.query(reportRefs.compare, {
 			...input,
@@ -1988,7 +1914,7 @@ describe("comparison complete aggregation", () => {
 		expect(hidden.aggregate).toEqual(report.aggregate);
 		expect(hidden.cycles).toEqual(report.cycles);
 	});
-	it("keeps per-cycle plan/expense currencies separate even when the same category name spans different units", async () => {
+	it("compares plans and expenses for the same category name across saved currencies", async () => {
 		const f = await fixture();
 		const prior = await f.category({
 			cycleId: f.priorCycleId,
@@ -2000,69 +1926,28 @@ describe("comparison complete aggregation", () => {
 		await f.add({ amount: 2, categoryId: prior, cycleId: f.priorCycleId });
 		const input = { ...f.args, cycleIds: [f.cycleId, f.priorCycleId] };
 		const report = await f.t.query(reportRefs.compare, input);
-		expect(report.cycles.map((row) => row.totals.groups)).toEqual([
-			[
-				expect.objectContaining({
-					currency: "EUR",
-					planned: null,
-					remaining: null,
-					spent: 3,
-				}),
-				expect.objectContaining({
-					currency: "USD",
-					planned: 10,
-					remaining: 10,
-					spent: 0,
-				}),
-			],
-			[
-				expect.objectContaining({
-					currency: "EUR",
-					planned: 4,
-					remaining: 4,
-					spent: 0,
-				}),
-				expect.objectContaining({
-					currency: "USD",
-					planned: null,
-					remaining: null,
-					spent: 2,
-				}),
-			],
+		expect(report.cycles.map((row) => row.totals)).toMatchObject([
+			{ currency: "INR", planned: 10, remaining: 7, spent: 3 },
+			{ currency: "INR", planned: 4, remaining: 2, spent: 2 },
 		]);
 		expect(report.rows[0].cycles.map((row) => row.metrics)).toEqual(
 			report.cycles.map((row) => row.totals)
 		);
-		expect(report.aggregate.groups).toEqual([
-			expect.objectContaining({
-				currency: "EUR",
-				planned: 4,
-				remaining: 1,
-				spent: 3,
-			}),
-			expect.objectContaining({
-				currency: "USD",
-				planned: 10,
-				remaining: 8,
-				spent: 2,
-			}),
-		]);
-		await expect(
-			f.t.query(reportRefs.compare, { ...input, sort: "spent_desc" })
-		).rejects.toThrow("CURRENCY_REQUIRED");
-		await expect(
-			f.t.query(reportRefs.compare, { ...input, budgetStatus: "overspent" })
-		).rejects.toThrow("CURRENCY_REQUIRED");
+		expect(report.aggregate).toMatchObject({
+			currency: "INR",
+			planned: 14,
+			remaining: 9,
+			spent: 5,
+		});
 		const ranked = await f.t.query(reportRefs.compare, {
 			...input,
 			sort: "spent_desc",
-			sortCurrency: "EUR",
 		});
 		expect(ranked.aggregate).toEqual(report.aggregate);
 		expect(ranked.rows).toEqual(report.rows);
 	});
 	it.each(["expense", "plan"])(
-		"withholds the whole comparison for an unknown zero-valued %s in the second cycle, even when breakdown filters hide it",
+		"includes an unlabelled zero-valued %s in the second cycle, even when breakdown filters hide it",
 		async (kind) => {
 			const f = await fixture();
 			const unselected = await f.cycle();
@@ -2079,9 +1964,11 @@ describe("comparison complete aggregation", () => {
 				visibility: "visible",
 			};
 			const known = await f.t.query(reportRefs.compare, input);
-			expect(known.aggregate.groups).toMatchObject([
-				{ currency: "USD", planned: 10, spent: 0 },
-			]);
+			expect(known.aggregate).toMatchObject({
+				currency: "INR",
+				planned: 10,
+				spent: 0,
+			});
 			const categoryId = await f.category({
 				cycleId: f.priorCycleId,
 				isHidden: true,
@@ -2096,9 +1983,15 @@ describe("comparison complete aggregation", () => {
 					cycleId: f.priorCycleId,
 				});
 			}
-			await expect(f.t.query(reportRefs.compare, input)).rejects.toThrow(
-				"MONEY_CURRENCY_UNKNOWN"
-			);
+			const result = await f.t.query(reportRefs.compare, input);
+			expect(result.aggregate).toMatchObject({
+				currency: "INR",
+				expenseCount: kind === "expense" ? 1 : 0,
+				planned: 10,
+				plannedCategoryCount: kind === "plan" ? 2 : 1,
+				spent: 0,
+			});
+			expect(result.rows).toEqual(known.rows);
 		}
 	);
 	it("exhausts comparison pages without missing rows or changing either cycle's complete totals", async () => {
@@ -2160,14 +2053,15 @@ describe("comparison complete aggregation", () => {
 		expect(middle.aggregate).toEqual(first.aggregate);
 		expect(last.cycles).toEqual(first.cycles);
 		expect(last.aggregate).toEqual(first.aggregate);
-		expect(last.cycles.map((row) => row.totals.groups)).toEqual([
-			[expect.objectContaining({ planned: null, spent: 3 })],
-			[expect.objectContaining({ planned: 10, spent: 56 })],
+		expect(last.cycles.map((row) => row.totals)).toEqual([
+			expect.objectContaining({ planned: null, spent: 3 }),
+			expect.objectContaining({ planned: 10, spent: 56 }),
 		]);
 		expect(last.aggregate).toMatchObject({
 			categoryCount: 56,
 			expenseCount: 56,
-			groups: [expect.objectContaining({ planned: 10, spent: 59 })],
+			planned: 10,
+			spent: 59,
 		});
 	});
 	it.each([
@@ -2228,11 +2122,9 @@ describe("comparison complete aggregation", () => {
 					"Revised cycle"
 				);
 			} else if (change === "plan") {
-				expect(fresh.aggregate.groups[0].planned).toBe(
-					side === "first" ? 17 : 19
-				);
+				expect(fresh.aggregate.planned).toBe(side === "first" ? 17 : 19);
 			} else {
-				expect(fresh.aggregate.groups[0].spent).toBe(side === "first" ? 6 : 5);
+				expect(fresh.aggregate.spent).toBe(side === "first" ? 6 : 5);
 			}
 		}
 	);
@@ -2325,7 +2217,7 @@ describe("comparison complete aggregation", () => {
 				expect(
 					report.cycles.map((cycleResult) => cycleResult.cycle.id)
 				).toEqual(cycleIds);
-				expect(report.aggregate.groups[0]).toMatchObject({
+				expect(report.aggregate).toMatchObject({
 					over: 6,
 					planned: 12,
 					progressPercent: 150,
@@ -2338,20 +2230,19 @@ describe("comparison complete aggregation", () => {
 					sourceCategoryIds: [f.categoryId, duplicate],
 					state: "present",
 				});
-				expect(row?.cycles[0].metrics.groups[0]).toMatchObject({
+				expect(row?.cycles[0].metrics).toMatchObject({
 					planned: null,
 					spent: 6,
 				});
 				if (cycleIds.length > 2) {
 					expect(row?.cycles[2]).toMatchObject({
-						metrics: { groups: [] },
+						metrics: { planned: null, spent: 0 },
 						sourceCategoryIds: [],
 						state: "missing_category",
 					});
 				}
 				expect(
 					report.rows.find((entry) => entry.kind === "uncategorized")?.aggregate
-						.groups[0]
 				).toMatchObject({ planned: null, spent: 5 });
 			}
 		);
@@ -2413,7 +2304,7 @@ describe("additional report boundary evidence", () => {
 			...f.args,
 			includeRecent: false,
 		});
-		expect(report.totals.groups[0].spent).toBe(2);
+		expect(report.totals.spent).toBe(2);
 		expect(report.recentActivity).toEqual([]);
 		expect(report.page).toBeNull();
 		expect(
@@ -2476,21 +2367,24 @@ describe("additional report boundary evidence", () => {
 			await expect(call()).rejects.toThrow("RESOURCE_LIMIT_EXCEEDED");
 		});
 	}, 30_000);
-	it("fails closed on aggregate minor-unit overflow despite individually valid amounts", async () => {
+	it("fails closed on out-of-range totals despite individually valid amounts", async () => {
 		const f = await fixture();
-		await f.add({ amount: 40_000_000_000_000 });
-		await f.add({ amount: 40_000_000_000_000 });
-		await f.add({ amount: 40_000_000_000_000 });
+		await f.add({ amount: 4_000_000_000_000_000 });
+		await f.add({ amount: 4_000_000_000_000_000 });
+		await f.add({ amount: 4_000_000_000_000_000 });
 		await forEachSequential(reportCalls(f), async (call) => {
 			await expect(call()).rejects.toThrow("MONEY_AMOUNT_UNSAFE");
 		});
 	});
 	it.each([
-		{ error: "MONEY_PRECISION_INVALID", plannedAmount: 0.001 },
+		{ error: "MONEY_AMOUNT_INVALID", plannedAmount: -1 },
 		{ error: "MONEY_AMOUNT_INVALID", plannedAmount: Number.NaN },
-		{ error: "MONEY_AMOUNT_UNSAFE", plannedAmount: Number.MAX_SAFE_INTEGER },
+		{
+			error: "MONEY_AMOUNT_UNSAFE",
+			plannedAmount: Number.MAX_SAFE_INTEGER + 1,
+		},
 	])(
-		"validates plan precision/finite/safe evidence independently ($error)",
+		"validates plan sign and safe range independently ($error)",
 		async ({ error, plannedAmount }) => {
 			const f = await fixture();
 			await f.t.run(
@@ -2508,37 +2402,23 @@ describe("additional report boundary evidence", () => {
 			).rejects.toThrow(error);
 		}
 	);
-	it("does not let visibility/name filters hide unknown money or return known-only mixed sums", async () => {
+	it("includes unlabelled money in totals even when breakdown filters hide its row", async () => {
 		const f = await fixture();
 		await f.add({ amount: 0.1 });
 		await f.add({ amount: 0.2, currencySnapshot: "EUR" });
-		const known = await f.t.query(reportRefs.expenses, f.args);
-		expect(known.totals.groups).toEqual([
-			expect.objectContaining({ currency: "EUR", spent: 0.2 }),
-			expect.objectContaining({ currency: "USD", spent: 0.1 }),
-		]);
-		await f.t.run(
-			async (ctx) => await ctx.db.patch(f.categoryId, { isHidden: true })
-		);
-		await f.add({ currencySnapshot: undefined });
-		await expect(
-			readAvailableCycle(f, {
-				...f.cycleArgs,
-				query: "no match",
-				visibility: "visible",
-			})
-		).rejects.toThrow("MONEY_CURRENCY_UNKNOWN");
-		await expect(
-			f.t.query(reportRefs.compare, {
-				...f.args,
-				cycleIds: [f.cycleId, f.priorCycleId],
-				query: "no match",
-				visibility: "visible",
-			})
-		).rejects.toThrow("MONEY_CURRENCY_UNKNOWN");
-		await expect(
-			f.t.query(reportRefs.expenses, { ...f.args, includeRecent: false })
-		).rejects.toThrow("MONEY_CURRENCY_UNKNOWN");
+		await f.add({ amount: 1, currencySnapshot: undefined });
+		const filter = { query: "no match", visibility: "visible" } as const;
+		await f.t.run(({ db }) => db.patch(f.categoryId, { isHidden: true }));
+		const cycle = await readAvailableCycle(f, { ...f.cycleArgs, ...filter });
+		const comparison = await f.t.query(reportRefs.compare, {
+			...f.args,
+			...filter,
+			cycleIds: [f.cycleId, f.priorCycleId],
+		});
+		expect(cycle.rows).toEqual([]);
+		expect(comparison.rows).toEqual([]);
+		expect(cycle.totals).toMatchObject({ currency: "INR", spent: 1.3 });
+		expect(comparison.aggregate).toEqual(cycle.totals);
 	});
 	it("keeps a named Uncategorized category separate from truly unassigned comparison expenses", async () => {
 		const f = await fixture();
@@ -2555,11 +2435,9 @@ describe("additional report boundary evidence", () => {
 		});
 		expect(
 			report.rows.find((row) => row.key === "category:uncategorized")?.aggregate
-				.groups[0]
 		).toMatchObject({ planned: 4, spent: 3 });
 		expect(
 			report.rows.find((row) => row.key === "uncategorized")?.aggregate
-				.groups[0]
 		).toMatchObject({ planned: null, spent: 2 });
 	});
 	it("normalizes expanded Unicode comparison names within bounded output keys", async () => {
@@ -2600,7 +2478,7 @@ describe("additional report boundary evidence", () => {
 			visibility: "hidden",
 		});
 		expect(over.rows.map((row) => row.name)).toEqual(["Alpha"]);
-		expect(over.aggregate.groups[0]).toMatchObject({ planned: 12, spent: 5 });
+		expect(over.aggregate).toMatchObject({ planned: 12, spent: 5 });
 	});
 	it("binds expense cursors to normalized ALL-tags and the actual user, not just the token string", async () => {
 		const f = await fixture();
@@ -2682,7 +2560,7 @@ describe("bounded complete scans, cursors and local dates", () => {
 		});
 		const cycle = await readAvailableCycle(f, f.cycleArgs);
 		expect(cycle.coverage).toMatchObject({ expensesScanned: 637, full: true });
-		expect(cycle.totals.groups[0].spent).toBe(63.7);
+		expect(cycle.totals.spent).toBe(63.7);
 		const first = await f.t.query(reportRefs.expenses, {
 			...f.cycleArgs,
 			limit: 5,
@@ -2928,7 +2806,7 @@ describe("bounded complete scans, cursors and local dates", () => {
 			pageCount: 1,
 			totalRows: 50,
 		});
-		expect(smaller.aggregate.groups[0]).toMatchObject({
+		expect(smaller.aggregate).toMatchObject({
 			planned: 500,
 			spent: 0,
 		});

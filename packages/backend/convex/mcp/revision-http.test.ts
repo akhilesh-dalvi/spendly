@@ -423,7 +423,7 @@ describe("Phase 7 expense-edit and cycle-copy SDK integration", () => {
 			await client.close();
 		}
 	});
-	it("refuses an unverified original debit and keeps negative-balance review retry-safe", async () => {
+	it("allows an unlabelled original debit and keeps negative-balance review retry-safe", async () => {
 		const f = await fixture();
 		const client = await f.connect("write");
 		try {
@@ -441,10 +441,7 @@ describe("Phase 7 expense-edit and cycle-copy SDK integration", () => {
 						name: "spendly_prepare_expense_edit",
 					})
 				).isError
-			).toBe(true);
-			await f.t.run(async (ctx) => {
-				await ctx.db.patch(f.ledgerId, { currencySnapshot: "USD" });
-			});
+			).not.toBe(true);
 			const edit = await prepareEdit(client, {
 				amount: 1,
 				expectedRevision: 1,
@@ -576,7 +573,7 @@ describe("Phase 7 expense-edit and cycle-copy SDK integration", () => {
 			await client.close();
 		}
 	});
-	it("fails changed source snapshots and rejects unknown or incompatible copied plans", async () => {
+	it("fails changed plan values but accepts absent or different saved currencies", async () => {
 		const f = await fixture();
 		const client = await f.connect("write");
 		try {
@@ -614,7 +611,7 @@ describe("Phase 7 expense-edit and cycle-copy SDK integration", () => {
 						name: "spendly_prepare_cycle_copy",
 					})
 				).isError
-			).toBe(true);
+			).not.toBe(true);
 			await f.t.run(async (ctx) => {
 				await ctx.db.patch(f.categoryId, { planCurrencySnapshot: "EUR" });
 			});
@@ -633,7 +630,7 @@ describe("Phase 7 expense-edit and cycle-copy SDK integration", () => {
 						name: "spendly_prepare_cycle_copy",
 					})
 				).isError
-			).toBe(true);
+			).not.toBe(true);
 			await f.t.run(async (ctx) => {
 				expect(await ctx.db.query("expense_cycles").collect()).toHaveLength(2);
 				expect(await ctx.db.query("categories").collect()).toHaveLength(2);

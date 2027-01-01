@@ -330,7 +330,7 @@ describe("Phase 5 account SDK integration", () => {
 			await all.close();
 		}
 	});
-	it("reads signed balances and historical ledger units without legacy fallback", async () => {
+	it("reads signed balances and historical entries in the preferred currency", async () => {
 		const f = await fixture();
 		const client = await f.connect("read");
 		try {
@@ -343,8 +343,8 @@ describe("Phase 5 account SDK integration", () => {
 				).structuredContent
 			).account;
 			expect(unknown).toMatchObject({
-				currency: null,
-				moneyStatus: "unknown",
+				currency: "USD",
+
 				revision: 1,
 			});
 			const balances = accountBalancePageSchema.parse(
@@ -356,9 +356,9 @@ describe("Phase 5 account SDK integration", () => {
 				).structuredContent
 			);
 			expect(balances.summary).toMatchObject({
-				available: false,
-				currentTotals: null,
-				openingTotals: null,
+				available: true,
+				currentTotals: [{ amount: 2.3, currency: "USD" }],
+				openingTotals: [{ amount: 2.3, currency: "USD" }],
 			});
 			const liabilities = accountBalancePageSchema.parse(
 				(
@@ -389,8 +389,7 @@ describe("Phase 5 account SDK integration", () => {
 			expect(ledger.entries[0]).toMatchObject({
 				amount: 0.1,
 				balanceAfter: 0.1,
-				currency: null,
-				currencySource: "unknown",
+				currency: "USD",
 			});
 			expect(ledger.entries[1]).toMatchObject({
 				balanceAfter: 0.3,

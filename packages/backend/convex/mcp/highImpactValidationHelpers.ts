@@ -1,6 +1,7 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id, TableNames } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { withoutSavedUnits } from "./currencyWrite";
 import { expenseEditReferenceSchema } from "./expenseEditContracts";
 import { knownExpenseEditFailure } from "./expenseEditValidationHelpers";
 import {
@@ -78,7 +79,7 @@ export const ownedHighImpact = async <T extends TableNames>(
 	if (!(doc && "userId" in doc) || doc.userId !== userId) {
 		return rejectHighImpact("RESOURCE_NOT_FOUND");
 	}
-	deps.push(doc);
+	deps.push(withoutSavedUnits(doc));
 	if ("name" in doc && typeof doc.name === "string") {
 		highImpactReference({
 			_id: doc._id,
@@ -88,10 +89,13 @@ export const ownedHighImpact = async <T extends TableNames>(
 	}
 	return doc;
 };
-export const boundedHighImpact = <T>(rows: T[], deps: unknown[]): T[] => {
+export const boundedHighImpact = <T extends object>(
+	rows: T[],
+	deps: unknown[]
+): T[] => {
 	if (rows.length > 1000) {
 		return rejectHighImpact("RESOURCE_LIMIT_EXCEEDED");
 	}
-	deps.push(rows);
+	deps.push(rows.map(withoutSavedUnits));
 	return rows;
 };

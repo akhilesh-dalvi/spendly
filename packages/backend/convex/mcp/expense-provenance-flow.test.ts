@@ -326,7 +326,7 @@ describe("recorded expense provenance through real entry points", () => {
 				await f.t.query(expenseReadRefs.list, f.reader.credential)
 			);
 			expect(page.expenses).toEqual([current]);
-			expect(page.pageTotals).toEqual([{ amount: 350, currency: "INR" }]);
+			expect(page.pageTotal).toEqual({ amount: 350, currency: "INR" });
 			expect(
 				await f.t.query(expenseEditRefs.receipt, {
 					...f.reader.credential,
@@ -475,9 +475,8 @@ describe("legacy expense provenance and authorization", () => {
 			expect(await f.detail(expenseId)).toMatchObject({
 				createdAt: 1,
 				createdSource: sources.createdSource ?? null,
-				currency: null,
+				currency: "INR",
 				lastModifiedSource: sources.lastModifiedSource ?? null,
-				moneyStatus: "unknown",
 				revision: 1,
 			});
 			const creationFallback = sources.createdSource
@@ -497,7 +496,7 @@ describe("legacy expense provenance and authorization", () => {
 			expect(await f.detail(expenseId)).toMatchObject({
 				createdAt: 1,
 				createdSource: sources.createdSource ?? null,
-				currency: null,
+				currency: "INR",
 				lastModifiedSource: "web",
 				revision: 2,
 			});

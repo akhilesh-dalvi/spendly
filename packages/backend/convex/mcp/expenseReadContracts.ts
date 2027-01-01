@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { verifyCurrency } from "../domain/money";
+import { CURRENCY_CODES } from "../domain/currencies";
 import { cycleDateSchema } from "./cycleContracts";
 
 const id = z.string().min(1).max(200);
@@ -9,18 +9,7 @@ const name = z
 	.max(200)
 	.refine((value) => value.trim().length > 0);
 const revision = z.number().int().positive().safe().nullable();
-// The domain, not a user's current preferences, defines supported monetary units.
-const currency = z
-	.string()
-	.length(3)
-	.refine((value) => {
-		try {
-			verifyCurrency(value);
-			return true;
-		} catch {
-			return false;
-		}
-	}, "Expected a supported snapshot currency");
+const currency = z.enum(CURRENCY_CODES);
 const pageInput = {
 	cursor: z.string().min(1).max(8192).nullable().optional(),
 	limit: z
@@ -44,9 +33,6 @@ export const listExpensesSchema = z
 			.nullable()
 			.optional()
 			.describe("Omitted: any category; null: Uncategorized."),
-		currency: currency
-			.optional()
-			.describe("Matches the stored expense currency snapshot only."),
 		cycleId: id
 			.nullable()
 			.optional()
@@ -77,11 +63,6 @@ export const listExpensesSchema = z
 		(input) =>
 			!(input.fromDate && input.toDate) || input.fromDate < input.toDate,
 		"fromDate must precede exclusive toDate"
-	)
-	.refine(
-		(input) =>
-			!input.sort.startsWith("amount_") || input.currency !== undefined,
-		"Amount sorting requires an explicit supported currency filter"
 	);
 export const getExpenseSchema = z.strictObject({ expenseId: id });
 export const expenseChoicesSchema = z
@@ -117,23 +98,17 @@ export const expenseChoicesSchema = z
 	);
 
 const ref = z.strictObject({ id, name });
-const moneyWarning = z.enum([
-	"MONEY_CURRENCY_UNKNOWN",
-	"MONEY_CURRENCY_UNSUPPORTED",
-]);
 export const expenseMetadataSchema = z.strictObject({
 	account: ref.nullable(),
-	amount: z.number().finite().positive(),
+	amount: z.number().finite().nonnegative(),
 	category: ref.nullable(),
 	createdAt: z.number().finite().nonnegative(),
 	createdSource: z.enum(["web", "cli", "cli_agent", "mcp"]).nullable(),
-	currency: currency.nullable(),
-	currencySource: z.enum(["expense_snapshot", "unknown"]),
+	currency,
 	cycle: ref.nullable(),
 	date: cycleDateSchema,
 	id,
 	lastModifiedSource: z.enum(["web", "cli", "cli_agent", "mcp"]).nullable(),
-	moneyStatus: z.enum(["known", "unknown", "unsupported"]),
 	note: z
 		.string()
 		.max(2000)
@@ -141,7 +116,6 @@ export const expenseMetadataSchema = z.strictObject({
 		.describe("Stored spentOn; never silently truncated."),
 	revision,
 	tags: z.array(ref).max(20),
-	warnings: z.array(moneyWarning).max(1),
 });
 const pageResult = {
 	complete: z
@@ -176,22 +150,13 @@ const pageResult = {
 export const expensePageSchema = z.strictObject({
 	...pageResult,
 	expenses: z.array(expenseMetadataSchema).max(50),
-	pageTotals: z
-		.array(
-			z.strictObject({ amount: z.number().finite().nonnegative(), currency })
-		)
-		.max(8)
+	pageTotal: z
+		.strictObject({ amount: z.number().finite().nonnegative(), currency })
 		.nullable()
 		.describe(
-			"Only this page's matched rows, grouped by currency using exact minor-unit arithmetic. Never a history aggregate or a known-only partial sum."
+			"Only this page's matched amounts in the preferred currency, never a history aggregate."
 		),
-	pageTotalsError: z
-		.enum([
-			"MONEY_CURRENCY_UNKNOWN",
-			"MONEY_CURRENCY_UNSUPPORTED",
-			"MONEY_AMOUNT_UNSAFE",
-		])
-		.nullable(),
+	pageTotalsError: z.literal("MONEY_AMOUNT_UNSAFE").nullable(),
 	totalsScope: z.literal("page"),
 });
 export const expenseDetailSchema = z.strictObject({
@@ -208,15 +173,9 @@ export const expenseChoiceSchema = z.discriminatedUnion("kind", [
 			name,
 		}),
 		accountTypeArchived: z.boolean(),
-		currency: z
-			.string()
-			.min(1)
-			.max(20)
-			.nullable()
-			.describe("account.currency only; never preferences or balances."),
+		currency,
 		isArchived: z.boolean(),
 		kind: z.literal("accounts"),
-		warnings: z.array(moneyWarning).max(1),
 	}),
 	z.strictObject({
 		...choiceBase,

@@ -84,16 +84,6 @@ const seedAllUserRecords = async (
 			startingBalance: 100,
 			userId,
 		});
-		const currencyConfirmationId = await ctx.db.insert(
-			"account_currency_confirmations",
-			{
-				accountId,
-				confirmedAt: 1,
-				currency: "USD",
-				snapshot: "synthetic-fixture",
-				userId,
-			}
-		);
 		const otherAccountId = await ctx.db.insert("accounts", {
 			accountTypeId,
 			createdAt: 1,
@@ -164,7 +154,6 @@ const seedAllUserRecords = async (
 		});
 		return {
 			ids: {
-				account_currency_confirmations: currencyConfirmationId,
 				account_transactions: transactionId,
 				account_transfers: transferId,
 				account_types: accountTypeId,

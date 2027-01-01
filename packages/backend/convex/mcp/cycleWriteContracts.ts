@@ -65,6 +65,7 @@ export const cycleWriteErrorCodeSchema = z.enum([
 	"DATA_INTEGRITY_ERROR",
 	"RESOURCE_LIMIT_EXCEEDED",
 	"OPERATION_EXPIRED",
+	"PREFERRED_CURRENCY_CHANGED",
 ]);
 export type CycleWriteErrorCode = z.output<typeof cycleWriteErrorCodeSchema>;
 export const cycleWriteResultSchema = z

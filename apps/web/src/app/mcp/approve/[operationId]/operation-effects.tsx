@@ -1,3 +1,7 @@
+import {
+	CURRENCY_DECIMALS,
+	isSupportedCurrency,
+} from "@spendly/backend/convex/domain/currencies";
 import { TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -8,9 +12,18 @@ import {
 	PopoverTrigger,
 } from "@/components/ui/popover";
 import type { HighImpactApprovalView } from "@/lib/high-impact-approval";
-import { formatCurrency } from "@/lib/utils";
 
 type Proposal = HighImpactApprovalView["proposal"];
+
+const formatApprovalAmount = (amount: number, currency: string | null) =>
+	currency && isSupportedCurrency(currency)
+		? new Intl.NumberFormat("en-US", {
+				currency,
+				maximumFractionDigits: 6,
+				minimumFractionDigits: CURRENCY_DECIMALS[currency],
+				style: "currency",
+			}).format(amount)
+		: String(amount);
 
 function NegativeBalanceWarning({ message }: { message: string }) {
 	return (
@@ -71,20 +84,20 @@ function BalanceEffects({ proposal }: { proposal: Proposal }) {
 										<div>
 											<dt className="text-muted-foreground">Before</dt>
 											<dd className="tabular-nums">
-												{formatCurrency(before, currency)}
+												{formatApprovalAmount(before, currency)}
 											</dd>
 										</div>
 										<div>
 											<dt className="text-muted-foreground">Change</dt>
 											<dd className="tabular-nums">
 												{delta > 0 && "+"}
-												{formatCurrency(delta, currency)}
+												{formatApprovalAmount(delta, currency)}
 											</dd>
 										</div>
 										<div>
 											<dt className="text-muted-foreground">After</dt>
 											<dd className="flex min-h-6 flex-wrap items-center gap-x-1 font-semibold tabular-nums">
-												{formatCurrency(after, currency)}
+												{formatApprovalAmount(after, currency)}
 												{after < 0 && (
 													<NegativeBalanceWarning
 														message={
@@ -103,7 +116,7 @@ function BalanceEffects({ proposal }: { proposal: Proposal }) {
 											{ledgerEntries.map(({ amount, date }) => (
 												<li key={date}>
 													<time dateTime={date}>{date}</time>:{" "}
-													{`${amount > 0 ? "+" : ""}${formatCurrency(amount, currency)}`}
+													{`${amount > 0 ? "+" : ""}${formatApprovalAmount(amount, currency)}`}
 												</li>
 											))}
 										</ul>
@@ -178,12 +191,10 @@ function RecordSummary({ proposal }: { proposal: Proposal }) {
 			<dl className="grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-3">
 				{proposal.expense ? (
 					<RecordFact label="Amount">
-						{proposal.expense.currency
-							? formatCurrency(
-									proposal.expense.amount,
-									proposal.expense.currency
-								)
-							: `${proposal.expense.amount} (unknown currency)`}
+						{formatApprovalAmount(
+							proposal.expense.amount,
+							proposal.expense.currency
+						)}
 					</RecordFact>
 				) : null}
 				{records.map((target) => (

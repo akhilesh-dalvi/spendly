@@ -523,35 +523,26 @@ describe("F052 individual copied-plan clearing", () => {
 		}
 	);
 
-	it.each([
-		[undefined, 2000, "MONEY_CURRENCY_UNKNOWN"],
-		["XXX", 2000, "MONEY_CURRENCY_UNSUPPORTED"],
-		["USD", 2000, "MONEY_CURRENCY_MISMATCH"],
-		["INR", 0.001, "MONEY_PRECISION_INVALID"],
-		["INR", -1, "MONEY_AMOUNT_INVALID"],
-		["INR", Number.MAX_SAFE_INTEGER, "MONEY_AMOUNT_UNSAFE"],
-	] as const)(
-		"does not bypass copied-source validation with null: %s/%s",
-		async (currency, amount, error) => {
+	it.each([undefined, "XXX", "USD", "INR"])(
+		"clears a copied plan regardless of saved currency %s without touching the source",
+		async (planCurrencySnapshot) => {
 			const f = await fixture();
-			await f.t.run(async ({ db }) => {
-				await db.patch(f.travel._id, {
-					planCurrencySnapshot: currency,
-					plannedAmount: amount,
-				});
-			});
+			await f.t.run(({ db }) =>
+				db.patch(f.travel._id, { planCurrencySnapshot, plannedAmount: 12.345 })
+			);
 			const before = await f.state();
-			await expect(
-				f.prepare({
-					...f.input,
-					overrides: [{ plannedAmount: null, sourceCategoryId: f.travel._id }],
-				})
-			).rejects.toThrow(error);
+			const p = await f.prepare({
+				...f.input,
+				overrides: [{ plannedAmount: null, sourceCategoryId: f.travel._id }],
+			});
+			expect(
+				p.proposal.categories.find((c) => c.sourceCategoryId === f.travel._id)
+					?.plannedAmount
+			).toBeNull();
 			expect(await f.state()).toEqual(before);
-			expect(await f.records()).toEqual({ audits: [], operations: [] });
+			expect((await f.commit()).state).toBe("committed");
 		}
 	);
-
 	it("allows ordinary planless creation without source-money copying or invented units, retaining both categories and unknown source history", async () => {
 		const f = await fixture();
 		await f.t.run(async ({ db }) => {
@@ -858,6 +849,7 @@ describe("F050 next-cycle plan intent", () => {
 		"records an exact new $currency override without copying/relabeling INR source money",
 		async ({ currency, amount }) => {
 			const f = await fixture();
+			await f.t.run(({ db }) => db.patch(f.userId, { currency }));
 			await f.prepare({
 				...f.input,
 				copyPlans: false,
@@ -891,32 +883,29 @@ describe("F050 next-cycle plan intent", () => {
 		}
 	);
 
-	it("does not promote an actual cycle-report owner declaration to historical plan-copy evidence", async () => {
+	it("does not use a retained report confirmation for a plan copy", async () => {
 		const f = await fixture();
 		await f.t.run(async ({ db }) => {
 			await db.patch(f.groceries._id, { planCurrencySnapshot: undefined });
+			await db.insert("mcp_cycle_money_confirmations", {
+				confirmedAt: 1,
+				currency: "INR",
+				cycleId: f.source._id,
+				reviewedHash: "legacy-review",
+				snapshotHash: "legacy-rows",
+				userId: f.userId,
+			});
 		});
-		const review = await f.native.query(api.mcp.cycleMoneyReview.get, {
-			cycleId: f.source._id,
-		});
-		await f.native.mutation(api.mcp.cycleMoneyReview.confirm, {
-			currency: "INR",
-			cycleId: f.source._id,
-			snapshotHash: review.snapshotHash,
-		});
-		expect(
-			(
-				await f.native.query(api.mcp.cycleMoneyReview.get, {
-					cycleId: f.source._id,
-				})
-			).confirmation
-		).toMatchObject({ currency: "INR", planCount: 2 });
 		const before = await f.state();
-		await expect(f.prepare()).rejects.toThrow("MONEY_CURRENCY_UNKNOWN");
+		const reported = await f.prepare({ ...f.input, overrides: [] });
+		expect(
+			reported.proposal.categories.find(
+				(c) => c.sourceCategoryId === f.groceries._id
+			)
+		).toMatchObject({ planCurrencySnapshot: "INR", plannedAmount: 5000 });
 		expect(await f.state()).toEqual(before);
-		expect(await f.records()).toEqual({ audits: [], operations: [] });
-		await f.prepare({ ...f.input, copyPlans: false });
-		const saved = cycleCopyReceiptSchema.parse(await f.commit());
+		await f.prepare({ ...f.input, copyPlans: false }, 1);
+		const saved = cycleCopyReceiptSchema.parse(await f.commit(1));
 		expect(saved.proposal.categories.map((row) => row.plannedAmount)).toEqual([
 			null,
 			5500,
@@ -927,7 +916,7 @@ describe("F050 next-cycle plan intent", () => {
 		).toBeUndefined();
 	});
 
-	it("does not infer a zero legacy plan's currency from explicit destination currency or today's preference", async () => {
+	it("copies a zero plan in the preference even without a saved currency", async () => {
 		const f = await fixture();
 		await f.t.run(async ({ db }) => {
 			await db.patch(f.groceries._id, {
@@ -936,7 +925,11 @@ describe("F050 next-cycle plan intent", () => {
 			});
 		});
 		const before = await f.state();
-		await expect(f.prepare()).rejects.toThrow("MONEY_CURRENCY_UNKNOWN");
+		expect(
+			(await f.prepare({ ...f.input, overrides: [] })).proposal.categories.find(
+				(c) => c.sourceCategoryId === f.groceries._id
+			)
+		).toMatchObject({ planCurrencySnapshot: "INR", plannedAmount: 0 });
 		expect(await f.state()).toEqual(before);
 	});
 });
@@ -948,7 +941,7 @@ describe("F050 native creation contract", () => {
 		{ preference: "USD", surface: "web" },
 		{ preference: "USD", surface: "cli" },
 	] as const)(
-		"creates through $surface with $preference preference, preserving source money rather than relabeling history",
+		"creates through $surface with $preference preference, stamping copied plans without rewriting the source",
 		async ({ surface, preference }) => {
 			const f = await fixture();
 			await f.t.run(async ({ db }) => {
@@ -982,8 +975,8 @@ describe("F050 native creation contract", () => {
 				expect(preview.copiedCategories).toEqual([
 					{
 						name: "Travel",
+						planCurrencySnapshot: preference,
 						plannedAmount: 2000,
-						...(preference === "INR" ? { planCurrencySnapshot: "INR" } : {}),
 						sourceCategoryId: f.travel._id,
 					},
 					{
@@ -1020,7 +1013,7 @@ describe("F050 native creation contract", () => {
 					row.planCurrencySnapshot,
 				])
 			).toEqual([
-				["Travel", 2000, preference === "INR" ? "INR" : undefined],
+				["Travel", 2000, preference],
 				["Groceries", 5500, preference],
 			]);
 			expect(copied[1]).toMatchObject({
@@ -1034,22 +1027,27 @@ describe("F050 native creation contract", () => {
 				categories: after.categories.filter((row) => row.cycleId !== cycleId),
 				cycles: after.cycles.filter((row) => row._id !== cycleId),
 			}).toEqual(before);
-			if (preference === "USD") {
-				// Native labels follow preference, but unchanged inherited money has no
-				// compatible new snapshot. It is NOT now a verified 2,000 USD plan.
-				await expect(
-					f.prepare({
-						...f.input,
-						currency: "USD",
-						endDate: "2026-06-07",
-						overrides: [],
-						selection: { mode: "all" },
-						sourceCycleId: cycleId,
-						startDate: "2026-05-10",
-					})
-				).rejects.toThrow("MONEY_CURRENCY_UNKNOWN");
-				expect(await f.state()).toEqual(after);
-			}
+			const next = await f.prepare({
+				...f.input,
+				currency: preference,
+				endDate: "2026-06-07",
+				overrides: [],
+				selection: { mode: "all" },
+				sourceCycleId: cycleId,
+				startDate: "2026-05-10",
+			});
+			expect(
+				next.proposal.categories.map(
+					({ plannedAmount, planCurrencySnapshot }) => [
+						plannedAmount,
+						planCurrencySnapshot,
+					]
+				)
+			).toEqual([
+				[2000, preference],
+				[5500, preference],
+			]);
+			expect(await f.state()).toEqual(after);
 		}
 	);
 });
@@ -1094,7 +1092,7 @@ describe("F050 native freshness and create authority", () => {
 	);
 
 	it.each(["web", "cli"] as const)(
-		"rejects incompatible new %s source money after a changed preference, without silently converting it",
+		"expires a stale plan copy after a preference change and rejects old $surface currency inputs",
 		async (surface) => {
 			const f = await fixture();
 			await f.prepare();
@@ -1107,7 +1105,7 @@ describe("F050 native freshness and create authority", () => {
 				before.categories.find((row) => row._id === f.travel._id)
 			).toMatchObject({ planCurrencySnapshot: "USD", plannedAmount: 2500 });
 			expect(await f.commit()).toMatchObject({
-				errorCode: "MONEY_CURRENCY_MISMATCH",
+				errorCode: "PREFERRED_CURRENCY_CHANGED",
 				state: "failed",
 			});
 			await expect(f.prepare(f.input, 1)).rejects.toThrow(

@@ -50,7 +50,6 @@ import {
 	renderCycles,
 	renderExpense,
 	renderExpenses,
-	renderRecordedBalance,
 	renderSummary,
 	renderTags,
 	renderTransactions,
@@ -1394,16 +1393,10 @@ export const runAccountList = async (
 
 export const runAccountGet = async (
 	selector: string | undefined,
-	options: { recordedBalance?: boolean; withSource?: boolean },
+	options: { withSource?: boolean },
 	command: Command,
 	runtime: CliRuntime
 ): Promise<void> => {
-	if (options.recordedBalance && !selector?.trim()) {
-		throw new CliError(
-			"INVALID_INPUT",
-			"Supply an account ID or exact name with --recorded-balance"
-		);
-	}
 	const globalOptions = resolveGlobalOptions(command, runtime.environment);
 	const prompter =
 		selector === undefined
@@ -1420,22 +1413,6 @@ export const runAccountGet = async (
 						prompter: requirePrompter(prompter),
 					})
 				).id;
-		if (options.recordedBalance) {
-			const balance = await context.operations.invoke(
-				"accounts.getRecordedBalance",
-				{ accountId }
-			);
-			writeReadSuccess({
-				context,
-				data: balance,
-				human: renderRecordedBalance(
-					balance,
-					resolveHumanRenderOptions(runtime.stdout)
-				),
-				runtime,
-			});
-			return;
-		}
 		const account = await context.operations.invoke("accounts.get", {
 			accountId,
 			...(options.withSource ? { withSource: true } : {}),

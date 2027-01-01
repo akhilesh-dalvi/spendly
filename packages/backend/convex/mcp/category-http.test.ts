@@ -324,7 +324,7 @@ describe("Phase 4 SDK category integration", () => {
 			});
 			expect(source.category.usage).toMatchObject({
 				available: true,
-				totals: [{ amount: 0.3, currency: "USD" }],
+				total: { amount: 0.3, currency: "USD" },
 			});
 			const suggestions = categoryPreviousPageSchema.parse(
 				(
@@ -502,7 +502,7 @@ describe("Phase 4 SDK category integration", () => {
 			await client.close();
 		}
 	});
-	it("rejects mixed prior currency before preparation and never guesses missing historical currency", async () => {
+	it("prepares a plan from all prior expenses regardless of saved currency", async () => {
 		const f = await fixture();
 		const client = await f.connect("write");
 		try {
@@ -524,14 +524,14 @@ describe("Phase 4 SDK category integration", () => {
 				},
 				name: "spendly_prepare_category_operation",
 			});
-			expect(response.isError).toBe(true);
+			expect(response.isError).not.toBe(true);
 			expect(response.structuredContent).toMatchObject({
-				code: "MONEY_CURRENCY_MISMATCH",
+				proposal: { actual: { amount: 0.3, currency: "USD" } },
 			});
 			await f.t.run(async (ctx) => {
 				expect(
 					await ctx.db.query("mcp_category_operations").collect()
-				).toHaveLength(0);
+				).toHaveLength(1);
 				expect(await ctx.db.get(f.categoryId)).toMatchObject({
 					planCurrencySnapshot: "USD",
 					plannedAmount: 10,

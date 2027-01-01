@@ -28,6 +28,7 @@ const state = vi.hoisted(() => ({
 	form: null as Parameters<typeof ApprovalForm>[0] | null,
 	index: 0,
 	ownerId: "owner",
+	profileCurrency: "USD",
 	query: vi.fn(),
 	slots: [] as unknown[],
 }));
@@ -56,6 +57,7 @@ vi.mock("convex/react", () => ({
 	}),
 	useMutation: (ref: Parameters<typeof getFunctionName>[0]) =>
 		getFunctionName(ref).endsWith(":approve") ? state.approve : state.deny,
+	useQuery: () => ({ currency: state.profileCurrency }),
 }));
 vi.mock("react", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("react")>();
@@ -304,7 +306,7 @@ it("renders exact effects, original client, balances and warnings without unnece
 	);
 });
 
-it("formats the recorded currency and avoids repeating a single account heading", () => {
+it("formats the preferred currency and avoids repeating a single account heading", () => {
 	const view = fixture();
 	view.proposal.balances = [
 		{
@@ -357,6 +359,30 @@ it("shows the exact dated ledger entries on the deletion approval", () => {
 	expect(html.toLowerCase()).toContain('datetime="2026-01-04"');
 	expect(html).toContain("+$40.00");
 	expect(html).toContain("-$10.00");
+});
+
+it("shows the expense amount, category, account and date when reviewing a JPY refund", () => {
+	const view = fixture();
+	view.proposal.operation = "delete_expense";
+	view.proposal.expense = {
+		amount: 12.5,
+		currency: "JPY",
+		date: "2026-01-04",
+		expenseId: "lunch",
+		note: "Lunch",
+	};
+	view.proposal.targets = [
+		{ id: "food", kind: "category", name: "Food", revision: 1 },
+		{ id: "source-account", kind: "account", name: "Cash", revision: 1 },
+	];
+	const html = renderToStaticMarkup(
+		createElement(ApprovalForm, { onDecision: vi.fn(), pending: false, view })
+	);
+	expect(html).toContain("¥12.5");
+	expect(html).toContain(">Food<");
+	expect(html).toContain(">Cash<");
+	expect(html.toLowerCase()).toContain('datetime="2026-01-04"');
+	expect(html).toContain("Approve deletion");
 });
 
 it("keeps all affected record names visible without the technical details section", () => {
@@ -525,6 +551,34 @@ it.each([false, true])(
 		expect(state.query).toHaveBeenCalledOnce();
 	}
 );
+
+it("removes approval when the live Spendly currency changes", async () => {
+	await loadClient({ ...fixture(), preparedCurrency: "USD" });
+	expect(state.form).not.toBeNull();
+	state.profileCurrency = "JPY";
+	state.form = null;
+	const html = renderClient();
+	expect(html).toContain("Your currency changed");
+	expect(html).toContain(
+		"Nothing was saved. Ask ChatGPT or Claude to prepare the request again."
+	);
+	expect(state.form).toBeNull();
+	expect(state.approve).not.toHaveBeenCalled();
+	state.profileCurrency = "USD";
+});
+
+it("shows plain currency-change wording if the change races with approval", async () => {
+	await loadClient({ ...fixture(), preparedCurrency: "USD" });
+	const { form } = state;
+	if (!form) {
+		throw new Error("Missing approval form");
+	}
+	state.approve.mockResolvedValue({ accepted: false, currencyChanged: true });
+	await form.onDecision("approve");
+	state.form = null;
+	expect(renderClient()).toContain("Your currency changed");
+	expect(state.form).toBeNull();
+});
 
 it("does not display the previous owner's private effects after a browser account change", async () => {
 	await loadClient();

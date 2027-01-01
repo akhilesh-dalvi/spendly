@@ -118,6 +118,7 @@ export const expenseWriteTables = {
 		fingerprint: v.string(),
 		input: expenseCreateInputValidator,
 		operationId: v.string(),
+		preparedCurrency: v.optional(v.string()),
 		profileFingerprint: v.string(),
 		proposal: expenseCreateProposalValidator,
 		result: v.union(result, v.null()),

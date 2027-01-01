@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { ConvexError } from "convex/values";
 import { z } from "zod";
 import { commitIndividually } from "./batches";
+import { moneyWriteMessages } from "./currencyWrite";
 import {
 	type CycleCopyInput,
 	compactCycleCopyReceipt,
@@ -53,7 +54,10 @@ const result = (value: Record<string, unknown>) => {
 		throw new ConvexError({ code: "RESOURCE_LIMIT_EXCEEDED" });
 	}
 	return {
-		content: [{ text: JSON.stringify(value), type: "text" as const }],
+		content: [
+			{ text: JSON.stringify(value), type: "text" as const },
+			...moneyWriteMessages(value),
+		],
 		structuredContent: value,
 	};
 };
@@ -80,7 +84,7 @@ export function registerExpenseEditTools(
 		{
 			annotations: { ...writeAnnotations, idempotentHint: false },
 			description:
-				"Prepare an explicit edit of amount/date/account/category/note/tags with the current expense revision. Omitted fields remain unchanged; null clears account/category/note/cycle where supported and tagIds=[] clears tags. No new defaults or silent category inference. A date change resolves a unique compatible cycle and must not discard incompatible retained category intent: ask or explicitly clear/reassign. No silent date movement, cycle creation or expense migration. Financial changes require the recorded expense currency, persisted affected-account currencies and verified original ledger debit; unknown/mixed evidence cannot authorize refunds or relabel money. Detaching an account refunds its prior effect; moving accounts refunds/debits atomically. Retaining an owned archived account/type is supported; newly assigning archived accounts/types is not. No FX or liability sign conversion. Review exact balance effects and obtain host conversational acceptance of negative-balance warnings before acknowledging them on SAME-ID commit. Changing a linked expense date can append compensating entries on the original and new dates without changing its current balance. Review every listed dated entry. Metadata-only edits do not change money, and existing ledger rows are never rewritten. Preparation allocates a durable identity without changing entities. Retry uncertain writes with the SAME ID, never a new preparation.",
+				"Prepare an explicit edit of amount/date/account/category/note/tags with the current expense revision. Omitted fields remain unchanged; null clears account/category/note/cycle where supported and tagIds=[] clears tags. No new defaults or silent category inference. A date change resolves a unique compatible cycle and must not discard incompatible retained category intent: ask or explicitly clear/reassign. No silent date movement, cycle creation or expense migration. Financial changes use the preferred currency. The original debit must be present before a refund can be made. Detaching an account refunds its prior effect; moving accounts refunds/debits atomically. Retaining an owned archived account/type is supported; newly assigning archived accounts/types is not. No FX or liability sign conversion. Review exact balance effects and obtain host conversational acceptance of negative-balance warnings before acknowledging them on SAME-ID commit. Changing a linked expense date can append compensating entries on the original and new dates without changing its current balance. Review every listed dated entry. Metadata-only edits do not change money, and existing ledger rows are never rewritten. Preparation allocates a durable identity without changing entities. Retry uncertain writes with the SAME ID, never a new preparation.",
 			inputSchema: prepareExpenseEditSchema,
 			outputSchema: expenseEditReceiptSchema,
 			title: "Prepare approved expense correction",
@@ -100,7 +104,7 @@ export function registerExpenseEditTools(
 		{
 			annotations: writeAnnotations,
 			description:
-				"Commit 1–10 prepared expense edit operations individually with their IDs and reviewed warning codes. Rechecks ownership, revisions, raw expense/reference/account/ledger snapshots and verified currency before effects. Expense and all exact account/compensating-ledger effects are atomic per operation, not per batch. Known failed receipts remain failed; unknown outcomes stop later attempts and earlier successes persist. Warning review leaves the SAME operation prepared. No model-supplied code independently proves human intent. Same-ID replay returns original result IDs, not a recomputation. Batch summaries contain only operation ID, state and error; use status for the original result/ledger IDs and reviewed proposal. This bounded summary never discards an operation's recoverable outcome. After lost responses recover status or retry SAME IDs. Missing/expired 30-day receipts do not prove no write occurred. Never delete, transfer funds or rewrite old ledger history.",
+				"Commit 1–10 prepared expense edit operations individually with their IDs and reviewed warning codes. Rechecks ownership, revisions, the linked records and the preferred currency before effects. Expense and all exact account/compensating-ledger effects are atomic per operation, not per batch. Known failed receipts remain failed; unknown outcomes stop later attempts and earlier successes persist. Warning review leaves the SAME operation prepared. No model-supplied code independently proves human intent. Same-ID replay returns original result IDs, not a recomputation. Batch summaries contain only operation ID, state and error; use status for the original result/ledger IDs and reviewed proposal. This bounded summary never discards an operation's recoverable outcome. After lost responses recover status or retry SAME IDs. Missing/expired 30-day receipts do not prove no write occurred. Never delete, transfer funds or rewrite old ledger history.",
 			inputSchema: expenseEditBatchInputSchema,
 			outputSchema: expenseEditBatchResultSchema,
 			title: "Commit approved expense corrections",
@@ -169,7 +173,7 @@ export function registerCycleCopyTools(
 		{
 			annotations: { ...writeAnnotations, idempotentHint: false },
 			description:
-				"Prepare a NEW cycle with explicit name/inclusive start/exclusive end dates and an owned source cycle. Selection must explicitly distinguish all, none and a subset of category IDs; never interpret deselect-all as copy-all. Review the saved source/category/type configuration and overrides before commit. Preserve selected type/icon/visibility/order; optional copied plans require verified stored units matching the verified destination currency. Unknown/mismatched plans cannot be copied or guessed from current preferences. copyPlans=false does not copy amounts; explicit zero/null plan overrides are meaningful. Never copy expenses, create duplicate category types, move dates to fit, or mutate the source. Source changes—including ordinary web edits without revision increments—are revalidated. Capacity/output limits fail closed, never partially sample a copy-all. Preparation changes no cycle/category but allocates a server identity; after uncertain commit query status or retry SAME ID.",
+				"Prepare a NEW cycle with explicit name/inclusive start/exclusive end dates and an owned source cycle. Selection must explicitly distinguish all, none and a subset of category IDs; never interpret deselect-all as copy-all. Review the saved source/category/type configuration and overrides before commit. Preserve selected type/icon/visibility/order; optional copied plans retain their amounts under the preferred currency. If supplied, currency must match that preference. copyPlans=false does not copy amounts; explicit zero/null plan overrides are meaningful. Never copy expenses, create duplicate category types, move dates to fit, or mutate the source. Source changes—including ordinary web edits without revision increments—are revalidated. Capacity/output limits fail closed, never partially sample a copy-all. Preparation changes no cycle/category but allocates a server identity; after uncertain commit query status or retry SAME ID.",
 			inputSchema: prepareCycleCopySchema,
 			outputSchema: cycleCopyReceiptSchema,
 			title: "Prepare approved cycle configuration copy",
@@ -189,7 +193,7 @@ export function registerCycleCopyTools(
 		{
 			annotations: writeAnnotations,
 			description:
-				"Commit 1–10 server-prepared copy IDs individually. New cycle and selected new categories are one transaction per operation; no expenses/types/source entities are modified. Ownership, source raw snapshots, selected configuration, destination currency and overlap are checked again before effects. Same-ID replay returns original cycle/mapping IDs; distinct IDs are separate intentions subject to overlap limits. Batches preserve partial success and stop after unknown outcomes. Large outcomes omit proposal/mapping details explicitly, retaining cycle identity/counts for status recovery rather than losing committed outcomes. Recover a lost response with status or SAME-ID retry, never replacement preparation. Receipts last 30 days; absent/expired is not proof no copy committed.",
+				"Commit 1–10 server-prepared copy IDs individually. New cycle and selected new categories are one transaction per operation; no expenses/types/source entities are modified. Ownership, the source records, selected configuration, preferred currency and overlap are checked again before effects. Same-ID replay returns original cycle/mapping IDs; distinct IDs are separate intentions subject to overlap limits. Batches preserve partial success and stop after unknown outcomes. Large outcomes omit proposal/mapping details explicitly, retaining cycle identity/counts for status recovery rather than losing committed outcomes. Recover a lost response with status or SAME-ID retry, never replacement preparation. Receipts last 30 days; absent/expired is not proof no copy committed.",
 			inputSchema: cycleCopyBatchInputSchema,
 			outputSchema: cycleCopyBatchResultSchema,
 			title: "Commit approved cycle copies",

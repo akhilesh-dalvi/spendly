@@ -13,28 +13,18 @@ import {
 import { resolveAccountTypeMetadata } from "./accountTypeHelpers";
 import { resolvedAccountTypeFields } from "./accountTypeValidators";
 import {
-	legacyCurrencyReviewValidator,
-	loadLegacyCurrencyReview,
-	saveLegacyCurrencyConfirmation,
-} from "./domain/accountCurrencyReview";
-import {
-	balanceAdjustmentContextValidator,
 	commitAccountArchive,
 	commitAccountCreate,
 	commitAccountUpdate,
 	commitBalanceAdjustment,
 	commitTransfer,
-	normalizeCurrencyCode,
 	prepareAccountCreate,
 	prepareBalanceAdjustment,
 	prepareTransfer,
-	readBalanceAdjustmentContext,
-	readRecordedAccountBalance,
-	recordedBalanceValidator,
 	withoutStoredAccountCurrency,
 } from "./domain/accountOperations";
 import { actionSourceValidator } from "./domain/actionSource";
-import { supportedCurrencyValidator } from "./domain/currencies";
+import { resolvePreferredCurrency } from "./domain/currencies";
 import { getOtherAccounts } from "./domain/transferAccounts";
 import { getCurrentUser, validateAccountOwnership } from "./helpers";
 
@@ -181,7 +171,7 @@ export const getSummary = query({
 			.map((account) => ({
 				_id: account._id,
 				accountTypeId: account.accountTypeId,
-				currency: normalizeCurrencyCode(user.currency) ?? "USD",
+				currency: resolvePreferredCurrency(user.currency),
 				currentBalance: account.currentBalance,
 				isDefault: user.defaultAccountId === account._id,
 				name: account.name,
@@ -208,7 +198,12 @@ export const getSummary = query({
 			accountsOnboardingStatus: user.accountsOnboardingStatus,
 			hasMoreAccounts,
 			totals: activeAccounts.length
-				? [{ currency: normalizeCurrencyCode(user.currency) ?? "USD", total }]
+				? [
+						{
+							currency: resolvePreferredCurrency(user.currency),
+							total,
+						},
+					]
 				: [],
 		};
 	},
@@ -253,38 +248,6 @@ export const get = query({
 		return await resolveAccount(ctx, account, user);
 	},
 	returns: resolvedAccountValidator,
-});
-
-export const getRecordedBalance = query({
-	args: { accountId: v.id("accounts") },
-	handler: async (ctx, args) => {
-		const user = await getCurrentUser(ctx);
-		return await readRecordedAccountBalance(ctx, user._id, args.accountId);
-	},
-	returns: recordedBalanceValidator,
-});
-
-export const getLegacyCurrencyReview = query({
-	args: { accountId: v.id("accounts") },
-	handler: async (ctx, args) => {
-		const user = await getCurrentUser(ctx);
-		return await loadLegacyCurrencyReview(ctx, user._id, args.accountId);
-	},
-	returns: legacyCurrencyReviewValidator,
-});
-
-export const confirmLegacyCurrency = mutation({
-	args: {
-		accountId: v.id("accounts"),
-		checkedOwnRecords: v.literal(true),
-		currency: supportedCurrencyValidator,
-		reviewVersion: v.string(),
-	},
-	handler: async (ctx, args) => {
-		const user = await getCurrentUser(ctx);
-		return await saveLegacyCurrencyConfirmation(ctx, user._id, args);
-	},
-	returns: v.null(),
 });
 
 export const create = mutation({
@@ -382,30 +345,16 @@ export const archive = mutation({
 	returns: resolvedAccountValidator,
 });
 
-export const getBalanceAdjustmentContext = query({
-	args: { accountId: v.id("accounts") },
-	handler: async (ctx, { accountId }) => {
-		const user = await getCurrentUser(ctx);
-		return await readBalanceAdjustmentContext(ctx, user._id, accountId);
-	},
-	returns: balanceAdjustmentContextValidator,
-});
-
 export const updateBalance = mutation({
 	args: {
 		accountId: v.id("accounts"),
 		date: v.optional(v.string()),
-		expectedRecordedCurrency: v.optional(supportedCurrencyValidator),
 		newBalance: v.number(),
 		note: v.optional(v.string()),
 	},
-	handler: async (ctx, { expectedRecordedCurrency, ...args }) => {
+	handler: async (ctx, args) => {
 		const user = await getCurrentUser(ctx);
-		const prepared = await prepareBalanceAdjustment(ctx, {
-			...args,
-			currencyReview: { expectedRecordedCurrency, surface: "web" },
-			user,
-		});
+		const prepared = await prepareBalanceAdjustment(ctx, { ...args, user });
 		const { account } = await commitBalanceAdjustment(ctx, prepared, "web");
 		return await resolveAccount(ctx, account, user);
 	},

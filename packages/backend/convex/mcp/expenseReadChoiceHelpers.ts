@@ -1,5 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import type { SupportedCurrency } from "../domain/currencies";
 import { fail } from "./errors";
 import {
 	type ExpenseChoice,
@@ -10,7 +11,6 @@ import {
 	boundedText,
 	checkedAccount,
 	checkedCategory,
-	currencyContext,
 	namedRef,
 } from "./expenseReadHelpers";
 
@@ -25,10 +25,10 @@ const style = (value: string | undefined) =>
 const presentAccountChoice = async (
 	ctx: QueryCtx,
 	userId: Id<"users">,
-	row: Doc<"accounts">
+	row: Doc<"accounts">,
+	currency: SupportedCurrency
 ): Promise<ExpenseChoice> => {
 	const { accountType } = await checkedAccount(ctx, userId, row._id);
-	const money = currencyContext(row.currency);
 	return boundExpenseResult(expenseChoiceSchema, {
 		...namedRef(row),
 		accountType: {
@@ -36,20 +36,19 @@ const presentAccountChoice = async (
 			balanceNature: accountType.balanceNature,
 		},
 		accountTypeArchived: accountType.isArchived ?? false,
-		allowedForCreate:
-			!(row.isArchived || accountType.isArchived) && money.currency !== null,
-		currency: row.currency === undefined ? null : boundedText(row.currency, 20),
+		allowedForCreate: !(row.isArchived || accountType.isArchived),
+		currency,
 		isArchived: row.isArchived ?? false,
 		kind: "accounts",
 		revision: row.revision ?? null,
-		warnings: money.warnings,
 	});
 };
 export const presentExpenseChoice = async (
 	ctx: QueryCtx,
 	userId: Id<"users">,
 	row: ChoiceRow,
-	kind: ExpenseChoice["kind"]
+	kind: ExpenseChoice["kind"],
+	currency: SupportedCurrency
 ): Promise<ExpenseChoice> => {
 	if (row.userId !== userId) {
 		return fail("DATA_INTEGRITY_ERROR");
@@ -60,7 +59,7 @@ export const presentExpenseChoice = async (
 		revision: null,
 	};
 	if (kind === "accounts" && "accountTypeId" in row) {
-		return await presentAccountChoice(ctx, userId, row);
+		return await presentAccountChoice(ctx, userId, row, currency);
 	}
 	if (kind === "categories" && "cycleId" in row) {
 		const { categoryType } = await checkedCategory(ctx, userId, row._id);

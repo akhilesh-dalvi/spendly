@@ -11,6 +11,7 @@ import {
 	internalQuery,
 	type MutationCtx,
 } from "../_generated/server";
+import { resolvePreferredCurrency } from "../domain/currencies";
 import { requireAccess } from "./access";
 import {
 	assertCategoryProposalBudget,
@@ -39,6 +40,7 @@ import {
 	categoryWriteStatusValidator,
 } from "./categoryWriteSchema";
 import { categoryWritesEnabled, WRITE_SCOPE } from "./config";
+import { financialProfile } from "./currencyWrite";
 import { fail } from "./errors";
 import { OPERATION_RETENTION_MS } from "./foundation";
 import { requireCommandPermission } from "./permissions";
@@ -108,6 +110,7 @@ const preparedStamp = (
 		| "fingerprint"
 		| "profileFingerprint"
 		| "createdAt"
+		| "preparedCurrency"
 		| "expiresAt"
 	>
 ) =>
@@ -120,6 +123,9 @@ const preparedStamp = (
 		operationId: record.operationId,
 		profileFingerprint: record.profileFingerprint,
 		proposal: record.proposal,
+		...(record.preparedCurrency === undefined
+			? {}
+			: { preparedCurrency: record.preparedCurrency }),
 		userId: record.userId,
 	});
 const receiptData = (operation: Operation) => {
@@ -212,7 +218,8 @@ export const prepare = internalMutation({
 			fingerprint: resolved.fingerprint,
 			input,
 			operationId: args.operationId,
-			profileFingerprint: await categoryFingerprint(user),
+			preparedCurrency: resolvePreferredCurrency(user.currency),
+			profileFingerprint: await categoryFingerprint(financialProfile(user)),
 			proposal: resolved.proposal,
 			userId: user._id,
 		};
@@ -357,6 +364,11 @@ export const commit = internalMutation({
 				rejectCategoryWrite("OPERATION_EXPIRED");
 			}
 			if (
+				operation.preparedCurrency !== resolvePreferredCurrency(user.currency)
+			) {
+				rejectCategoryWrite("PREFERRED_CURRENCY_CHANGED");
+			}
+			if (
 				operation.result !== null ||
 				operation.errorCode !== undefined ||
 				operation.committedAt !== undefined ||
@@ -366,7 +378,8 @@ export const commit = internalMutation({
 			}
 			if (
 				(await preparedStamp(operation)) !== operation.preparedFingerprint ||
-				(await categoryFingerprint(user)) !== operation.profileFingerprint
+				(await categoryFingerprint(financialProfile(user))) !==
+					operation.profileFingerprint
 			) {
 				rejectCategoryWrite("REVISION_CONFLICT");
 			}

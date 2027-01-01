@@ -242,10 +242,7 @@ describe("cross-cycle recent expenses over read-only MCP HTTP", () => {
 				globalFilteredCount: null,
 				isDone: false,
 				pageMatchedCount: 10,
-				pageTotals: [
-					{ amount: 750, currency: "INR" },
-					{ amount: 35, currency: "USD" },
-				],
+				pageTotal: { amount: 785, currency: "USD" },
 				pageTotalsError: null,
 				scanIncomplete: true,
 				scanned: 10,
@@ -256,8 +253,7 @@ describe("cross-cycle recent expenses over read-only MCP HTTP", () => {
 				account: { id: f.accountId, name: "Cash" },
 				amount: 120,
 				category: { id: f.categoryId, name: "Food" },
-				currency: "INR",
-				currencySource: "expense_snapshot",
+				currency: "USD",
 				cycle: { id: f.cycleId, name: "March" },
 				date: "2026-03-03",
 				id: history.coffeeId,
@@ -267,7 +263,7 @@ describe("cross-cycle recent expenses over read-only MCP HTTP", () => {
 			expect(first.expenses[2]).toMatchObject({
 				amount: 600,
 				category: { id: history.priorCategoryId, name: "Groceries" },
-				currency: "INR",
+				currency: "USD",
 				cycle: { id: history.priorCycleId, name: "February" },
 				id: history.groceriesId,
 			});
@@ -283,10 +279,7 @@ describe("cross-cycle recent expenses over read-only MCP HTTP", () => {
 				isDone: true,
 				nextCursor: null,
 				pageMatchedCount: 2,
-				pageTotals: [
-					{ amount: 40, currency: "INR" },
-					{ amount: 1, currency: "USD" },
-				],
+				pageTotal: { amount: 41, currency: "USD" },
 				scanned: 2,
 			});
 			expect(last.expenses[1]).toMatchObject({
@@ -378,7 +371,7 @@ describe("cross-cycle recent expenses over read-only MCP HTTP", () => {
 		}
 	});
 	it.each([undefined, "XXX"])(
-		"keeps an unlabelled/unsupported %s expense readable without guessed currency or known-only totals",
+		"includes an expense with saved currency %s in the full page total",
 		async (currencySnapshot) => {
 			const f = await fixture();
 			const history = await recentHistory(f);
@@ -399,28 +392,16 @@ describe("cross-cycle recent expenses over read-only MCP HTTP", () => {
 				);
 				expect(page.expenses[1]).toMatchObject({
 					amount: 120,
-					currency: null,
-					currencySource: "unknown",
+					currency: "EUR",
 					id: history.coffeeId,
-					moneyStatus:
-						currencySnapshot === undefined ? "unknown" : "unsupported",
-					warnings: [
-						currencySnapshot === undefined
-							? "MONEY_CURRENCY_UNKNOWN"
-							: "MONEY_CURRENCY_UNSUPPORTED",
-					],
 				});
 				expect(page.expenses[2]).toMatchObject({
 					amount: 600,
-					currency: "INR",
+					currency: "EUR",
 					id: history.groceriesId,
 				});
-				expect(page.pageTotals).toBeNull();
-				expect(page.pageTotalsError).toBe(
-					currencySnapshot === undefined
-						? "MONEY_CURRENCY_UNKNOWN"
-						: "MONEY_CURRENCY_UNSUPPORTED"
-				);
+				expect(page.pageTotal).toEqual({ amount: 785, currency: "EUR" });
+				expect(page.pageTotalsError).toBeNull();
 			} finally {
 				await client.close();
 			}
@@ -442,7 +423,7 @@ describe("cross-cycle recent expenses over read-only MCP HTTP", () => {
 				isDone: true,
 				nextCursor: null,
 				pageMatchedCount: 0,
-				pageTotals: [],
+				pageTotal: { amount: 0, currency: "USD" },
 				pageTotalsError: null,
 				scanIncomplete: false,
 				scanned: 0,

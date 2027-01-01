@@ -11,6 +11,7 @@ import {
 	internalQuery,
 	type MutationCtx,
 } from "../_generated/server";
+import { resolvePreferredCurrency } from "../domain/currencies";
 import { requireAccess } from "./access";
 import {
 	assertAccountProposalBudget,
@@ -37,6 +38,7 @@ import {
 	accountWriteStatusValidator,
 } from "./accountWriteSchema";
 import { accountWritesEnabled, WRITE_SCOPE } from "./config";
+import { financialProfile } from "./currencyWrite";
 import { fail } from "./errors";
 import { OPERATION_RETENTION_MS } from "./foundation";
 import { requireCommandPermission, requirePermission } from "./permissions";
@@ -116,6 +118,7 @@ const preparedStamp = (
 		| "fingerprint"
 		| "profileFingerprint"
 		| "createdAt"
+		| "preparedCurrency"
 		| "expiresAt"
 	>
 ) =>
@@ -128,6 +131,9 @@ const preparedStamp = (
 		operationId: record.operationId,
 		profileFingerprint: record.profileFingerprint,
 		proposal: record.proposal,
+		...(record.preparedCurrency === undefined
+			? {}
+			: { preparedCurrency: record.preparedCurrency }),
 		userId: record.userId,
 	});
 const receiptData = (operation: Operation) => {
@@ -222,7 +228,8 @@ export const prepare = internalMutation({
 			fingerprint: resolved.fingerprint,
 			input,
 			operationId: args.operationId,
-			profileFingerprint: await accountFingerprint(user),
+			preparedCurrency: resolvePreferredCurrency(user.currency),
+			profileFingerprint: await accountFingerprint(financialProfile(user)),
 			proposal: resolved.proposal,
 			userId: user._id,
 		};
@@ -268,6 +275,11 @@ export const commit = internalMutation({
 				rejectAccountWrite("OPERATION_EXPIRED");
 			}
 			if (
+				operation.preparedCurrency !== resolvePreferredCurrency(user.currency)
+			) {
+				rejectAccountWrite("PREFERRED_CURRENCY_CHANGED");
+			}
+			if (
 				operation.result !== null ||
 				operation.errorCode !== undefined ||
 				operation.committedAt !== undefined ||
@@ -277,7 +289,8 @@ export const commit = internalMutation({
 			}
 			if (
 				(await preparedStamp(operation)) !== operation.preparedFingerprint ||
-				(await accountFingerprint(user)) !== operation.profileFingerprint
+				(await accountFingerprint(financialProfile(user))) !==
+					operation.profileFingerprint
 			) {
 				rejectAccountWrite("REVISION_CONFLICT");
 			}

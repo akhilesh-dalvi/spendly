@@ -224,14 +224,6 @@ spendly accounts get "Daily checking"
 spendly accounts transactions "Daily checking" --limit 25
 ```
 
-Amounts use your preferred currency. To see the balance in the currency saved
-with the account, add `--recorded-balance` if `spendly accounts get --help`
-lists it:
-
-```bash
-spendly accounts get "Daily checking" --recorded-balance
-```
-
 Commands also accept an account ID from the list when names are ambiguous.
 History may have more pages. Replace `NEXT_CURSOR` with the returned cursor
 (the marker for the next page):
@@ -307,9 +299,6 @@ spendly accounts adjust-balance "Daily checking" --balance 925.40 --dry-run
 balance is `850.00`, this example records an adjustment of `75.40`. Check that
 difference before removing `--dry-run` to save. Zero and negative balances are
 supported.
-
-If the currency saved with the account differs from your preferred currency,
-adjust the balance in Spendly Web instead.
 
 </details>
 

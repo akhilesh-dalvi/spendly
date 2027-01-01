@@ -11,6 +11,7 @@ import {
 	internalQuery,
 	type MutationCtx,
 } from "../_generated/server";
+import { resolvePreferredCurrency } from "../domain/currencies";
 import { requireAccess } from "./access";
 import { expenseEditsEnabled, WRITE_SCOPE } from "./config";
 import { fail } from "./errors";
@@ -101,6 +102,7 @@ const preparedStamp = (
 		| "proposal"
 		| "fingerprint"
 		| "createdAt"
+		| "preparedCurrency"
 		| "expiresAt"
 	>
 ) =>
@@ -112,6 +114,9 @@ const preparedStamp = (
 		input: record.input,
 		operationId: record.operationId,
 		proposal: record.proposal,
+		...(record.preparedCurrency === undefined
+			? {}
+			: { preparedCurrency: record.preparedCurrency }),
 		userId: record.userId,
 	});
 const receiptData = (operation: Operation) => {
@@ -208,6 +213,7 @@ export const prepare = internalMutation({
 			fingerprint: resolved.fingerprint,
 			input,
 			operationId: args.operationId,
+			preparedCurrency: resolvePreferredCurrency(user.currency),
 			proposal: resolved.proposal,
 			userId: user._id,
 		};
@@ -253,6 +259,11 @@ export const commit = internalMutation({
 		try {
 			if (operation.expiresAt <= now) {
 				rejectExpenseEdit("OPERATION_EXPIRED");
+			}
+			if (
+				operation.preparedCurrency !== resolvePreferredCurrency(user.currency)
+			) {
+				rejectExpenseEdit("PREFERRED_CURRENCY_CHANGED");
 			}
 			if (
 				operation.result !== null ||

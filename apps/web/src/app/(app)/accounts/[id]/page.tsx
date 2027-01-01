@@ -8,7 +8,6 @@ import {
 	ArchiveRestore,
 	ChevronLeft,
 	CircleCheck,
-	Coins,
 	Ellipsis,
 	Pencil,
 	Plus,
@@ -19,7 +18,6 @@ import { use, useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AccountActionDialogs } from "@/components/account-actions";
 import { AccountActivity } from "@/components/account-activity";
-import { AccountCurrencyDialog } from "@/components/account-currency-dialog";
 import { AccountForm } from "@/components/account-form";
 import { AccountTypeIcon } from "@/components/account-type-icon";
 import { ActionSourceIndicator } from "@/components/action-source-indicator";
@@ -108,7 +106,7 @@ function AccountBalance({
 	);
 }
 
-type AccountDialog = "archive" | "currency" | "edit";
+type AccountDialog = "archive" | "edit";
 
 /** Changes to the account itself, rather than to the money in it. */
 function AccountMenu({
@@ -129,7 +127,6 @@ function AccountMenu({
 	const [dialog, setDialog] = useState<AccountDialog>();
 	const trigger = useRef<HTMLButtonElement>(null);
 	const openEditor = useCallback(() => setDialog("edit"), []);
-	const openCurrency = useCallback(() => setDialog("currency"), []);
 	const confirmArchive = useCallback(() => setDialog("archive"), []);
 	const close = useCallback(() => setDialog(undefined), []);
 	const changeOpen = useCallback(
@@ -164,10 +161,6 @@ function AccountMenu({
 						<DropdownMenuItem onSelect={openEditor}>
 							<Pencil />
 							Edit account
-						</DropdownMenuItem>
-						<DropdownMenuItem onSelect={openCurrency}>
-							<Coins />
-							Check currency
 						</DropdownMenuItem>
 						{isDefault || account.isArchived ? null : (
 							<DropdownMenuItem onSelect={onMakeDefault}>
@@ -206,14 +199,6 @@ function AccountMenu({
 					/>
 				</DialogContent>
 			</Dialog>
-			<AccountCurrencyDialog
-				accountId={account._id}
-				name={account.name}
-				onClose={close}
-				onCloseAutoFocus={focusTrigger}
-				onOpenChange={changeOpen}
-				open={dialog === "currency"}
-			/>
 			<AlertDialog onOpenChange={changeOpen} open={dialog === "archive"}>
 				<AlertDialogContent onCloseAutoFocus={focusTrigger}>
 					<AlertDialogHeader>

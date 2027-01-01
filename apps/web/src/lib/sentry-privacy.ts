@@ -32,7 +32,6 @@ const OPERATIONS = new Set([
 	"update",
 	"delete",
 	"adjust-balance",
-	"confirm-currency",
 	"transfer",
 	"set-default",
 	"open",

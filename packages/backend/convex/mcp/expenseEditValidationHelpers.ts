@@ -1,6 +1,7 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id, TableNames } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { withoutSavedUnits } from "./currencyWrite";
 import {
 	expenseEditReferenceSchema,
 	prepareExpenseEditSchema,
@@ -76,6 +77,6 @@ export const ownedEditReference = async <T extends TableNames>(
 	if (!(doc && "userId" in doc) || doc.userId !== userId) {
 		return rejectExpenseEdit("RESOURCE_NOT_FOUND");
 	}
-	deps.push(doc);
+	deps.push(withoutSavedUnits(doc));
 	return doc;
 };

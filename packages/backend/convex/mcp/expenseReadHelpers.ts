@@ -2,12 +2,9 @@ import { ConvexError } from "convex/values";
 import { z } from "zod";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import type { SupportedCurrency } from "../domain/currencies";
 import { validateLocalDate } from "../domain/dates";
-import {
-	sumMoneyByCurrency,
-	verifyCurrency,
-	verifyMoney,
-} from "../domain/money";
+import { readStoredAmount, sumStoredAmounts } from "../domain/money";
 import { getRevision } from "../domain/revisions";
 import type { McpCredential } from "./access";
 import { fail } from "./errors";
@@ -123,55 +120,29 @@ export const checkedAccount = async (
 	);
 	return { account, accountType };
 };
-export const currencyContext = (snapshot?: string) => {
-	if (snapshot === undefined) {
-		return {
-			currency: null,
-			currencySource: "unknown" as const,
-			moneyStatus: "unknown" as const,
-			warnings: ["MONEY_CURRENCY_UNKNOWN" as const],
-		};
-	}
+export const isUnsafeAmount = (error: unknown) =>
+	error instanceof ConvexError && error.data === "MONEY_AMOUNT_UNSAFE";
+export const readMcpAmount = (amount: number): number => {
 	try {
-		return {
-			currency: verifyCurrency(snapshot),
-			currencySource: "expense_snapshot" as const,
-			moneyStatus: "known" as const,
-			warnings: [],
-		};
-	} catch {
-		return {
-			currency: null,
-			currencySource: "unknown" as const,
-			moneyStatus: "unsupported" as const,
-			warnings: ["MONEY_CURRENCY_UNSUPPORTED" as const],
-		};
+		return readStoredAmount(amount);
+	} catch (error) {
+		if (isUnsafeAmount(error)) {
+			return fail("MONEY_AMOUNT_UNSAFE");
+		}
+		throw error;
 	}
 };
-export const verifyExpenseMoney = (amount: number, currency?: string) => {
+export const readExpenseAmount = (amount: number): number => {
 	if (!Number.isFinite(amount) || amount <= 0) {
 		return fail("MONEY_AMOUNT_INVALID");
 	}
-	const context = currencyContext(currency);
-	if (context.currency !== null) {
-		try {
-			verifyMoney({ amount, currency: context.currency });
-		} catch (error) {
-			if (
-				error instanceof ConvexError &&
-				error.data === "MONEY_PRECISION_INVALID"
-			) {
-				return fail("MONEY_PRECISION_INVALID");
-			}
-			return fail("MONEY_AMOUNT_UNSAFE");
-		}
-	}
-	return context;
+	return readMcpAmount(amount);
 };
 export const presentExpense = async (
 	ctx: QueryCtx,
 	userId: Id<"users">,
-	row: Doc<"expenses">
+	row: Doc<"expenses">,
+	currency: SupportedCurrency
 ): Promise<ExpenseMetadata> => {
 	if (row.userId !== userId) {
 		return fail("DATA_INTEGRITY_ERROR");
@@ -181,7 +152,7 @@ export const presentExpense = async (
 	} catch {
 		return fail("DATA_INTEGRITY_ERROR");
 	}
-	const money = verifyExpenseMoney(row.amount, row.currencySnapshot);
+	const amount = readExpenseAmount(row.amount);
 	const cycle = row.cycleId
 		? await ownedExpenseEntity(ctx, userId, "expense_cycles", row.cycleId, true)
 		: null;
@@ -208,41 +179,38 @@ export const presentExpense = async (
 		);
 	}
 	return boundExpenseResult(expenseMetadataSchema, {
-		amount: row.amount,
-		date: row.date,
-		id: boundedText(row._id, 200),
-		...money,
 		account: account ? namedRef(account) : null,
+		amount,
 		category: category ? namedRef(category) : null,
 		createdAt: row.createdAt,
 		createdSource: row.createdSource ?? null,
+		currency,
 		cycle: cycle ? namedRef(cycle) : null,
+		date: row.date,
+		id: boundedText(row._id, 200),
 		lastModifiedSource: row.lastModifiedSource ?? null,
 		note: row.spentOn === undefined ? null : boundedText(row.spentOn, 2000),
 		revision: getRevision(row.revision),
 		tags,
 	});
 };
-export const expensePageTotals = (rows: ExpenseMetadata[]) => {
-	if (rows.some((row) => row.moneyStatus === "unknown")) {
-		return {
-			pageTotals: null,
-			pageTotalsError: "MONEY_CURRENCY_UNKNOWN" as const,
-		};
-	}
-	if (rows.some((row) => row.moneyStatus === "unsupported")) {
-		return {
-			pageTotals: null,
-			pageTotalsError: "MONEY_CURRENCY_UNSUPPORTED" as const,
-		};
-	}
+export const expensePageTotal = (
+	amounts: number[],
+	currency: SupportedCurrency
+) => {
 	try {
-		return { pageTotals: sumMoneyByCurrency(rows), pageTotalsError: null };
-	} catch {
 		return {
-			pageTotals: null,
-			pageTotalsError: "MONEY_AMOUNT_UNSAFE" as const,
+			pageTotal: {
+				amount: sumStoredAmounts(amounts),
+				currency,
+			},
+			pageTotalsError: null,
 		};
+	} catch (error) {
+		if (!isUnsafeAmount(error)) {
+			throw error;
+		}
+		return { pageTotal: null, pageTotalsError: "MONEY_AMOUNT_UNSAFE" as const };
 	}
 };
 const payloadSchema = z.strictObject({

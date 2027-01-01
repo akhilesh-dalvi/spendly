@@ -2,6 +2,7 @@ import type { z } from "zod";
 import type { Doc } from "../_generated/dataModel";
 import { requireMcpConfig } from "./config";
 import { fail } from "./errors";
+import { readMcpAmount } from "./expenseReadHelpers";
 import type {
 	compareCyclesInputSchema,
 	cycleReportInputSchema,
@@ -62,10 +63,6 @@ export const reportRecent = (
 ) => {
 	const origin = requireMcpConfig().webOrigin;
 	return rows.slice(0, limit).map((row) => {
-		// Verify even zero/legacy amounts; there is no guessed unit in activity.
-		const currency =
-			reportMetrics([row]).groups[0]?.currency ??
-			fail("MONEY_CURRENCY_UNKNOWN");
 		const cycleId = effectiveCycleId(source, row);
 		const cycle = cycleId ? source.cycleMap.get(cycleId) : undefined;
 		const category = row.categoryId
@@ -76,10 +73,9 @@ export const reportRecent = (
 			: undefined;
 		return {
 			account: account ? reportRef(account, "accounts") : null,
-			amount: row.amount,
+			amount: readMcpAmount(row.amount),
 			category: category ? reportRef(category, "categories") : null,
-			currency,
-			currencySource: "expense_snapshot" as const,
+			currency: source.currency,
 			cycle: cycle ? reportRef(cycle, "cycles") : null,
 			date: row.date,
 			id: row._id,
@@ -123,6 +119,7 @@ export const cycleBreakdown = (
 			key: category._id,
 			kind: "category",
 			metrics: reportMetrics(
+				source.currency,
 				expenses.filter((row) => row.categoryId === category._id),
 				[category]
 			),
@@ -135,7 +132,7 @@ export const cycleBreakdown = (
 				isHidden: false,
 				key: "uncategorized",
 				kind: "uncategorized",
-				metrics: reportMetrics(uncategorized),
+				metrics: reportMetrics(source.currency, uncategorized),
 				name: "Uncategorized",
 				sourceCategoryIds: [],
 				url: null,
@@ -161,6 +158,7 @@ export const cycleBreakdown = (
 			key,
 			kind: type ? "type" : "no_type",
 			metrics: reportMetrics(
+				source.currency,
 				expenses.filter((row) => row.categoryId && ids.has(row.categoryId)),
 				members
 			),
@@ -174,7 +172,7 @@ export const cycleBreakdown = (
 			isHidden: false,
 			key: "uncategorized",
 			kind: "uncategorized",
-			metrics: reportMetrics(uncategorized),
+			metrics: reportMetrics(source.currency, uncategorized),
 			name: "Uncategorized",
 			sourceCategoryIds: [],
 			url: null,
@@ -185,19 +183,6 @@ export const cycleBreakdown = (
 type BreakdownInput =
 	| z.output<typeof cycleReportInputSchema>
 	| z.output<typeof compareCyclesInputSchema>;
-export const breakdownCurrency = (
-	input: BreakdownInput,
-	totals: ReportMetrics
-) => {
-	if (
-		(!input.sort.startsWith("name_") || input.budgetStatus !== undefined) &&
-		totals.groups.length > 1 &&
-		input.sortCurrency === undefined
-	) {
-		return fail("CURRENCY_REQUIRED");
-	}
-	return input.sortCurrency ?? totals.groups[0]?.currency;
-};
 export const selectBreakdownRows = <
 	T extends {
 		key: string;
@@ -207,12 +192,8 @@ export const selectBreakdownRows = <
 	},
 >(
 	rows: T[],
-	input: BreakdownInput,
-	totals: ReportMetrics
+	input: BreakdownInput
 ): T[] => {
-	const currency = breakdownCurrency(input, totals);
-	const group = (row: T) =>
-		row.metrics.groups.find((item) => item.currency === currency);
 	const selected = rows.filter(
 		(row) =>
 			(input.query === undefined ||
@@ -224,12 +205,12 @@ export const selectBreakdownRows = <
 					(hidden) => hidden === (input.visibility === "hidden")
 				)) &&
 			(input.budgetStatus === undefined ||
-				(group(row)?.budgetStatus ?? "no_plan") === input.budgetStatus)
+				row.metrics.budgetStatus === input.budgetStatus)
 	);
 	const [metric] = input.sort.split("_");
 	const direction = input.sort.endsWith("asc") ? 1 : -1;
 	const value = (row: T) => {
-		const money = group(row);
+		const money = row.metrics;
 		if (metric === "spent") {
 			return money?.spent ?? null;
 		}
@@ -304,6 +285,7 @@ export const priorCategoryActual = (
 	return {
 		...base,
 		actual: reportMetrics(
+			source.currency,
 			source.expenses.filter((row) => row.categoryId && ids.has(row.categoryId))
 		),
 		cycle: reportCycle(prior, referenceDate),
@@ -346,7 +328,7 @@ export const comparisonBreakdown = (
 				? !row.categoryId
 				: row.categoryId && ids.has(row.categoryId)
 		);
-		const aggregate = reportMetrics(actuals, members);
+		const aggregate = reportMetrics(source.currency, actuals, members);
 		return {
 			aggregate,
 			cycles: cycleIds.map((cycleId) => {
@@ -360,6 +342,7 @@ export const comparisonBreakdown = (
 					cycleId,
 					duplicateNamesMerged: cycleMembers.length > 1,
 					metrics: reportMetrics(
+						source.currency,
 						actuals.filter((row) => effectiveCycleId(source, row) === cycleId),
 						cycleMembers
 					),

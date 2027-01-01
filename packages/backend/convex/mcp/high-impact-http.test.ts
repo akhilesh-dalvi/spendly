@@ -766,6 +766,7 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 	});
 	it("records Cash at 1,000 INR with one backdated adjustment and recovers the same receipt", async () => {
 		const f = await fixture();
+		await f.web.mutation(api.users.updateCurrency, { currency: "INR" });
 		const accountId = await f.t.run(async (ctx) => {
 			const now = Date.now();
 			const cashId = await ctx.db.insert("accounts", {
@@ -977,6 +978,7 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 
 	it("records the approved 300 INR transfer once, with both ledger links and the chosen date and note", async () => {
 		const f = await fixture();
+		await f.web.mutation(api.users.updateCurrency, { currency: "INR" });
 		const client = await f.connect("high");
 		try {
 			const cashId = await openInrAccount(client, f.typeId, "Cash", 1000);
@@ -1246,7 +1248,6 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 					await f.web.mutation(api.accounts.updateBalance, {
 						...adjustment,
 						accountId: f.activeAccountId,
-						expectedRecordedCurrency: "USD",
 					});
 				} else {
 					await f.web.mutation(api.cli.v1.accounts.adjustBalance, {
@@ -1349,37 +1350,45 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 	});
 	it.each([
 		{
-			caseName: "Web uses the recorded currency under a different preference",
+			caseName: "Web saves in the preferred currency",
+			delta: 0.5,
 			mode: "web",
 			newBalance: 0.8,
 		},
 		{
-			caseName: "Web rejects a sub-cent amount on a recorded account",
-			error: "MONEY_PRECISION_INVALID",
+			caseName: "Web rejects a non-finite target",
+			error: "INVALID_BALANCE",
 			mode: "web",
-			newBalance: 0.405,
+			newBalance: Number.POSITIVE_INFINITY,
 		},
 		{
-			caseName: "CLI rejects a different preferred currency",
-			error: "recorded currency differs",
+			caseName: "CLI saves in the preferred currency",
+			delta: 0.5,
+			expectedPreferredCurrency: "EUR",
+			mode: "cli",
+			newBalance: 0.8,
+		},
+		{
+			caseName: "CLI rejects an out-of-date preference",
+			error: "PREFERRED_CURRENCY_CONFLICT",
+			expectedPreferredCurrency: "USD",
 			mode: "cli",
 			newBalance: 0.8,
 		},
 	])(
-		"changes the MCP revision only after a valid native adjustment: $caseName",
-		async ({ error, mode, newBalance }) => {
+		"only a saved native adjustment changes the revision of the approved account: $caseName",
+		async ({ delta, error, expectedPreferredCurrency, mode, newBalance }) => {
 			const f = await fixture();
 			const client = await f.connect("high");
 			try {
-				const input = {
+				await f.web.mutation(api.users.updateCurrency, { currency: "EUR" });
+				const stale = await prepare(client, {
 					accountId: f.activeAccountId,
 					actualBalance: 0.6,
 					date: "2026-01-10",
 					expectedRevision: 1,
 					operation: "reconcile_account",
-				};
-				await f.web.mutation(api.users.updateCurrency, { currency: "EUR" });
-				const stale = await prepare(client, input);
+				});
 				await f.approveOperation(stale.operationId);
 				const adjustment = {
 					accountId: f.activeAccountId,
@@ -1388,13 +1397,10 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 				};
 				const adjust = () =>
 					mode === "web"
-						? f.web.mutation(api.accounts.updateBalance, {
-								...adjustment,
-								expectedRecordedCurrency: "USD",
-							})
+						? f.web.mutation(api.accounts.updateBalance, adjustment)
 						: f.web.mutation(api.cli.v1.accounts.adjustBalance, {
 								...adjustment,
-								expectedPreferredCurrency: "EUR",
+								expectedPreferredCurrency,
 								expectedRevision: 1,
 								idempotencyKey: "native-adjustment",
 							});
@@ -1415,18 +1421,14 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 					errorCode: "REVISION_CONFLICT",
 					state: "failed",
 				});
-				const fresh = await prepare(client, { ...input, expectedRevision: 2 });
-				expect(fresh.proposal.balances).toMatchObject([
-					{ after: 0.6, before: 0.8, currency: "USD", delta: -0.2 },
-				]);
 				const ledger = await f.web.query(api.accounts.listTransactions, {
 					accountId: f.activeAccountId,
 				});
 				expect(ledger).toMatchObject([
 					{
+						amount: delta,
 						balanceAfter: newBalance,
-						currencySnapshot: "USD",
-						source: "web",
+						source: mode,
 						type: "manual_adjustment",
 					},
 				]);

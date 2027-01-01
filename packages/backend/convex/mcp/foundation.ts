@@ -6,6 +6,7 @@ import {
 } from "convex/server";
 import { v } from "convex/values";
 import { internalMutation, internalQuery } from "../_generated/server";
+import { resolvePreferredCurrency } from "../domain/currencies";
 import { requireAccess } from "./access";
 import { requireMcpConfig, WRITE_SCOPE } from "./config";
 import { matchingCyclesForDate, resolveDate, validateTimezone } from "./dates";
@@ -77,7 +78,7 @@ export const context = internalQuery({
 			dateSource = args.date === undefined ? "user_timezone" : "explicit";
 		}
 		return {
-			currency: user.currency ?? null,
+			currency: resolvePreferredCurrency(user.currency),
 			dateSource,
 			effectiveDate: date,
 			permissions: {

@@ -2,10 +2,10 @@ import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
+import { resolvePreferredCurrency } from "./domain/currencies";
 import { nextRevision } from "./domain/revisions";
 import {
 	getCurrentUser,
-	getVerifiedCurrencySnapshot,
 	validateCategoryOwnership,
 	validateCycleOwnership,
 } from "./helpers";
@@ -66,22 +66,16 @@ const persistOnboardingCategory = async (
 		if (!existingCategoryIds.has(category.categoryId)) {
 			throw new ConvexError("UNAUTHORIZED");
 		}
-		const existing = await ctx.db.get(category.categoryId);
-		const replacementCurrency =
-			category.plannedAmount === undefined
-				? undefined
-				: getVerifiedCurrencySnapshot(user.currency, [category.plannedAmount]);
-		const planCurrencySnapshot =
-			category.plannedAmount === existing?.plannedAmount
-				? existing?.planCurrencySnapshot
-				: replacementCurrency;
 		await ctx.db.patch(category.categoryId, {
 			categoryTypeId: category.categoryTypeId,
 			icon: category.icon,
 			isHidden: false,
 			name: normalizedName,
 			order,
-			planCurrencySnapshot,
+			planCurrencySnapshot:
+				category.plannedAmount === undefined
+					? undefined
+					: resolvePreferredCurrency(user.currency),
 			plannedAmount: category.plannedAmount,
 		});
 		return category.categoryId;
@@ -97,7 +91,7 @@ const persistOnboardingCategory = async (
 		planCurrencySnapshot:
 			category.plannedAmount === undefined
 				? undefined
-				: getVerifiedCurrencySnapshot(user.currency, [category.plannedAmount]),
+				: resolvePreferredCurrency(user.currency),
 		plannedAmount: category.plannedAmount,
 		userId: user._id,
 	});
@@ -418,7 +412,7 @@ export const create = mutation({
 			planCurrencySnapshot:
 				args.plannedAmount === undefined
 					? undefined
-					: getVerifiedCurrencySnapshot(user.currency, [args.plannedAmount]),
+					: resolvePreferredCurrency(user.currency),
 			plannedAmount: args.plannedAmount,
 			userId: user._id,
 		});
@@ -501,7 +495,7 @@ export const update = mutation({
 	},
 	handler: async (ctx, args) => {
 		const user = await getCurrentUser(ctx);
-		const category = await validateCategoryOwnership(ctx, args.id, user._id);
+		await validateCategoryOwnership(ctx, args.id, user._id);
 
 		const updates: Partial<Doc<"categories">> = {};
 		if (args.name !== undefined) {
@@ -517,10 +511,7 @@ export const update = mutation({
 			updates.planCurrencySnapshot = undefined;
 		} else if (args.plannedAmount !== undefined) {
 			updates.plannedAmount = args.plannedAmount;
-			updates.planCurrencySnapshot =
-				args.plannedAmount === category.plannedAmount
-					? category.planCurrencySnapshot
-					: getVerifiedCurrencySnapshot(user.currency, [args.plannedAmount]);
+			updates.planCurrencySnapshot = resolvePreferredCurrency(user.currency);
 		}
 		if (args.icon !== undefined) {
 			updates.icon = args.icon;

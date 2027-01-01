@@ -1,7 +1,11 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import {
+	resolvePreferredCurrency,
+	type SupportedCurrency,
+} from "../domain/currencies";
 import { validateLocalDate } from "../domain/dates";
-import { sumMoneyByCurrency, verifyMoney } from "../domain/money";
+import { sumStoredAmounts } from "../domain/money";
 import { getRevision } from "../domain/revisions";
 import {
 	type CategoryActual,
@@ -15,10 +19,11 @@ import { fail } from "./errors";
 import {
 	boundExpenseResult,
 	boundedText,
-	currencyContext,
+	isUnsafeAmount,
 	namedRef,
 	ownedExpenseEntity,
-	verifyExpenseMoney,
+	readExpenseAmount,
+	readMcpAmount,
 } from "./expenseReadHelpers";
 
 export const CATEGORY_CONTEXT_LIMIT = 500;
@@ -113,57 +118,25 @@ export const categoryJoins = async (
 		cycle: categoryCycleContext(cycle),
 	};
 };
-export const categoryPlan = (row: Doc<"categories">) => {
+const categoryPlan = (row: Doc<"categories">, currency: SupportedCurrency) => {
 	const amount = row.plannedAmount ?? null;
 	if (amount !== null && (!Number.isFinite(amount) || amount < 0)) {
 		return fail("DATA_INTEGRITY_ERROR");
 	}
-	const context = currencyContext(row.planCurrencySnapshot);
-	if (amount !== null && context.currency !== null) {
-		try {
-			verifyMoney({ amount, currency: context.currency });
-		} catch {
-			return fail("MONEY_AMOUNT_UNSAFE");
-		}
-	}
-	return {
-		amount,
-		available: amount !== null && context.currency !== null,
-		currency: context.currency,
-		currencySource:
-			context.currency === null
-				? ("unknown" as const)
-				: ("plan_snapshot" as const),
-		moneyStatus: amount === null ? ("unset" as const) : context.moneyStatus,
-	};
+	return { amount: amount === null ? null : readMcpAmount(amount), currency };
 };
-const actualFailure = (
-	expenseCount: number,
-	error: CategoryActual["error"]
-): CategoryActual => ({
-	available: false,
-	complete: true,
-	error,
-	expenseCount,
-	scope: "category_all_expenses",
-	totals: null,
-});
 export const categoryActual = async (
 	ctx: QueryCtx,
 	userId: Id<"users">,
 	category: Doc<"categories">,
-	budget: CategoryReadBudget
+	budget: CategoryReadBudget,
+	currency: SupportedCurrency
 ): Promise<CategoryActual> => {
 	const expenses = await ctx.db
 		.query("expenses")
 		.withIndex("by_categoryId", (q) => q.eq("categoryId", category._id))
 		.take(CATEGORY_CONTEXT_LIMIT + 1);
 	budget(expenses.length);
-	if (expenses.length === 0) {
-		return actualFailure(0, "NO_EXPENSES");
-	}
-	let unknown = false;
-	let unsupported = false;
 	for (const expense of expenses) {
 		// This index is deliberately NOT user-scoped: never count foreign corrupt links.
 		if (
@@ -178,58 +151,53 @@ export const categoryActual = async (
 		} catch {
 			return fail("DATA_INTEGRITY_ERROR");
 		}
-		const context = verifyExpenseMoney(
-			expense.amount,
-			expense.currencySnapshot
-		);
-		unknown ||= context.moneyStatus === "unknown";
-		unsupported ||= context.moneyStatus === "unsupported";
+		readExpenseAmount(expense.amount);
 	}
-	if (unknown || unsupported) {
-		return actualFailure(
-			expenses.length,
-			unknown ? "MONEY_CURRENCY_UNKNOWN" : "MONEY_CURRENCY_UNSUPPORTED"
-		);
-	}
+	const base = {
+		complete: true as const,
+		expenseCount: expenses.length,
+		scope: "category_all_expenses" as const,
+	};
 	try {
-		const totals = sumMoneyByCurrency(
-			expenses.map((expense) => ({
-				amount: expense.amount,
-				currency: expense.currencySnapshot,
-			}))
-		);
 		return {
+			...base,
 			available: true,
-			complete: true,
 			error: null,
-			expenseCount: expenses.length,
-			scope: "category_all_expenses",
-			totals,
+			total: {
+				amount: sumStoredAmounts(expenses.map((expense) => expense.amount)),
+				currency,
+			},
 		};
-	} catch {
-		return actualFailure(expenses.length, "MONEY_AMOUNT_UNSAFE");
+	} catch (error) {
+		if (!isUnsafeAmount(error)) {
+			throw error;
+		}
+		return {
+			...base,
+			available: false,
+			error: "MONEY_AMOUNT_UNSAFE",
+			total: null,
+		};
 	}
 };
 export const presentCategory = async (
 	ctx: QueryCtx,
-	userId: Id<"users">,
+	user: Doc<"users">,
 	row: Doc<"categories">,
 	budget: CategoryReadBudget
 ): Promise<CategoryMetadata> => {
-	const joins = await categoryJoins(ctx, userId, row);
+	const joins = await categoryJoins(ctx, user._id, row);
+	const currency = resolvePreferredCurrency(user.currency);
+	const plan = categoryPlan(row, currency);
 	return boundExpenseResult(categoryMetadataSchema, {
 		...namedRef(row),
 		...joins,
 		icon: row.icon === undefined ? null : boundedText(row.icon, 200),
 		isHidden: row.isHidden ?? false,
 		order: row.order,
-		plan: categoryPlan(row),
-		planCurrencySnapshot:
-			row.planCurrencySnapshot === undefined
-				? null
-				: boundedText(row.planCurrencySnapshot, 200),
-		plannedAmount: row.plannedAmount ?? null,
-		usage: await categoryActual(ctx, userId, row, budget),
+		plan,
+		plannedAmount: plan.amount,
+		usage: await categoryActual(ctx, user._id, row, budget, currency),
 		...audit(row),
 	});
 };

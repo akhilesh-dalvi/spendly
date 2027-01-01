@@ -466,16 +466,10 @@ export const registerReadCommands = (
 			"--with-source",
 			"show the last recorded account change source (falls back to creation)"
 		)
-		.addOption(
-			new Option(
-				"--recorded-balance",
-				"show the balance in the currency saved with the account, not your preferred one (requires an account)"
-			).conflicts("withSource")
-		)
 		.action(
 			async (
 				account: string | undefined,
-				options: { recordedBalance?: boolean; withSource?: boolean },
+				options: { withSource?: boolean },
 				command: Command
 			) => {
 				const { runAccountGet } = await import("./read-actions.js");

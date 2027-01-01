@@ -25,7 +25,7 @@ const nextCycle = {
 	startDate: "2026-10-01",
 };
 
-describe("recorded evidence without changing legacy Web and CLI semantics", () => {
+describe("preferred-currency labels without changing native amount rules", () => {
 	it("keeps scalar summaries available for mixed and unknown recorded units", async () => {
 		const { test, client, userId, cycle } = await setup();
 		await client.mutation(api.expenses.create, {
@@ -102,7 +102,7 @@ describe("recorded evidence without changing legacy Web and CLI semantics", () =
 		expect(
 			(await test.run(async (ctx) => await ctx.db.get(expense._id)))
 				?.currencySnapshot
-		).toBeUndefined();
+		).toBe("EUR");
 		const newer = await client.mutation(api.expenses.create, {
 			accountId: null,
 			amount: 5,
@@ -111,7 +111,7 @@ describe("recorded evidence without changing legacy Web and CLI semantics", () =
 		expect(newer.currencySnapshot).toBe("EUR");
 	});
 
-	it("never backfills unknown expense units on metadata or amount edits", async () => {
+	it("leaves the original unit alone on metadata edits and stamps new amounts", async () => {
 		const { test, client, userId } = await setup();
 		const expenseId = await test.run(
 			async (ctx) =>
@@ -141,13 +141,13 @@ describe("recorded evidence without changing legacy Web and CLI semantics", () =
 		expect(
 			(await test.run(async (ctx) => await ctx.db.get(expenseId)))
 				?.currencySnapshot
-		).toBeUndefined();
+		).toBe("EUR");
 		expect(
 			await client.query(api.cli.v1.expenses.get, { expenseId })
 		).toMatchObject({ amount: 12, currency: "EUR" });
 	});
 
-	it("snapshots changed plans without relabeling unchanged or legacy onboarding plans", async () => {
+	it("stamps the preferred currency on plans and preserves their amounts", async () => {
 		const { test, client, userId, cycle } = await setup();
 		const category = await client.mutation(api.categories.create, {
 			cycleId: cycle._id,
@@ -164,7 +164,7 @@ describe("recorded evidence without changing legacy Web and CLI semantics", () =
 			name: "Groceries",
 			plannedAmount: 100,
 		});
-		expect(rename?.planCurrencySnapshot).toBe("USD");
+		expect(rename?.planCurrencySnapshot).toBe("EUR");
 		const changed = await client.mutation(api.categories.update, {
 			id: category._id,
 			plannedAmount: 120,
@@ -189,7 +189,7 @@ describe("recorded evidence without changing legacy Web and CLI semantics", () =
 		expect(
 			(await test.run(async (ctx) => await ctx.db.get(legacyId)))
 				?.planCurrencySnapshot
-		).toBeUndefined();
+		).toBe("EUR");
 		await client.mutation(api.categories.saveOnboardingCategories, {
 			categories: [
 				{ categoryId: legacyId, name: "Still legacy", plannedAmount: 10 },
@@ -202,7 +202,7 @@ describe("recorded evidence without changing legacy Web and CLI semantics", () =
 		});
 		expect(
 			categories.find((item) => item._id === legacyId)?.planCurrencySnapshot
-		).toBeUndefined();
+		).toBe("EUR");
 		expect(
 			categories.find((item) => item.name === "New zero")?.planCurrencySnapshot
 		).toBe("EUR");
@@ -218,7 +218,7 @@ describe("recorded evidence without changing legacy Web and CLI semantics", () =
 		).toBe("EUR");
 	});
 
-	it("preserves legacy cycle-copy behavior without claiming unknown or mismatched plan units", async () => {
+	it("copies legacy plans into the preference without converting or changing the source", async () => {
 		const { test, client, cycle } = await setup();
 		const category = await client.mutation(api.categories.create, {
 			cycleId: cycle._id,
@@ -248,7 +248,7 @@ describe("recorded evidence without changing legacy Web and CLI semantics", () =
 			cycleId: mismatched._id,
 		});
 		expect(mismatch?.plannedAmount).toBe(100);
-		expect(mismatch?.planCurrencySnapshot).toBeUndefined();
+		expect(mismatch?.planCurrencySnapshot).toBe("EUR");
 		await test.run(
 			async (ctx) =>
 				await ctx.db.patch(category._id, { planCurrencySnapshot: undefined })
@@ -260,11 +260,11 @@ describe("recorded evidence without changing legacy Web and CLI semantics", () =
 			name: "December",
 			startDate: "2026-12-01",
 		});
-		const [unknown] = await client.query(api.categories.list, {
+		const [copied] = await client.query(api.categories.list, {
 			cycleId: legacy._id,
 		});
-		expect(unknown?.plannedAmount).toBe(100);
-		expect(unknown?.planCurrencySnapshot).toBeUndefined();
+		expect(copied?.plannedAmount).toBe(100);
+		expect(copied?.planCurrencySnapshot).toBe("EUR");
 		const replaced = await client.mutation(api.cycles.create, {
 			categoryPlannedOverrides: [{ id: category._id, plannedAmount: 50 }],
 			copyFromCycleId: cycle._id,
@@ -277,7 +277,7 @@ describe("recorded evidence without changing legacy Web and CLI semantics", () =
 		).toMatchObject({ planCurrencySnapshot: "EUR", plannedAmount: 50 });
 	});
 
-	it("keeps CLI plan snapshots fresh when editing MCP-created plans without new precision restrictions", async () => {
+	it("refreshes CLI plan labels after edits and accepts fractional JPY plans", async () => {
 		const { test, client, cycle } = await setup();
 		const category = await client.mutation(
 			api.cli.v1.resources.createCategory,
@@ -303,7 +303,7 @@ describe("recorded evidence without changing legacy Web and CLI semantics", () =
 		await client.mutation(api.users.updateCurrency, { currency: "EUR" });
 		await forEachSequential(
 			[
-				["unchanged", 100, "USD"],
+				["unchanged", 100, "EUR"],
 				["changed", 120, "EUR"],
 				["clear", null, undefined],
 			] as const,
@@ -329,37 +329,39 @@ describe("recorded evidence without changing legacy Web and CLI semantics", () =
 			}
 		);
 		await client.mutation(api.users.updateCurrency, { currency: "JPY" });
-		const fractional = await client.mutation(
-			api.cli.v1.resources.createCategory,
-			{
+		await expect(
+			client.mutation(api.cli.v1.resources.createCategory, {
 				cycleId: cycle._id,
-				idempotencyKey: "plan-legacy-precision",
-				name: "Fractional JPY remains accepted by CLI",
+				idempotencyKey: "plan-fraction",
+				name: "Fractional JPY",
 				plannedAmount: 0.1,
-			}
-		);
-		expect(fractional.plannedAmount).toBe(0.1);
-		expect(
-			(await test.run(async (ctx) => await ctx.db.get(fractional.id)))
-				?.planCurrencySnapshot
-		).toBeUndefined();
-	});
-
-	it("does not impose new precision failures or invent USD evidence from a display fallback", async () => {
-		const { test, client, userId, cycle } = await setup();
-		await client.mutation(api.users.updateCurrency, { currency: "JPY" });
-		const expense = await client.mutation(api.expenses.create, {
-			accountId: null,
-			amount: 1.01,
-			date: "2026-09-02",
-		});
-		expect(expense.currencySnapshot).toBeUndefined();
-		const category = await client.mutation(api.categories.create, {
-			cycleId: cycle._id,
-			name: "Fraction",
+			})
+		).resolves.toMatchObject({
+			planCurrencySnapshot: "JPY",
 			plannedAmount: 0.1,
 		});
-		expect(category?.planCurrencySnapshot).toBeUndefined();
+	});
+
+	it("accepts Web decimal amounts under JPY and uses the USD fallback", async () => {
+		const { test, client, userId, cycle } = await setup();
+		await client.mutation(api.users.updateCurrency, { currency: "JPY" });
+		await expect(
+			client.mutation(api.expenses.create, {
+				accountId: null,
+				amount: 1.01,
+				date: "2026-09-02",
+			})
+		).resolves.toMatchObject({ amount: 1.01, currencySnapshot: "JPY" });
+		await expect(
+			client.mutation(api.categories.create, {
+				cycleId: cycle._id,
+				name: "Fraction",
+				plannedAmount: 0.1,
+			})
+		).resolves.toMatchObject({
+			planCurrencySnapshot: "JPY",
+			plannedAmount: 0.1,
+		});
 		await test.run(
 			async (ctx) => await ctx.db.patch(userId, { currency: undefined })
 		);
@@ -368,7 +370,7 @@ describe("recorded evidence without changing legacy Web and CLI semantics", () =
 			amount: 1,
 			date: "2026-09-03",
 		});
-		expect(fallback.currencySnapshot).toBeUndefined();
+		expect(fallback.currencySnapshot).toBe("USD");
 		expect(
 			await client.query(api.cli.v1.expenses.get, { expenseId: fallback._id })
 		).toMatchObject({ currency: "USD" });

@@ -371,7 +371,7 @@ const details = (page: CategoryPage) =>
 		icon: row.icon,
 		id: row.id,
 		name: row.name,
-		plan: [row.plan.amount, row.plan.currency, row.plan.moneyStatus],
+		plan: [row.plan.amount, row.plan.currency],
 		type: row.categoryType,
 	}));
 
@@ -401,7 +401,7 @@ describe("F058 cycle category details", () => {
 				icon: "🥕",
 				id: f.groceries._id,
 				name: "Groceries",
-				plan: [5000, "INR", "known"],
+				plan: [5000, "INR"],
 				type: needs,
 			},
 			{
@@ -409,7 +409,7 @@ describe("F058 cycle category details", () => {
 				icon: "☕",
 				id: f.coffee._id,
 				name: "Coffee",
-				plan: [0, "INR", "known"],
+				plan: [0, "INR"],
 				type: wants,
 			},
 			{
@@ -417,7 +417,7 @@ describe("F058 cycle category details", () => {
 				icon: "🚆",
 				id: f.travel._id,
 				name: "Travel",
-				plan: [2000, "INR", "known"],
+				plan: [2000, "INR"],
 				type: null,
 			},
 			{
@@ -425,7 +425,7 @@ describe("F058 cycle category details", () => {
 				icon: null,
 				id: f.gifts._id,
 				name: "Gifts",
-				plan: [null, null, "unset"],
+				plan: [null, "INR"],
 				type: null,
 			},
 		]);
@@ -501,7 +501,7 @@ describe("F058 cycle category details", () => {
 		expect(category).toMatchObject({
 			isHidden: true,
 			name: "Travel",
-			plan: { amount: 2000, available: true, currency: "INR" },
+			plan: { amount: 2000, currency: "INR" },
 		});
 	});
 
@@ -513,7 +513,7 @@ describe("F058 cycle category details", () => {
 				icon: "🛒",
 				id: f.nextGroceries._id,
 				name: "Groceries",
-				plan: [9000, "INR", "known"],
+				plan: [9000, "INR"],
 				type: { color: "#112233", id: f.needs._id, name: "Needs" },
 			},
 		]);
@@ -608,8 +608,8 @@ describe("F058 cycle category details", () => {
 	});
 });
 
-describe("F058 plan evidence", () => {
-	it("shows each plan's own recorded unit and keeps unknown or unsupported history unlabelled", async () => {
+describe("F058 plan labels", () => {
+	it("uses the preference for absent, unsupported and old saved currency", async () => {
 		const f = await fixture();
 		await f.t.run(async ({ db }) => {
 			await db.patch(f.groceries._id, { planCurrencySnapshot: undefined });
@@ -618,58 +618,32 @@ describe("F058 plan evidence", () => {
 		});
 		await editCategory(f, "web", f.gifts._id, { plannedAmount: 40 });
 		const page = await f.list({ includeHidden: true });
-		expect(
-			page.categories.map(({ name, plan, planCurrencySnapshot }) => ({
-				available: plan.available,
-				plan: [plan.amount, plan.currency, plan.currencySource],
-				planCurrencySnapshot,
-				row: [name, plan.moneyStatus],
-			}))
-		).toEqual([
-			{
-				available: false,
-				plan: [5000, null, "unknown"],
-				planCurrencySnapshot: null,
-				row: ["Groceries", "unknown"],
-			},
-			// A recorded zero with no unit is still not "unset".
-			{
-				available: false,
-				plan: [0, null, "unknown"],
-				planCurrencySnapshot: null,
-				row: ["Coffee", "unknown"],
-			},
-			{
-				available: false,
-				plan: [2000, null, "unknown"],
-				planCurrencySnapshot: "XXX",
-				row: ["Travel", "unsupported"],
-			},
-			{
-				available: true,
-				plan: [40, "INR", "plan_snapshot"],
-				planCurrencySnapshot: "INR",
-				row: ["Gifts", "known"],
-			},
+		expect(details(page).map(({ name, plan }) => [name, ...plan])).toEqual([
+			["Groceries", 5000, "INR"],
+			["Coffee", 0, "INR"],
+			["Travel", 2000, "INR"],
+			["Gifts", 40, "INR"],
 		]);
-		// Listing never offers a combined plan figure, least of all across units.
 		expect(page).not.toHaveProperty("totals");
 	});
 
-	it("does not relabel saved plans when the preferred currency changes; only a newly entered plan uses it", async () => {
+	it("relabels saved plans INR → JPY → INR without converting the amounts", async () => {
 		const f = await fixture();
+		await f.t.run(({ db }) =>
+			db.patch(f.groceries._id, { plannedAmount: 12.345 })
+		);
 		const before = await f.list({ includeHidden: true });
-		await f.native.mutation(api.users.updateCurrency, { currency: "USD" });
-		expect(await f.list({ includeHidden: true })).toEqual(before);
-		await editCategory(f, "web", f.gifts._id, { plannedAmount: 25 });
+		await f.native.mutation(api.users.updateCurrency, { currency: "JPY" });
 		expect(
 			details(await f.list({ includeHidden: true })).map((row) => row.plan)
 		).toEqual([
-			[5000, "INR", "known"],
-			[0, "INR", "known"],
-			[2000, "INR", "known"],
-			[25, "USD", "known"],
+			[12.345, "JPY"],
+			[0, "JPY"],
+			[2000, "JPY"],
+			[null, "JPY"],
 		]);
+		await f.native.mutation(api.users.updateCurrency, { currency: "INR" });
+		expect(await f.list({ includeHidden: true })).toEqual(before);
 	});
 });
 
@@ -693,7 +667,7 @@ describe("F058 fresh native changes", () => {
 					icon: "🚆",
 					id: f.travel._id,
 					name: "Travel",
-					plan: [2000, "INR", "known"],
+					plan: [2000, "INR"],
 					type: null,
 				},
 				{
@@ -701,7 +675,7 @@ describe("F058 fresh native changes", () => {
 					icon: "🎁",
 					id: f.gifts._id,
 					name: "Presents",
-					plan: [750, "INR", "known"],
+					plan: [750, "INR"],
 					type: { color: "#445566", id: f.wants._id, name: "Wants" },
 				},
 			]);
@@ -720,13 +694,7 @@ describe("F058 fresh native changes", () => {
 		});
 		expect((await f.list()).categories[0]).toMatchObject({
 			name: "Groceries",
-			plan: {
-				amount: null,
-				available: false,
-				currency: null,
-				moneyStatus: "unset",
-			},
-			planCurrencySnapshot: null,
+			plan: { amount: null, currency: "INR" },
 			plannedAmount: null,
 		});
 	});
@@ -818,7 +786,10 @@ describe("F058 fresh native changes", () => {
 describe("F058 response and work bounds", () => {
 	it("refuses an oversized page rather than dropping categories, and smaller pages return them all", async () => {
 		const f = await fixture();
-		const expected = Array.from({ length: 50 }, (_, index) => `Extra ${index}`);
+		const expected = Array.from(
+			{ length: 50 },
+			(_, index) => `Extra ${index} ${"界".repeat(80)}`
+		);
 		await forEachSequential(expected.entries(), async ([index, name]) => {
 			await f.native.mutation(api.categories.create, {
 				categoryTypeId: f.needs._id,

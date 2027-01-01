@@ -56,7 +56,7 @@ const fixture = async () => {
 		const userId = await ctx.db.insert("users", {
 			clerkId: "owner",
 			createdAt: Date.now(),
-			currency: "JPY",
+			currency: "USD",
 			email: "owner@test.test",
 			timezone: "Asia/Tokyo",
 		});
@@ -589,22 +589,20 @@ describe("exact account corrections and original debit evidence", () => {
 		).toBe(1);
 	});
 	it.each([undefined, "unknown", "EUR"])(
-		"never guesses original expense unit %s from preferences/account",
+		"reviews corrections in the preference with saved expense unit %s",
 		async (currencySnapshot) => {
 			const f = await fixture();
 			await f.t.run(async (ctx) => {
 				await ctx.db.patch(f.expenseId, { currencySnapshot });
 			});
 			const before = await f.entities();
-			await expect(f.preflight({ amount: 0.2 })).rejects.toThrow(
-				currencySnapshot === "EUR"
-					? "MONEY_CURRENCY_MISMATCH"
-					: "MONEY_CURRENCY_"
-			);
+			expect(
+				(await f.preflight({ amount: 0.2 })).proposal.balances[0]
+			).toMatchObject({ currency: "USD", delta: 0.1 });
 			expect(await f.entities()).toEqual(before);
-			await expect(f.preflight({ date: "2026-01-11" })).rejects.toThrow(
-				"MONEY_CURRENCY_"
-			);
+			expect(
+				(await f.preflight({ date: "2026-01-11" })).proposal.balances[0]
+			).toMatchObject({ currency: "USD", delta: 0 });
 			await f.prepare({ tagIds: [] });
 			await f.commit();
 			const after = await f.entities();
@@ -616,31 +614,34 @@ describe("exact account corrections and original debit evidence", () => {
 		}
 	);
 	it.each([undefined, "EUR", "unknown"])(
-		"rejects persisted account unit %s for refunds and debits",
+		"refunds with a saved account currency of %s",
 		async (currency) => {
 			const f = await fixture();
 			await f.t.run(async (ctx) => {
 				await ctx.db.patch(f.accountId, { currency });
 			});
-			await expect(f.prepare({ accountId: null })).rejects.toThrow(
-				"MONEY_CURRENCY_"
-			);
-			expect((await f.records()).operations).toEqual([]);
+			await f.prepare({ accountId: null });
+			expect(await f.commit()).toMatchObject({
+				proposal: { balances: [{ currency: "USD", delta: 0.3 }] },
+				state: "committed",
+			});
 		}
 	);
 	it.each([undefined, "EUR", "unknown"])(
-		"rejects source ledger unit %s even if net/account look correct",
+		"refunds with a saved ledger currency of %s",
 		async (currencySnapshot) => {
 			const f = await fixture();
 			await f.t.run(async (ctx) => {
 				await ctx.db.patch(f.ledgerId, { currencySnapshot });
 			});
-			await expect(f.prepare({ accountId: null })).rejects.toThrow(
-				"MONEY_CURRENCY_"
-			);
+			await f.prepare({ accountId: null });
+			expect(await f.commit()).toMatchObject({
+				proposal: { balances: [{ currency: "USD", delta: 0.3 }] },
+				state: "committed",
+			});
 		}
 	);
-	it("rejects mixed verified/unknown ledger provenance and a nonzero historical account net", async () => {
+	it("rejects a nonzero historical debit regardless of its saved currency", async () => {
 		const f = await fixture();
 		const extra = await f.t.run(
 			async (ctx) =>
@@ -656,9 +657,9 @@ describe("exact account corrections and original debit evidence", () => {
 					userId: f.userId,
 				})
 		);
-		await expect(f.preflight({ accountId: null })).rejects.toThrow(
-			"MONEY_CURRENCY_UNKNOWN"
-		);
+		expect(
+			(await f.preflight({ accountId: null })).proposal.balances[0].delta
+		).toBe(0.3);
 		await f.t.run(async (ctx) => {
 			await ctx.db.patch(extra, { amount: 0.1, currencySnapshot: "USD" });
 		});
@@ -669,9 +670,9 @@ describe("exact account corrections and original debit evidence", () => {
 			await ctx.db.patch(extra, { amount: 0 });
 			await ctx.db.patch(f.otherAccountId, { currency: undefined });
 		});
-		await expect(f.preflight({ accountId: null })).rejects.toThrow(
-			"MONEY_CURRENCY_UNKNOWN"
-		);
+		expect(
+			(await f.preflight({ accountId: null })).proposal.balances[0].delta
+		).toBe(0.3);
 	});
 	it.each(["missing", "wrong_net", "foreign", "wrong_type"])(
 		"fails closed on %s original debit evidence",
@@ -722,9 +723,9 @@ describe("exact account corrections and original debit evidence", () => {
 		await f.t.run(async (ctx) => {
 			await ctx.db.patch(f.accountId, { currentBalance: 0.333 });
 		});
-		await expect(f.prepare({ amount: 0.2 })).rejects.toThrow(
-			"MONEY_PRECISION_INVALID"
-		);
+		expect(
+			(await f.preflight({ amount: 0.2 })).proposal.balances[0].after
+		).toBe(0.433);
 		await f.t.run(async (ctx) => {
 			await ctx.db.patch(f.accountId, { currentBalance: 1e20 });
 		});
@@ -970,15 +971,18 @@ describe("freshness, permissions and durable recovery", () => {
 				?.currentBalance
 		).toBe(-1);
 	});
-	it("revalidates units/source after warning review rather than treating host acknowledgment as proof", async () => {
+	it("revalidates the actual debit after warning review rather than treating host acknowledgment as proof", async () => {
 		const f = await fixture();
 		await f.prepare({ amount: 2 });
 		await f.commit();
 		await f.t.run(async (ctx) => {
-			await ctx.db.patch(f.ledgerId, { currencySnapshot: undefined });
+			await ctx.db.patch(f.ledgerId, {
+				amount: -0.2,
+				currencySnapshot: undefined,
+			});
 		});
 		expect(await f.commit(0, ["NEGATIVE_BALANCE"])).toMatchObject({
-			errorCode: "MONEY_CURRENCY_UNKNOWN",
+			errorCode: "DATA_INTEGRITY_ERROR",
 			state: "failed",
 		});
 	});
@@ -1145,9 +1149,9 @@ describe("bounded scans and legacy reference integrity", () => {
 			});
 		});
 		const before = await f.entities();
-		await expect(f.preflight({ date: "2026-01-09" })).rejects.toThrow(
-			"MONEY_CURRENCY_UNKNOWN"
-		);
+		expect(
+			(await f.preflight({ date: "2026-01-09" })).proposal.balances[0]
+		).toMatchObject({ after: 0.777, currency: "USD" });
 		await f.prepare({ tagIds: [] });
 		await f.commit();
 		const after = await f.entities();
@@ -1157,7 +1161,7 @@ describe("bounded scans and legacy reference integrity", () => {
 			after.expenses.find((row) => row._id === f.expenseId)?.currencySnapshot
 		).toBeUndefined();
 	});
-	it("requires zero net on every historical account and verified persisted identity even for zero nets", async () => {
+	it("requires zero net on every historical account without a currency check", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
 			for (const amount of [-0.1, 0.1]) {
@@ -1314,7 +1318,7 @@ describe("bounded scans and legacy reference integrity", () => {
 			);
 		}
 	);
-	it("changing current preferences between prepare and commit does not relabel snapshots or select defaults", async () => {
+	it("changing current preferences between prepare and commit expires without selecting new defaults", async () => {
 		const f = await fixture();
 		await f.prepare({ amount: 0.2 });
 		await f.t.run(async (ctx) => {
@@ -1324,7 +1328,10 @@ describe("bounded scans and legacy reference integrity", () => {
 				timezone: "America/New_York",
 			});
 		});
-		expect((await f.commit()).state).toBe("committed");
+		expect(await f.commit()).toMatchObject({
+			errorCode: "PREFERRED_CURRENCY_CHANGED",
+			state: "failed",
+		});
 		expect(
 			(await f.entities()).expenses.find((row) => row._id === f.expenseId)
 		).toMatchObject({
@@ -1421,7 +1428,7 @@ describe("receipt and batch byte bounds", () => {
 			...p,
 			committedAt: Number.MAX_VALUE,
 			createdAt: 0.000_001_000_000_000_000_000_2,
-			errorCode: "MONEY_CURRENCY_UNSUPPORTED",
+			errorCode: "PREFERRED_CURRENCY_CHANGED",
 			expiresAt: Number.MAX_VALUE,
 			failedAt: Number.MAX_VALUE,
 			result: {

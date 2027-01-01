@@ -30,7 +30,7 @@ const override = z
 		currency: expenseCurrencySchema
 			.optional()
 			.describe(
-				"Only with an explicit non-null plannedAmount; must match the destination unit."
+				"Only with an explicit non-null plannedAmount; must match the user's current Spendly currency."
 			),
 		icon: categoryIconSchema.nullable().optional(),
 		isHidden: z.boolean().optional(),
@@ -65,7 +65,7 @@ export const prepareCycleCopySchema = z
 		currency: expenseCurrencySchema
 			.optional()
 			.describe(
-				"Destination plan unit only, never FX or a source-unit fallback. Otherwise uses verified saved profile currency; requires monetary plans."
+				"Optional check: this must match the user's current Spendly currency. Copied amounts are not converted."
 			),
 		endDate: cycleDateSchema.describe("Exclusive destination date"),
 		name,
@@ -107,8 +107,10 @@ export const cycleCopyErrorCodeSchema = z.enum([
 	"DATA_INTEGRITY_ERROR",
 	"RESOURCE_LIMIT_EXCEEDED",
 	"OPERATION_EXPIRED",
+	"PREFERRED_CURRENCY_CHANGED",
 	"CYCLE_OVERLAP",
 	"CATEGORY_CYCLE_MISMATCH",
+	// Retained for recovery of receipts issued under the previous currency rule.
 	"MONEY_CURRENCY_UNKNOWN",
 	"MONEY_CURRENCY_UNSUPPORTED",
 	"MONEY_CURRENCY_MISMATCH",

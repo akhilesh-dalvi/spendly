@@ -1,7 +1,10 @@
 "use client";
 
 import { useUser } from "@clerk/nextjs";
-import { useConvex, useConvexAuth, useMutation } from "convex/react";
+import { api } from "@spendly/backend/convex/_generated/api";
+import { resolvePreferredCurrency } from "@spendly/backend/convex/domain/currencies";
+import { useConvex, useConvexAuth, useMutation, useQuery } from "convex/react";
+import { ConvexError } from "convex/values";
 import { CircleCheck, CircleX } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -20,22 +23,65 @@ import {
 import { LinkError } from "../../link-error";
 import { ApprovalForm } from "./approval-form";
 
+const isCurrencyConflict = (error: unknown) => {
+	const data: unknown = error instanceof ConvexError ? error.data : null;
+	return (
+		data !== null &&
+		typeof data === "object" &&
+		"code" in data &&
+		data.code === "PREFERRED_CURRENCY_CHANGED"
+	);
+};
+
+const differsFromPreference = (
+	prepared: string | undefined,
+	preferred: string | undefined
+) => prepared !== undefined && prepared !== resolvePreferredCurrency(preferred);
+
+function DecisionNotice({ decision }: { decision: "approve" | "deny" }) {
+	const approved = decision === "approve";
+	return (
+		<Alert className="mx-auto max-w-2xl">
+			{approved ? <CircleCheck /> : <CircleX />}
+			<AlertTitle>
+				{approved ? "Approval recorded" : "Request declined"}
+			</AlertTitle>
+			<AlertDescription>
+				No operation was applied here.{" "}
+				{approved
+					? "Return to your AI app to finish this request before approval expires. Don’t start it again."
+					: "Return to your AI app to check the request."}
+			</AlertDescription>
+		</Alert>
+	);
+}
+
 export function ApprovalClient({ operationId }: { operationId: string }) {
 	const { user } = useUser();
 	const { isAuthenticated, isLoading } = useConvexAuth();
 	const convex = useConvex();
+	const profile = useQuery(api.users.get, isAuthenticated ? {} : "skip");
 	const approve = useMutation(approveHighImpact);
 	const deny = useMutation(denyHighImpact);
 	const [loaded, setLoaded] = useState<{
 		ownerId: string;
 		view: HighImpactApprovalView;
 	} | null>(null);
-	const [failed, setFailed] = useState(false);
+	const [failure, setFailure] = useState<"currency" | "unavailable" | null>(
+		null
+	);
 	const [pending, setPending] = useState(false);
 	const [decision, setDecision] = useState<"approve" | "deny" | null>(null);
 	const [expired, setExpired] = useState(false);
 	const deciding = useRef<boolean>(false);
 	const ownerId = user?.id;
+	const preparedCurrency = loaded?.view.preparedCurrency;
+	const waitingForCurrency =
+		preparedCurrency !== undefined && profile === undefined;
+	const staleCurrency =
+		loaded?.ownerId === ownerId &&
+		Boolean(profile) &&
+		differsFromPreference(preparedCurrency, profile?.currency);
 
 	useEffect(() => {
 		if (!(isAuthenticated && ownerId)) {
@@ -52,13 +98,13 @@ export function ApprovalClient({ operationId }: { operationId: string }) {
 					return;
 				}
 				if (!view) {
-					setFailed(true);
+					setFailure("unavailable");
 					return;
 				}
 				setLoaded({ ownerId: authenticatedOwnerId, view });
-			} catch {
+			} catch (error) {
 				if (!cancelled) {
-					setFailed(true);
+					setFailure(isCurrencyConflict(error) ? "currency" : "unavailable");
 				}
 			}
 		}
@@ -83,12 +129,14 @@ export function ApprovalClient({ operationId }: { operationId: string }) {
 		async (next: "approve" | "deny") => {
 			if (
 				!(isAuthenticated && loaded && loaded.ownerId === ownerId) ||
-				deciding.current
+				deciding.current ||
+				staleCurrency ||
+				waitingForCurrency
 			) {
 				return;
 			}
 			if (!canDecideHighImpact(loaded.view)) {
-				setFailed(true);
+				setFailure("unavailable");
 				return;
 			}
 			deciding.current = true;
@@ -101,18 +149,28 @@ export function ApprovalClient({ operationId }: { operationId: string }) {
 				const result =
 					next === "approve" ? await approve(args) : await deny(args);
 				if (result?.accepted !== true) {
-					setFailed(true);
+					const changed =
+						result && "currencyChanged" in result && result.currencyChanged;
+					setFailure(changed ? "currency" : "unavailable");
 					return;
 				}
 				setDecision(next);
 			} catch {
-				setFailed(true);
+				setFailure("unavailable");
 			} finally {
 				// On uncertainty do not retry, fetch a replacement hash, or downgrade permissions.
 				setPending(false);
 			}
 		},
-		[approve, deny, isAuthenticated, loaded, ownerId]
+		[
+			approve,
+			deny,
+			isAuthenticated,
+			loaded,
+			ownerId,
+			staleCurrency,
+			waitingForCurrency,
+		]
 	);
 
 	if (isLoading) {
@@ -123,10 +181,20 @@ export function ApprovalClient({ operationId }: { operationId: string }) {
 			<LinkError message="Sign in to Spendly and reopen this approval link. An AI connection token cannot approve an operation." />
 		);
 	}
-	if (failed) {
+	if ((failure === "currency" || staleCurrency) && !decision) {
+		return (
+			<Alert className="mx-auto max-w-2xl">
+				<AlertTitle>Your currency changed</AlertTitle>
+				<AlertDescription>
+					Nothing was saved. Ask ChatGPT or Claude to prepare the request again.
+				</AlertDescription>
+			</Alert>
+		);
+	}
+	if (failure) {
 		return <LinkError message={highImpactApprovalError()} />;
 	}
-	if (!loaded || loaded.ownerId !== ownerId) {
+	if (!loaded || loaded.ownerId !== ownerId || waitingForCurrency) {
 		return (
 			<Skeleton
 				aria-label="Loading the operation preview"
@@ -135,21 +203,7 @@ export function ApprovalClient({ operationId }: { operationId: string }) {
 		);
 	}
 	if (decision) {
-		const approved = decision === "approve";
-		return (
-			<Alert className="mx-auto max-w-2xl">
-				{approved ? <CircleCheck /> : <CircleX />}
-				<AlertTitle>
-					{approved ? "Approval recorded" : "Request declined"}
-				</AlertTitle>
-				<AlertDescription>
-					No operation was applied here.{" "}
-					{approved
-						? "Return to your AI app to finish this request before approval expires. Don’t start it again."
-						: "Return to your AI app to check the request."}
-				</AlertDescription>
-			</Alert>
-		);
+		return <DecisionNotice decision={decision} />;
 	}
 	if (expired || !canDecideHighImpact(loaded.view)) {
 		return <LinkError message={highImpactApprovalError()} />;

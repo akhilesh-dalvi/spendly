@@ -553,6 +553,7 @@ describe("account creation money, opening date and explicit default", () => {
 		"rejects unsafe/inexact opening %s %s",
 		async (amount, currency, code) => {
 			const f = await fixture();
+			await f.t.run(({ db }) => db.patch(f.userId, { currency }));
 			const before = await f.entities();
 			await expect(
 				f.preflight({ ...f.create, currency, startingBalance: amount })
@@ -564,12 +565,15 @@ describe("account creation money, opening date and explicit default", () => {
 			expect((await f.records()).operations).toHaveLength(0);
 		}
 	);
-	it("accepts exact JPY safe-integer boundary and explicit currency without profile fallback", async () => {
+	it("accepts exact JPY safe-integer boundary only when JPY is the preference", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
 			await ctx.db.patch(f.userId, { currency: undefined });
 		});
-		await expect(f.preflight()).rejects.toThrow("MONEY_CURRENCY_UNKNOWN");
+		await expect(f.preflight({ ...f.create, currency: "JPY" })).rejects.toThrow(
+			"MONEY_CURRENCY_MISMATCH"
+		);
+		await f.t.run(({ db }) => db.patch(f.userId, { currency: "JPY" }));
 		await f.prepare({
 			...f.create,
 			currency: "JPY",
@@ -581,12 +585,12 @@ describe("account creation money, opening date and explicit default", () => {
 			state: "committed",
 		});
 	});
-	it("rejects unsupported saved currency; never silently chooses USD", async () => {
+	it("uses the USD default for an unsupported preference", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
-			await ctx.db.patch(f.userId, { currency: "usd" });
+			await ctx.db.patch(f.userId, { currency: "XXX" });
 		});
-		await expect(f.prepare()).rejects.toThrow("MONEY_CURRENCY_UNSUPPORTED");
+		expect((await f.prepare()).proposal.openingEntry?.currency).toBe("USD");
 	});
 	it.each(["2026-02-29", "2026-04-31", "2026-1-01", "2026-01-01T00:00:00Z"])(
 		"rejects non-real opening date %s",

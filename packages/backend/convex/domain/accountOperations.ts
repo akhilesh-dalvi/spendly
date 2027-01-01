@@ -1,26 +1,18 @@
 // biome-ignore-all lint/style/useFilenamingConvention: Convex module filenames use camelCase.
-import { ConvexError, v } from "convex/values";
+import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { validateActiveAccountType } from "../accountTypeHelpers";
 import {
 	applyAccountBalanceChange,
-	getVerifiedCurrencySnapshot,
-	recordAccountBalanceChange,
 	validateAccountOwnership,
 } from "../helpers";
 import type { ActionSource } from "./actionSource";
 import { scheduleAnalyticsOutcome } from "./analyticsQueue";
-import {
-	type SupportedCurrency,
-	supportedCurrencyValidator,
-} from "./currencies";
+import { resolvePreferredCurrency } from "./currencies";
 import { resolveLocalDate } from "./dates";
-import { readStoredMoneyEvidence, sumDerivedAmounts } from "./money";
+import { sumNativeAmounts } from "./money";
 import { assertRevision, INITIAL_REVISION, nextRevision } from "./revisions";
-
-export const normalizeCurrencyCode = (currency?: string): string | undefined =>
-	currency?.trim().toUpperCase() || undefined;
 
 // Also project clean account documents during the schema migration bridge.
 export const withoutStoredAccountCurrency = (account: Doc<"accounts">) => {
@@ -29,54 +21,6 @@ export const withoutStoredAccountCurrency = (account: Doc<"accounts">) => {
 		return fields;
 	}
 	return account;
-};
-
-const recordedBalanceIdentity = { id: v.id("accounts"), name: v.string() };
-export const recordedBalanceValidator = v.union(
-	v.object({
-		...recordedBalanceIdentity,
-		amount: v.number(),
-		currency: supportedCurrencyValidator,
-		moneyStatus: v.literal("known"),
-	}),
-	v.object({
-		...recordedBalanceIdentity,
-		amount: v.number(),
-		currency: v.null(),
-		moneyStatus: v.union(v.literal("unknown"), v.literal("unsupported")),
-	}),
-	v.object({
-		...recordedBalanceIdentity,
-		amount: v.null(),
-		currency: v.null(),
-		moneyStatus: v.literal("unavailable"),
-	})
-);
-
-const readAccountBalanceMoney = (account: Doc<"accounts">) =>
-	readStoredMoneyEvidence(
-		[account.currentBalance, account.startingBalance],
-		account.currency
-	);
-
-/** Same saved account evidence checks as MCP detail, without ledger inference. */
-export const readRecordedAccountBalance = async (
-	ctx: QueryCtx,
-	userId: Id<"users">,
-	accountId: Id<"accounts">
-) => {
-	const account = await validateAccountOwnership(ctx, accountId, userId);
-	const identity = { id: account._id, name: account.name };
-	const evidence = readAccountBalanceMoney(account);
-	if (evidence.moneyStatus === "unavailable") {
-		return {
-			...identity,
-			amount: null,
-			currency: null,
-			moneyStatus: "unavailable",
-		} as const;
-	}
-	return { ...identity, ...evidence, amount: account.currentBalance };
 };
 
 const normalizeName = (name: string): string => {
@@ -155,9 +99,7 @@ export const commitAccountCreate = async (
 	openingTransaction: Doc<"account_transactions">;
 }> => {
 	const now = options.now ?? Date.now();
-	const currencySnapshot = getVerifiedCurrencySnapshot(options.user.currency, [
-		options.prepared.startingBalance,
-	]);
+	const currencySnapshot = resolvePreferredCurrency(options.user.currency);
 	const accountId = await ctx.db.insert("accounts", {
 		accountTypeId: options.prepared.accountType._id,
 		createdAt: now,
@@ -397,74 +339,10 @@ export const commitDefaultAccount = async (
 	return updated;
 };
 
-export const balanceAdjustmentContextValidator = v.union(
-	v.object({ status: v.literal("legacy") }),
-	v.object({ status: v.literal("blocked") }),
-	v.object({
-		amount: v.number(),
-		currency: supportedCurrencyValidator,
-		status: v.literal("recorded"),
-	})
-);
-
-export const readBalanceAdjustmentContext = async (
-	ctx: QueryCtx,
-	userId: Id<"users">,
-	accountId: Id<"accounts">
-) => {
-	const account = await validateAccountOwnership(ctx, accountId, userId);
-	if (account.currency === undefined) {
-		return { status: "legacy" } as const;
-	}
-	const money = readAccountBalanceMoney(account);
-	return money.moneyStatus === "known"
-		? ({
-				amount: account.currentBalance,
-				currency: money.currency,
-				status: "recorded",
-			} as const)
-		: ({ status: "blocked" } as const);
-};
-
-type BalanceCurrencyReview =
-	| { surface: "web"; expectedRecordedCurrency?: SupportedCurrency }
-	| { surface: "cli" };
-
-const resolveAdjustmentCurrency = (
-	account: Doc<"accounts">,
-	preferredCurrency: string,
-	review: BalanceCurrencyReview
-): SupportedCurrency | undefined => {
-	if (account.currency === undefined) {
-		if (
-			review.surface === "web" &&
-			review.expectedRecordedCurrency !== undefined
-		) {
-			throw new ConvexError("BALANCE_ADJUSTMENT_CURRENCY_CHANGED");
-		}
-		return undefined;
-	}
-	const money = readAccountBalanceMoney(account);
-	if (money.moneyStatus !== "known") {
-		throw new ConvexError("BALANCE_ADJUSTMENT_CURRENCY_UNAVAILABLE");
-	}
-	if (review.surface === "web") {
-		if (review.expectedRecordedCurrency !== money.currency) {
-			throw new ConvexError("BALANCE_ADJUSTMENT_CURRENCY_CHANGED");
-		}
-	} else if (preferredCurrency !== money.currency) {
-		// The CLI presents and accepts amounts in the preferred unit, so it can
-		// only adjust a recorded balance when those two units agree.
-		throw new ConvexError("BALANCE_ADJUSTMENT_CLI_CURRENCY_MISMATCH");
-	}
-	return money.currency;
-};
-
 export interface PreparedBalanceAdjustment {
 	account: Doc<"accounts">;
 	adjustment: number;
 	currency: string;
-	currencySnapshot?: SupportedCurrency;
 	date: string;
 	note?: string;
 	resultingBalance: number;
@@ -475,7 +353,6 @@ export const prepareBalanceAdjustment = async (
 	ctx: QueryCtx | MutationCtx,
 	options: {
 		accountId: Id<"accounts">;
-		currencyReview: BalanceCurrencyReview;
 		date?: string;
 		expectedRevision?: number;
 		newBalance: number;
@@ -500,25 +377,15 @@ export const prepareBalanceAdjustment = async (
 		);
 	}
 	assertFiniteAmount(options.newBalance, "INVALID_BALANCE");
-	const preferredCurrency =
-		normalizeCurrencyCode(options.user.currency) ?? "USD";
-	const currencySnapshot = resolveAdjustmentCurrency(
-		account,
-		preferredCurrency,
-		options.currencyReview
-	);
+	const currency = resolvePreferredCurrency(options.user.currency);
+	// Even a rounding-only difference must converge to the explicit target.
 	const adjustment =
-		currencySnapshot === undefined
-			? options.newBalance - account.currentBalance
-			: sumDerivedAmounts(
-					[options.newBalance, -account.currentBalance],
-					currencySnapshot
-				);
+		sumNativeAmounts([options.newBalance, -account.currentBalance]) ||
+		options.newBalance - account.currentBalance;
 	return {
 		account,
 		adjustment,
-		currency: currencySnapshot ?? preferredCurrency,
-		currencySnapshot,
+		currency,
 		date: resolveLocalDate(options.date, options.now),
 		note: normalizeOptionalNote(options.note),
 		resultingBalance: options.newBalance,
@@ -536,25 +403,16 @@ export const commitBalanceAdjustment = async (
 }> => {
 	let transactionId: Id<"account_transactions"> | undefined;
 	if (prepared.adjustment !== 0) {
-		transactionId = await recordAccountBalanceChange(
-			ctx,
-			prepared.account,
-			{
-				amount: prepared.adjustment,
-				date: prepared.date,
-				note: prepared.note,
-				source,
-				type: "manual_adjustment",
-			},
-			{
-				// Legacy adjustments keep their original arithmetic and have no unit.
-				balanceAfter:
-					prepared.currencySnapshot === undefined
-						? prepared.account.currentBalance + prepared.adjustment
-						: prepared.resultingBalance,
-				currencySnapshot: prepared.currencySnapshot,
-			}
-		);
+		transactionId = await applyAccountBalanceChange(ctx, {
+			accountId: prepared.account._id,
+			amount: prepared.adjustment,
+			date: prepared.date,
+			note: prepared.note,
+			resultingBalance: prepared.resultingBalance,
+			source,
+			type: "manual_adjustment",
+			userId: prepared.account.userId,
+		});
 	}
 	const [account, transaction] = await Promise.all([
 		ctx.db.get(prepared.account._id),
@@ -594,6 +452,7 @@ export const prepareTransfer = async (
 		throw new ConvexError("TRANSFER_SAME_ACCOUNT");
 	}
 	assertPositiveAmount(options.amount, "INVALID_TRANSFER_AMOUNT");
+	const currency = resolvePreferredCurrency(options.user.currency);
 	const [fromAccount, toAccount] = await Promise.all([
 		validateAccountOwnership(ctx, options.fromAccountId, options.user._id),
 		validateAccountOwnership(ctx, options.toAccountId, options.user._id),
@@ -617,7 +476,7 @@ export const prepareTransfer = async (
 	}
 	return {
 		amount: options.amount,
-		currency: normalizeCurrencyCode(options.user.currency) ?? "USD",
+		currency,
 		date: resolveLocalDate(options.date, options.now),
 		fromAccount,
 		note: normalizeOptionalNote(options.note),

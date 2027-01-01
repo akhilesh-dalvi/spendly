@@ -137,7 +137,7 @@ describe("web categories and tags", () => {
 				id: category._id,
 				plannedAmount: 100,
 			})
-		).toMatchObject({ planCurrencySnapshot: "USD", plannedAmount: 100 });
+		).toMatchObject({ planCurrencySnapshot: "EUR", plannedAmount: 100 });
 		const cleared = await owner.mutation(api.categories.update, {
 			categoryTypeId: null,
 			id: category._id,

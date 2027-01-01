@@ -1,5 +1,5 @@
 import type { Doc, Id } from "../_generated/dataModel";
-import { verifyCurrency, verifyMoney } from "../domain/money";
+import { verifyMoney } from "../domain/money";
 import { getRevision } from "../domain/revisions";
 import {
 	type CategoryEntitySnapshot,
@@ -17,6 +17,7 @@ import {
 	rejectCategoryWrite,
 	validateCategoryCycle,
 } from "./categoryWriteReferences";
+import { currencyForWrite, withoutSavedUnits } from "./currencyWrite";
 
 export const MAX_CATEGORY_TYPE_SCAN = 1000;
 const canonicalValue = (value: unknown): unknown => {
@@ -63,7 +64,10 @@ type TypeCommand = Extract<
 >;
 type CategoryCommand = Exclude<CategoryWriteCommand, TypeCommand>;
 type ProposalDetails = Omit<CategoryWriteProposal, "before" | "after">;
-const categorySnapshot = (doc: Doc<"categories">): CategorySnapshot => ({
+const categorySnapshot = (
+	doc: Doc<"categories">,
+	currency: string
+): CategorySnapshot => ({
 	categoryTypeId: doc.categoryTypeId ?? null,
 	cycleId: doc.cycleId,
 	icon: doc.icon ?? null,
@@ -72,7 +76,7 @@ const categorySnapshot = (doc: Doc<"categories">): CategorySnapshot => ({
 	kind: "category",
 	name: doc.name,
 	order: doc.order,
-	planCurrencySnapshot: doc.planCurrencySnapshot ?? null,
+	planCurrencySnapshot: doc.plannedAmount === undefined ? null : currency,
 	plannedAmount: doc.plannedAmount ?? null,
 	revision: categoryRevision(doc.revision),
 });
@@ -111,37 +115,7 @@ const resolvePlan = (
 	if (input.plannedAmount === null) {
 		return { planCurrencySnapshot: null, plannedAmount: null };
 	}
-	// Same-value legacy intent is not permission to migrate/relabel its unit.
-	if (
-		before.plannedAmount === input.plannedAmount &&
-		before.planCurrencySnapshot === null
-	) {
-		if (input.currency !== undefined) {
-			return rejectCategoryWrite("MONEY_CURRENCY_UNKNOWN");
-		}
-		proposal.currencySource = "unchanged";
-		return { planCurrencySnapshot: null, plannedAmount: before.plannedAmount };
-	}
-	if (before.plannedAmount === input.plannedAmount) {
-		const currency = verifyCurrency(before.planCurrencySnapshot);
-		if (input.currency !== undefined && input.currency !== currency) {
-			return rejectCategoryWrite("MONEY_CURRENCY_MISMATCH");
-		}
-		verifyMoney({ amount: input.plannedAmount, currency });
-		proposal.currencySource = "unchanged";
-		return {
-			planCurrencySnapshot: currency,
-			plannedAmount: before.plannedAmount,
-		};
-	}
-	const currency = verifyCurrency(input.currency ?? user.currency);
-	if (
-		before.plannedAmount !== null &&
-		before.planCurrencySnapshot !== null &&
-		verifyCurrency(before.planCurrencySnapshot) !== currency
-	) {
-		return rejectCategoryWrite("MONEY_CURRENCY_MISMATCH");
-	}
+	const currency = currencyForWrite(user, input.currency);
 	verifyMoney({ amount: input.plannedAmount, currency });
 	proposal.currencySource =
 		input.currency === undefined ? "user_default" : "explicit";
@@ -244,7 +218,7 @@ const newCategorySnapshot = async (
 	if (last && last.userId !== userId) {
 		return rejectCategoryWrite("DATA_INTEGRITY_ERROR");
 	}
-	dependencies.push(last);
+	dependencies.push(last ? withoutSavedUnits(last) : null);
 	return {
 		categoryTypeId: null,
 		cycleId,
@@ -290,8 +264,14 @@ const resolveCategoryBase = async (
 		user._id,
 		category?.categoryTypeId
 	);
-	dependencies.push(category, cycle, existingType);
-	const before = category ? categorySnapshot(category) : null;
+	dependencies.push(
+		category ? withoutSavedUnits(category) : null,
+		cycle,
+		existingType
+	);
+	const before = category
+		? categorySnapshot(category, currencyForWrite(user))
+		: null;
 	if (
 		before &&
 		input.operation !== "create_category" &&

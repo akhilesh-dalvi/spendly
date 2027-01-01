@@ -32,7 +32,7 @@ const reviewEuro = async (
 };
 
 describe("CLI preferred currency", () => {
-	it("previews read-only, persists only currency, and treats the stored match as a no-op", async () => {
+	it("previews read-only and advances the preferences revision only on a currency change", async () => {
 		const { owner, other } = await setup();
 		const before = await owner.query(api.users.get, {});
 		const preview = await owner.query(settings.previewCurrency, euro);
@@ -51,6 +51,7 @@ describe("CLI preferred currency", () => {
 		expect(await owner.query(api.users.get, {})).toEqual({
 			...before,
 			currency: "EUR",
+			mcpPreferencesRevision: (before?.mcpPreferencesRevision ?? 1) + 1,
 		});
 		expect(await other.query(api.users.get, {})).toMatchObject({
 			currency: "USD",
@@ -64,6 +65,24 @@ describe("CLI preferred currency", () => {
 				idempotencyKey: "currency-no-change",
 			})
 		).toEqual({ changed: false, currency: "EUR" });
+		expect(await owner.query(api.users.get, {})).toMatchObject({
+			mcpPreferencesRevision: (before?.mcpPreferencesRevision ?? 1) + 1,
+		});
+	});
+
+	it("advances the MCP preference revision for a Web change but not a repeated selection", async () => {
+		const { owner } = await setup();
+		const before = await owner.query(api.users.get, {});
+		await owner.mutation(api.users.updateCurrency, { currency: "USD" });
+		expect(await owner.query(api.users.get, {})).toEqual(before);
+		await owner.mutation(api.users.updateCurrency, { currency: "EUR" });
+		const changed = await owner.query(api.users.get, {});
+		expect(changed).toMatchObject({
+			currency: "EUR",
+			mcpPreferencesRevision: (before?.mcpPreferencesRevision ?? 1) + 1,
+		});
+		await owner.mutation(api.users.updateCurrency, { currency: "EUR" });
+		expect(await owner.query(api.users.get, {})).toEqual(changed);
 	});
 
 	it("relabels all values without rewriting expenses, plans, accounts, or the ledger", async () => {

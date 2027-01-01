@@ -12,6 +12,7 @@ import {
 	type MutationCtx,
 	type QueryCtx,
 } from "../_generated/server";
+import { resolvePreferredCurrency } from "../domain/currencies";
 import { normalizeSpentOnForSearch } from "../domain/expenseOperations";
 import { INITIAL_REVISION } from "../domain/revisions";
 import { requireAccess } from "./access";
@@ -195,6 +196,7 @@ export const prepare = internalMutation({
 			fingerprint: resolved.fingerprint,
 			input,
 			operationId: args.operationId,
+			preparedCurrency: resolvePreferredCurrency(user.currency),
 			profileFingerprint: expenseProfileFingerprint(user),
 			proposal: resolved.proposal,
 			result: null,
@@ -292,6 +294,11 @@ export const commit = internalMutation({
 		try {
 			if (operation.expiresAt <= now) {
 				rejectExpenseWrite("OPERATION_EXPIRED");
+			}
+			if (
+				operation.preparedCurrency !== resolvePreferredCurrency(user.currency)
+			) {
+				rejectExpenseWrite("PREFERRED_CURRENCY_CHANGED");
 			}
 			if (expenseProfileFingerprint(user) !== operation.profileFingerprint) {
 				rejectExpenseWrite("REVISION_CONFLICT");

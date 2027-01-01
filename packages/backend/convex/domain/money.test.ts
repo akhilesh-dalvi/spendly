@@ -1,36 +1,46 @@
 import { describe, expect, it } from "vitest";
 import {
-	assertCompatibleCurrency,
-	snapshotPlan,
-	sumDerivedAmounts,
-	sumMoney,
-	sumMoneyByCurrency,
-	verifyCurrency,
-	verifyMonetaryDerivation,
+	readStoredAmount,
+	sumLedgerAmounts,
+	sumNativeAmounts,
+	sumStoredAmounts,
 	verifyMoney,
 } from "./money";
 
-describe("verified money", () => {
-	it("requires an explicit, supported ISO identity", () => {
-		for (const currency of [undefined, null]) {
-			expect(() => verifyCurrency(currency)).toThrow("MONEY_CURRENCY_UNKNOWN");
-		}
-		for (const currency of [
-			"",
-			"usd",
-			" USD",
-			"XXX",
-			"BTC",
-			"KWD",
-			"toString",
-		]) {
-			expect(() => verifyCurrency(currency)).toThrow(
-				"MONEY_CURRENCY_UNSUPPORTED"
-			);
-		}
-		expect(verifyCurrency("JPY")).toBe("JPY");
+describe("stored decimals", () => {
+	it("cleans float tails and retains genuine decimal amounts", () => {
+		expect(readStoredAmount(0.1 + 0.2)).toBe(0.3);
+		expect(readStoredAmount(12.345)).toBe(12.345);
+		expect(sumStoredAmounts([0.1 + 0.2, 1])).toBe(1.3);
+		expect(sumStoredAmounts([12.5, -1.234])).toBe(11.266);
+		expect(sumStoredAmounts([1e-7, 2e-7, 3e-7])).toBe(1e-6);
+		expect(sumStoredAmounts([])).toBe(0);
 	});
 
+	it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1])(
+		"rejects unsafe stored value %s before it can contribute to a total",
+		(amount) => {
+			expect(() => readStoredAmount(amount)).toThrow("MONEY_AMOUNT_UNSAFE");
+			expect(() => sumStoredAmounts([amount, -amount])).toThrow(
+				"MONEY_AMOUNT_UNSAFE"
+			);
+		}
+	);
+
+	it("accepts in-range totals even when the result cannot exactly fit a number", () => {
+		expect(() => sumStoredAmounts([Number.MAX_SAFE_INTEGER, 1])).toThrow(
+			"MONEY_AMOUNT_UNSAFE"
+		);
+		expect(sumStoredAmounts([90_000_000_000_000, 0.001])).toBe(
+			90_000_000_000_000
+		);
+		expect(() => sumStoredAmounts([Number.MAX_SAFE_INTEGER, 0.001])).toThrow(
+			"MONEY_AMOUNT_UNSAFE"
+		);
+	});
+});
+
+describe("verified money", () => {
 	it("checks decimal precision without rounding and rejects unsafe money", () => {
 		expect(verifyMoney({ amount: 0.29, currency: "USD" }).amount).toBe(0.29);
 		expect(verifyMoney({ amount: 10, currency: "JPY" }).amount).toBe(10);
@@ -52,77 +62,22 @@ describe("verified money", () => {
 		).toThrow("MONEY_AMOUNT_UNSAFE");
 	});
 
-	it("aggregates exactly by currency and never adds unlike or unknown amounts", () => {
-		const amounts = [
-			{ amount: 0.1, currency: "USD" },
-			{ amount: 0.2, currency: "USD" },
-			{ amount: 500, currency: "JPY" },
-		];
-		expect(sumMoneyByCurrency(amounts)).toEqual([
-			{ amount: 500, currency: "JPY" },
-			{ amount: 0.3, currency: "USD" },
-		]);
-		expect(() => sumMoney(amounts)).toThrow("MONEY_CURRENCY_MISMATCH");
-		expect(() => sumMoneyByCurrency([{ amount: 1 }])).toThrow(
-			"MONEY_CURRENCY_UNKNOWN"
-		);
-		expect(
-			sumMoney([
-				{ amount: 1, currency: "USD" },
-				{ amount: -1, currency: "USD" },
-			])
-		).toEqual({ amount: 0, currency: "USD" });
-		expect(sumMoney([])).toBeUndefined();
-		expect(() =>
-			sumMoneyByCurrency([
-				{ amount: Number.MAX_SAFE_INTEGER, currency: "JPY" },
-				{ amount: 1, currency: "JPY" },
-			])
-		).toThrow("MONEY_AMOUNT_UNSAFE");
+	it("balances saved amounts exactly without requiring today's minor unit", () => {
+		expect(sumLedgerAmounts([0.1 + 0.2, 1])).toBe(1.3);
+		expect(sumLedgerAmounts([12.5, -1])).toBe(11.5);
+		expect(sumLedgerAmounts([0.123_456_7, 0.001])).toBe(0.124_456_7);
 	});
 
-	it("permits empty or individually zero derived amounts without inventing a currency", () => {
-		expect(sumDerivedAmounts([], undefined)).toBe(0);
-		expect(sumDerivedAmounts([0, 0], undefined)).toBe(0);
-		expect(sumDerivedAmounts([], "USD")).toBe(0);
-	});
-
-	it("rejects unknown nonzero derived amounts even when they would cancel out", () => {
-		expect(() => sumDerivedAmounts([1], undefined)).toThrow(
-			"MONEY_CURRENCY_UNKNOWN"
+	it("keeps native arithmetic available beyond MCP bounds", () => {
+		const large = Number.MAX_SAFE_INTEGER + 1;
+		expect(sumNativeAmounts([large, -large, 2])).toBe(2);
+		expect(sumNativeAmounts([Number.MAX_SAFE_INTEGER, 1])).toBe(large);
+		expect(sumNativeAmounts([Number.POSITIVE_INFINITY, 1])).toBe(
+			Number.POSITIVE_INFINITY
 		);
-		expect(() => sumDerivedAmounts([1, -1], undefined)).toThrow(
-			"MONEY_CURRENCY_UNKNOWN"
+		expect(sumLedgerAmounts([0.1, 0.2])).toBe(0.3);
+		expect(() => sumLedgerAmounts([large, -large, 2])).toThrow(
+			"MONEY_AMOUNT_UNSAFE"
 		);
-	});
-
-	it("derives exact signed amounts only within the verified currency precision", () => {
-		expect(sumDerivedAmounts([0.1, 0.2], "USD")).toBe(0.3);
-		expect(sumDerivedAmounts([1, -1.25], "USD")).toBe(-0.25);
-		expect(() => sumDerivedAmounts([0.001], "USD")).toThrow(
-			"MONEY_PRECISION_INVALID"
-		);
-	});
-
-	it("requires verified compatible plans for scalar monetary derivation", () => {
-		expect(snapshotPlan(undefined, undefined)).toBeUndefined();
-		expect(snapshotPlan(0, "USD")).toBe("USD");
-		expect(() => snapshotPlan(-1, "USD")).toThrow("INVALID_PLANNED_AMOUNT");
-		expect(() => assertCompatibleCurrency(undefined, "USD")).toThrow(
-			"MONEY_CURRENCY_UNKNOWN"
-		);
-		expect(() => assertCompatibleCurrency("USD", "EUR")).toThrow(
-			"MONEY_CURRENCY_MISMATCH"
-		);
-		expect(() =>
-			verifyMonetaryDerivation(
-				[{ amount: 1, currencySnapshot: "USD" }],
-				[{ planCurrencySnapshot: "EUR", plannedAmount: 1 }]
-			)
-		).toThrow("MONEY_CURRENCY_MISMATCH");
-		expect(() => verifyMonetaryDerivation([], [{ plannedAmount: 0 }])).toThrow(
-			"MONEY_CURRENCY_UNKNOWN"
-		);
-		expect(verifyMonetaryDerivation([], [{}])).toBeUndefined();
 	});
 });

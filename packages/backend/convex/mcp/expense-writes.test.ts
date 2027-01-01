@@ -500,7 +500,7 @@ describe("expense defaults, resolution, currency and exact money", () => {
 				sources: {
 					account: "user_default",
 					category: "explicit",
-					currency: "account",
+					currency: "user_default",
 					cycle: "date",
 					date: "explicit",
 				},
@@ -778,74 +778,44 @@ describe("expense defaults, resolution, currency and exact money", () => {
 			after.ledger.filter((row) => row.currencySnapshot === "USD")
 		).toHaveLength(1);
 	});
-	it("requires persisted account currency even when profile and input agree; explicit unassigned is safe", async () => {
-		const f = await fixture();
-		await f.t.run(
-			async (ctx) => await ctx.db.patch(f.accountId, { currency: undefined })
-		);
-		for (const currency of [undefined, "USD"] as const) {
-			// biome-ignore lint/performance/noAwaitInLoops: Complete each call before testing the next state or quota transition.
-			await expect(f.prepare({ ...baseInput, currency })).rejects.toThrow(
-				"MONEY_CURRENCY_UNKNOWN"
-			);
-		}
-		const prepared = await f.prepare({
-			...baseInput,
-			accountId: null,
-			currency: "USD",
-		});
-		expect(prepared.proposal).toMatchObject({
-			currency: "USD",
-			sources: { currency: "explicit" },
-		});
-		await f.commit();
-		expect((await f.snapshot()).ledger).toHaveLength(0);
-		expect((await f.snapshot()).accounts[0].currency).toBeUndefined();
-	});
-	it("supports explicit new-expense currency but never FX or unknown profile defaults", async () => {
-		const f = await fixture();
-		await expect(f.prepare({ ...baseInput, currency: "EUR" })).rejects.toThrow(
-			"MONEY_CURRENCY_MISMATCH"
-		);
-		await f.t.run(
-			async (ctx) => await ctx.db.patch(f.userId, { currency: undefined })
-		);
-		await expect(f.prepare({ ...baseInput, accountId: null })).rejects.toThrow(
-			"CURRENCY_REQUIRED"
-		);
-		expect(
-			(await f.prepare({ ...baseInput, accountId: null, currency: "EUR" }))
-				.proposal.currency
-		).toBe("EUR");
-		await f.t.run(
-			async (ctx) => await ctx.db.patch(f.userId, { currency: "XYZ" })
-		);
-		await expect(
-			f.prepare({ ...baseInput, accountId: null }, 1)
-		).rejects.toThrow("MONEY_CURRENCY_UNSUPPORTED");
-		await f.t.run(
-			async (ctx) => await ctx.db.patch(f.accountId, { currency: "XYZ" })
-		);
-		await expect(f.prepare(baseInput, 1)).rejects.toThrow(
-			"MONEY_CURRENCY_UNSUPPORTED"
-		);
-	});
-	it.each([
-		["USD", 0.001, "MONEY_PRECISION_INVALID"],
-		["USD", 0.1 + 0.2, "MONEY_PRECISION_INVALID"],
-		["JPY", 0.1, "MONEY_PRECISION_INVALID"],
-		["USD", Number.MAX_SAFE_INTEGER, "MONEY_AMOUNT_UNSAFE"],
-	])(
-		"validates current balance unit precision %s %s",
-		async (currency, currentBalance, code) => {
+	it.each([undefined, "EUR"])(
+		"debits an account with saved currency %s in the preference",
+		async (currency) => {
 			const f = await fixture();
-			await f.t.run(
-				async (ctx) =>
-					await ctx.db.patch(f.accountId, { currency, currentBalance })
-			);
-			await expect(f.prepare({ ...baseInput, amount: 1 })).rejects.toThrow(
-				code
-			);
+			await f.t.run(({ db }) => db.patch(f.accountId, { currency }));
+			await f.prepare({ ...baseInput, currency: "USD" });
+			expect(await f.commit()).toMatchObject({ state: "committed" });
+			expect((await f.snapshot()).ledger).toMatchObject([
+				{ amount: -0.2, currencySnapshot: "USD" },
+			]);
+		}
+	);
+	it.each([undefined, "XYZ"])(
+		"defaults to USD when the preference is %s and rejects a different explicit unit",
+		async (currency) => {
+			const f = await fixture();
+			await f.t.run(({ db }) => db.patch(f.userId, { currency }));
+			await expect(
+				f.prepare({ ...baseInput, accountId: null, currency: "EUR" })
+			).rejects.toThrow("MONEY_CURRENCY_MISMATCH");
+			expect(
+				(await f.prepare({ ...baseInput, accountId: null })).proposal.currency
+			).toBe("USD");
+		}
+	);
+	it.each([0.001, 0.1 + 0.2, 12.5])(
+		"accepts a derived balance from stored amount %s",
+		async (currentBalance) => {
+			const f = await fixture();
+			await f.t.run(async ({ db }) => {
+				await db.patch(f.userId, { currency: "JPY" });
+				await db.patch(f.accountId, { currency: "USD", currentBalance });
+			});
+			const p = await f.prepare({ ...baseInput, amount: 1 });
+			expect(p.proposal).toMatchObject({
+				balance: { delta: -1 },
+				currency: "JPY",
+			});
 		}
 	);
 	it("checks expense precision including JPY and performs 0.1 + 0.2 exactly through sequential debits", async () => {
@@ -859,13 +829,10 @@ describe("expense defaults, resolution, currency and exact money", () => {
 		await f.prepare({ ...baseInput, amount: 0.2 }, 1);
 		await f.commit(1);
 		expect((await f.snapshot()).accounts[0].currentBalance).toBe(0);
-		await f.t.run(
-			async (ctx) =>
-				await ctx.db.patch(f.accountId, {
-					currency: "JPY",
-					currentBalance: 100,
-				})
-		);
+		await f.t.run(async ({ db }) => {
+			await db.patch(f.userId, { currency: "JPY" });
+			await db.patch(f.accountId, { currentBalance: 100.5 });
+		});
 		await expect(f.prepare({ ...baseInput, amount: 0.2 }, 2)).rejects.toThrow(
 			"MONEY_PRECISION_INVALID"
 		);
@@ -1007,10 +974,27 @@ describe("warnings and commit-time revalidation", () => {
 		expect((await f.snapshot()).accounts[0].currentBalance).toBe(-0.7);
 		expect(await f.commit()).toEqual(result);
 	});
+	it("does not accept a warning acknowledgment after the currency changes", async () => {
+		const f = await fixture();
+		await f.prepare({ ...baseInput, amount: 1 });
+		expect(await f.commit()).toMatchObject({
+			errorCode: "WARNING_REVIEW_REQUIRED",
+			state: "prepared",
+		});
+		await f.t.run(({ db }) => db.patch(f.userId, { currency: "EUR" }));
+		const before = await f.snapshot();
+		const result = await f.commit(0, ["NEGATIVE_BALANCE"]);
+		expect(result).toMatchObject({
+			errorCode: "PREFERRED_CURRENCY_CHANGED",
+			state: "failed",
+		});
+		expect(await f.snapshot()).toEqual(before);
+		expect(await f.commit(0, ["NEGATIVE_BALANCE"])).toEqual(result);
+	});
 	it.each([
 		"balance",
 		"revision",
-		"currency",
+
 		"default",
 		"missing_default",
 		"profile_currency",
@@ -1041,9 +1025,7 @@ describe("warnings and commit-time revalidation", () => {
 					case "revision":
 						await ctx.db.patch(f.accountId, { revision: 2 });
 						break;
-					case "currency":
-						await ctx.db.patch(f.accountId, { currency: "EUR" });
-						break;
+
 					case "default": {
 						const id = await ctx.db.insert("accounts", {
 							accountTypeId: f.accountTypeId,
@@ -1118,14 +1100,18 @@ describe("warnings and commit-time revalidation", () => {
 				[
 					"balance",
 					"revision",
-					"currency",
+
 					"default",
 					"missing_default",
 					"profile_currency",
 					"timezone",
 				].includes(kind)
 			) {
-				expect(failed.errorCode).toBe("REVISION_CONFLICT");
+				expect(failed.errorCode).toBe(
+					kind === "profile_currency"
+						? "PREFERRED_CURRENCY_CHANGED"
+						: "REVISION_CONFLICT"
+				);
 			}
 			expect(await f.snapshot()).toEqual(before);
 			expect(await f.commit()).toEqual(failed);
@@ -1160,18 +1146,16 @@ describe("warnings and commit-time revalidation", () => {
 			state: "failed",
 		});
 	});
-	it("rechecks persisted currency removal and rejects unknown units despite matching input and current preference", async () => {
+	it("ignores removal of the saved unit between preparation and commit", async () => {
 		const f = await fixture();
 		await f.prepare({ ...baseInput, currency: "USD" });
 		await f.t.run(
 			async (ctx) => await ctx.db.patch(f.accountId, { currency: undefined })
 		);
-		const before = await f.snapshot();
-		expect(await f.commit()).toMatchObject({
-			errorCode: "MONEY_CURRENCY_UNKNOWN",
-			state: "failed",
-		});
-		expect(await f.snapshot()).toEqual(before);
+		expect(await f.commit()).toMatchObject({ state: "committed" });
+		expect((await f.snapshot()).ledger).toMatchObject([
+			{ currencySnapshot: "USD" },
+		]);
 	});
 	it("fails durably on a newly ambiguous inferred category without switching the reviewed category", async () => {
 		const f = await fixture();
@@ -1199,10 +1183,13 @@ describe("warnings and commit-time revalidation", () => {
 		const f = await fixture();
 		await f.prepare();
 		await f.t.run(
-			async (ctx) => await ctx.db.patch(f.accountId, { currentBalance: 0.001 })
+			async (ctx) =>
+				await ctx.db.patch(f.accountId, {
+					currentBalance: Number.MAX_SAFE_INTEGER + 1,
+				})
 		);
 		expect(await f.commit()).toMatchObject({
-			errorCode: "MONEY_PRECISION_INVALID",
+			errorCode: "MONEY_AMOUNT_UNSAFE",
 			state: "failed",
 		});
 		expect((await f.snapshot()).expenses).toHaveLength(0);

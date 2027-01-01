@@ -291,7 +291,13 @@ export const updateCurrency = mutation({
 			throw new Error("User not found");
 		}
 
-		await ctx.db.patch(user._id, { currency: args.currency });
+		if (user.currency === args.currency) {
+			return user;
+		}
+		await ctx.db.patch(user._id, {
+			currency: args.currency,
+			mcpPreferencesRevision: (user.mcpPreferencesRevision ?? 1) + 1,
+		});
 		const updatedUser = await ctx.db.get(user._id);
 		if (!updatedUser) {
 			throw new Error("User not found after currency update");

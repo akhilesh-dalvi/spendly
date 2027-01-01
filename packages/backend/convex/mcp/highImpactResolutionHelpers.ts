@@ -1,11 +1,8 @@
 import type { Doc, Id } from "../_generated/dataModel";
-import {
-	assertCompatibleCurrency,
-	sumDerivedAmounts,
-	verifyCurrency,
-	verifyMoney,
-} from "../domain/money";
+import type { SupportedCurrency } from "../domain/currencies";
+import { sumLedgerAmounts, verifyMoney } from "../domain/money";
 import { forEachSequential } from "../lib/async";
+import { currencyForWrite, financialProfile } from "./currencyWrite";
 import { cycleDateSchema } from "./cycleContracts";
 import { resolveDate } from "./dates";
 import { resolveExpenseEditBalances } from "./expenseEditFinancialHelpers";
@@ -137,14 +134,10 @@ const expenseLinks = async (
 			)
 		);
 	}
-	if (expense.categoryId) {
-		const category = await ownedHighImpact(
-			ctx,
-			"categories",
-			expense.categoryId,
-			userId,
-			deps
-		);
+	const category = expense.categoryId
+		? await ownedHighImpact(ctx, "categories", expense.categoryId, userId, deps)
+		: null;
+	if (category) {
 		await categoryLinks(ctx, userId, category, deps);
 		if (expense.cycleId && expense.cycleId !== category.cycleId) {
 			rejectHighImpact("CATEGORY_CYCLE_MISMATCH");
@@ -165,19 +158,17 @@ const expenseLinks = async (
 	await forEachSequential(tagIds, (tagId) =>
 		ownedHighImpact(ctx, "tags", tagId, userId, deps)
 	);
+	return category;
 };
 const setBalance = (
 	resolved: Resolution,
 	account: Doc<"accounts">,
-	after: number
+	currency: SupportedCurrency,
+	after: number,
+	transferDelta?: number
 ) => {
-	const currency = verifyCurrency(account.currency);
-	const before = verifyMoney({
-		amount: account.currentBalance,
-		currency,
-	}).amount;
-	verifyMoney({ amount: after, currency });
-	const delta = sumDerivedAmounts([after, -before], currency);
+	const before = sumLedgerAmounts([account.currentBalance]);
+	const delta = transferDelta ?? sumLedgerAmounts([after, -before]);
 	const expectedRevision = highImpactRevision(account.revision);
 	resolved.proposal.balances.push({
 		accountId: account._id,
@@ -239,7 +230,10 @@ const resolveDeleteExpense = async (
 	resolved.expense = expense;
 	assertHighImpactRevision(expense.revision, input.expectedRevision);
 	nextHighImpactRevision(expense.revision);
-	await expenseLinks(ctx, user._id, expense, deps);
+	const category = await expenseLinks(ctx, user._id, expense, deps);
+	if (category) {
+		addTarget(resolved, "category", category);
+	}
 	addTarget(resolved, "expense", {
 		_id: expense._id,
 		name: `Expense on ${expense.date}`,
@@ -264,6 +258,7 @@ const resolveDeleteExpense = async (
 		null,
 		beforeAccount,
 		null,
+		currencyForWrite(user),
 		deps
 	);
 	// The pure proof helper records its complete ledger range as the first new dependency.
@@ -273,7 +268,7 @@ const resolveDeleteExpense = async (
 		: 0;
 	resolved.proposal.expense = {
 		amount: expense.amount,
-		currency: expense.currencySnapshot ?? null,
+		currency: currencyForWrite(user),
 		date: expense.date,
 		expenseId: expense._id,
 		note: expense.spentOn ?? null,
@@ -281,7 +276,7 @@ const resolveDeleteExpense = async (
 	resolved.proposal.date = expense.date;
 	resolved.proposal.counts.affectedExpenses = 1;
 	resolved.proposal.effects = [
-		"Delete this expense only. Retain existing entries and append the listed dated corrections to cancel the verified debit, including on an archived account.",
+		"Delete this expense only. If it was paid from an account, return the amount to that account, even if it’s archived. Keep the original entries.",
 	];
 };
 const resolveDeleteCycle = async (
@@ -563,23 +558,21 @@ const resolveAccountOperation = async (
 		resolved.proposal.changed =
 			(account.isArchived ?? false) !== input.isArchived;
 		resolved.proposal.effects = [
-			"Change only account archive status and explicitly clear an invalidated default. Preserve balance, unit and history; do not archive its type or restore an old default.",
+			"Change this account’s status. If archiving it clears your default account, no replacement is chosen. The balance and history stay the same.",
 		];
 		await resolveDefault(ctx, user, resolved, deps);
 		resolved.proposal.changed ||= resolved.proposal.defaultAccount.cleared;
 		return;
 	}
-	const currency = verifyCurrency(account.currency);
-	const before = verifyMoney({
-		amount: account.currentBalance,
-		currency,
-	}).amount;
+	const currency = currencyForWrite(user);
+	const before = sumLedgerAmounts([account.currentBalance]);
 	resolved.proposal.date = resolveDate(input.date, user.timezone, now);
 	resolved.proposal.note = input.note ?? null;
 	if (input.operation === "reconcile_account") {
 		setBalance(
 			resolved,
 			account,
+			currency,
 			verifyMoney({ amount: input.actualBalance, currency }).amount
 		);
 		resolved.proposal.changed = before !== input.actualBalance;
@@ -607,24 +600,24 @@ const resolveAccountOperation = async (
 		"account_type",
 		await accountLinks(ctx, user._id, toAccount, deps, true)
 	);
-	assertCompatibleCurrency(currency, toAccount.currency);
 	verifyMoney({ amount: input.amount, currency });
-	const toBefore = verifyMoney({
-		amount: toAccount.currentBalance,
-		currency,
-	}).amount;
+	const toBefore = sumLedgerAmounts([toAccount.currentBalance]);
 	setBalance(
 		resolved,
 		account,
-		sumDerivedAmounts([before, -input.amount], currency)
+		currency,
+		sumLedgerAmounts([before, -input.amount]),
+		-input.amount
 	);
 	setBalance(
 		resolved,
 		toAccount,
-		sumDerivedAmounts([toBefore, input.amount], currency)
+		currency,
+		sumLedgerAmounts([toBefore, input.amount]),
+		input.amount
 	);
 	resolved.proposal.effects = [
-		"Record an internal same-currency transfer with one transfer record, paired signed ledger entries and both current balance updates. This does not send a bank payment or promise reversal.",
+		"Record a transfer in Spendly. Subtract the amount from one account and add it to the other.",
 	];
 };
 
@@ -635,7 +628,7 @@ export const resolveHighImpact = async (
 	now: number,
 	{ legacyTransferCopy = false }: { legacyTransferCopy?: boolean } = {}
 ): Promise<Resolution> => {
-	const deps: unknown[] = [user];
+	const deps: unknown[] = [financialProfile(user)];
 	const resolved: Resolution = {
 		account: null,
 		accountType: null,

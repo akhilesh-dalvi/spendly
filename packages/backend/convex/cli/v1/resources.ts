@@ -2,6 +2,7 @@ import { ConvexError, getDocumentSize, type Infer, v } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { mutation, type QueryCtx, query } from "../../_generated/server";
 import { resolveCliActionSource } from "../../domain/actionSource";
+import { resolvePreferredCurrency } from "../../domain/currencies";
 import { validateLocalDate } from "../../domain/dates";
 import {
 	DELETION_CONFIRMATION_LIFETIME_MS,
@@ -18,7 +19,6 @@ import {
 import {
 	findCycleForDate,
 	getCurrentUser,
-	getVerifiedCurrencySnapshot,
 	validateCategoryOwnership,
 	validateCycleOwnership,
 } from "../../helpers";
@@ -714,9 +714,7 @@ export const createCategory = mutation({
 						planCurrencySnapshot:
 							prepared.plannedAmount === undefined
 								? undefined
-								: getVerifiedCurrencySnapshot(user.currency, [
-										prepared.plannedAmount,
-									]),
+								: resolvePreferredCurrency(user.currency),
 						plannedAmount: prepared.plannedAmount,
 						userId: user._id,
 					};
@@ -817,15 +815,11 @@ const prepareCategoryEdit = async (
 		throw new ConvexError("CATEGORY_PLAN_REPAIR_REQUIRED");
 	}
 	const patch = await resolveCategoryEditPatch(ctx, userId, input);
-	if (
-		input.plannedAmount !== undefined &&
-		(input.plannedAmount === null ||
-			patch.plannedAmount !== category.plannedAmount)
-	) {
+	if (input.plannedAmount !== undefined) {
 		patch.planCurrencySnapshot =
 			patch.plannedAmount === undefined
 				? undefined
-				: getVerifiedCurrencySnapshot(user.currency, [patch.plannedAmount]);
+				: resolvePreferredCurrency(user.currency);
 	}
 	const edited = { ...category, ...patch };
 	const [oldType, newType] = await Promise.all([
@@ -857,7 +851,6 @@ const prepareCategoryEdit = async (
 			cycleId: category.cycleId,
 			icon: category.icon,
 			name: category.name,
-			planCurrencySnapshot: category.planCurrencySnapshot,
 			plannedAmount: storedPlan,
 		},
 		cycleName: cycle.name,
@@ -907,8 +900,9 @@ const prepareCategoryDelete = async (
 	}
 	const preferredCurrency = getEffectivePreferredCurrency(user.currency);
 	const plannedAmount = presentStoredPlan(category.plannedAmount);
+	const { planCurrencySnapshot: _unit, ...categoryFields } = category;
 	const snapshot = await fingerprintRequest({
-		category: { ...category, plannedAmount },
+		category: { ...categoryFields, plannedAmount },
 		cycleName: cycle.name,
 		expenses: expenses.map((expense) => [
 			expense._id,

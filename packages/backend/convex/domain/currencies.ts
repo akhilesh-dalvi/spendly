@@ -55,10 +55,23 @@ export const CURRENCY_DECIMALS = {
 
 export type SupportedCurrency = keyof typeof CURRENCY_DECIMALS;
 
+export const DEFAULT_CURRENCY = "USD";
+
+const normalizeCurrencyCode = (currency?: string): string | undefined =>
+	currency?.trim().toUpperCase() || undefined;
+
 export const isSupportedCurrency = (
 	currency: string
 ): currency is SupportedCurrency =>
 	Object.keys(CURRENCY_DECIMALS).includes(currency);
+
+/** Amounts use the current preference across all surfaces. */
+export const resolvePreferredCurrency = (
+	currency?: string
+): SupportedCurrency => {
+	const code = normalizeCurrencyCode(currency);
+	return code && isSupportedCurrency(code) ? code : DEFAULT_CURRENCY;
+};
 
 export const CURRENCY_CODES =
 	Object.keys(CURRENCY_DECIMALS).filter(isSupportedCurrency);

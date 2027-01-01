@@ -23,7 +23,7 @@ import { categoryReadsEnabled } from "./config";
 
 const RESOURCE = "https://category-mcp.convex.site/mcp";
 const START = "2026-03-01";
-const PRIVATE_FIELDS = /tokenHash|userId|email|INR|PRIVATE/u;
+const PRIVATE_FIELDS = /tokenHash|userId|email|planCurrencySnapshot|PRIVATE/u;
 const fixture = async () => {
 	vi.stubEnv("SPENDLY_MCP_RESOURCE_URL", RESOURCE);
 	vi.stubEnv("SPENDLY_WEB_URL", "https://spendly.test");
@@ -456,7 +456,7 @@ describe("category access boundaries", () => {
 });
 
 describe("category metadata and monetary context", () => {
-	it("returns owned snapshot metadata without writes, preferences, private fields or guessed empty totals", async () => {
+	it("returns owned metadata using the preference without writes or private fields", async () => {
 		const f = await fixture();
 		const before = await f.t.run(async (ctx) => ({
 			category: await ctx.db.get(f.categoryId),
@@ -478,22 +478,19 @@ describe("category metadata and monetary context", () => {
 			name: "Food",
 			plan: {
 				amount: 25,
-				available: true,
-				currency: "USD",
-				currencySource: "plan_snapshot",
+				currency: "INR",
 			},
-			planCurrencySnapshot: "USD",
 			plannedAmount: 25,
 			revision: 1,
 			updatedAt: null,
 		});
 		expect(detail.category.usage).toEqual({
-			available: false,
+			available: true,
 			complete: true,
-			error: "NO_EXPENSES",
+			error: null,
 			expenseCount: 0,
 			scope: "category_all_expenses",
-			totals: null,
+			total: { amount: 0, currency: "INR" },
 		});
 		expect(JSON.stringify(detail)).not.toMatch(PRIVATE_FIELDS);
 		const after = await f.t.run(async (ctx) => ({
@@ -549,7 +546,7 @@ describe("category metadata and monetary context", () => {
 		).toBe(true);
 	});
 	it.each([undefined, "XXX"])(
-		"retains raw legacy plan %s without using today's preference",
+		"labels plans with the preference even when the saved label is %s",
 		async (snapshot) => {
 			const f = await fixture();
 			await f.t.run(
@@ -560,12 +557,9 @@ describe("category metadata and monetary context", () => {
 				...f.credential,
 				categoryId: f.categoryId,
 			});
-			expect(category.planCurrencySnapshot).toBe(snapshot ?? null);
 			expect(category.plan).toMatchObject({
 				amount: 25,
-				available: false,
-				currency: null,
-				moneyStatus: snapshot ? "unsupported" : "unknown",
+				currency: "INR",
 			});
 		}
 	);
@@ -581,7 +575,7 @@ describe("category metadata and monetary context", () => {
 					categoryId: f.categoryId,
 				})
 			).category.plan
-		).toMatchObject({ amount: 0, available: true });
+		).toMatchObject({ amount: 0, currency: "INR" });
 		await f.t.run(
 			async (ctx) =>
 				await ctx.db.patch(f.categoryId, {
@@ -598,12 +592,10 @@ describe("category metadata and monetary context", () => {
 			).category.plan
 		).toMatchObject({
 			amount: null,
-			available: false,
-			currency: null,
-			moneyStatus: "unset",
+			currency: "INR",
 		});
 	});
-	it("groups exact minor units, including mixed units and JPY, with no FX or scalar total", async () => {
+	it("sums all linked expenses without regard to their saved currency", async () => {
 		const f = await fixture();
 		await addExpense(f, { amount: 0.1 });
 		await addExpense(f, { amount: 0.2 });
@@ -618,14 +610,11 @@ describe("category metadata and monetary context", () => {
 			error: null,
 			expenseCount: 3,
 			scope: "category_all_expenses",
-			totals: [
-				{ amount: 3, currency: "JPY" },
-				{ amount: 0.3, currency: "USD" },
-			],
+			total: { amount: 3.3, currency: "INR" },
 		});
 	});
 	it.each([undefined, "XXX"])(
-		"suppresses all totals, not just bad currency %s",
+		"includes expenses whose saved currency is %s",
 		async (currencySnapshot) => {
 			const f = await fixture();
 			await addExpense(f, { amount: 100 });
@@ -635,19 +624,17 @@ describe("category metadata and monetary context", () => {
 				categoryId: f.categoryId,
 			});
 			expect(category.usage).toMatchObject({
-				available: false,
+				available: true,
 				complete: true,
-				error: currencySnapshot
-					? "MONEY_CURRENCY_UNSUPPORTED"
-					: "MONEY_CURRENCY_UNKNOWN",
+				error: null,
 				expenseCount: 2,
-				totals: null,
+				total: { amount: 102, currency: "INR" },
 			});
 		}
 	);
 	it.each([
-		{ amount: 0.001, currencySnapshot: "USD" },
-		{ amount: 1.1, currencySnapshot: "JPY" },
+		{ amount: Number.NaN },
+		{ amount: Number.POSITIVE_INFINITY },
 		{ amount: 1e16, currencySnapshot: "USD" },
 		{ amount: -1, currencySnapshot: "USD" },
 	])("rejects unsafe expense money %j", async (values) => {
@@ -660,10 +647,10 @@ describe("category metadata and monetary context", () => {
 			})
 		).rejects.toThrow("MONEY_");
 	});
-	it("does not fabricate a monetary total on minor-unit overflow", async () => {
+	it("does not fabricate a monetary total on out-of-range sums", async () => {
 		const f = await fixture();
-		await addExpense(f, { amount: 90_071_992_547_400 });
-		await addExpense(f, { amount: 90_071_992_547_400 });
+		await addExpense(f, { amount: 4_600_000_000_000_000 });
+		await addExpense(f, { amount: 4_600_000_000_000_000 });
 		expect(
 			(
 				await f.t.query(categoryReadRefs.get, {
@@ -674,7 +661,7 @@ describe("category metadata and monetary context", () => {
 		).toMatchObject({
 			available: false,
 			error: "MONEY_AMOUNT_UNSAFE",
-			totals: null,
+			total: null,
 		});
 	});
 	it("reports exactly 500 expenses completely and fails closed at 501", async () => {
@@ -690,7 +677,7 @@ describe("category metadata and monetary context", () => {
 		).toMatchObject({
 			complete: true,
 			expenseCount: 500,
-			totals: [{ amount: 5, currency: "USD" }],
+			total: { amount: 5, currency: "INR" },
 		});
 		await addExpense(f);
 		await expect(
@@ -755,9 +742,9 @@ describe("prior-cycle unused suggestions", () => {
 				available: true,
 				complete: true,
 				expenseCount: 1,
-				totals: [{ amount: 12.5, currency: "USD" }],
+				total: { amount: 12.5, currency: "INR" },
 			},
-			priorPlanned: { amount: 80, available: true, currency: "EUR" },
+			priorPlanned: { amount: 80, currency: "INR" },
 		});
 		expect(await f.t.run(async (ctx) => await ctx.db.get(priorId))).toEqual(
 			before

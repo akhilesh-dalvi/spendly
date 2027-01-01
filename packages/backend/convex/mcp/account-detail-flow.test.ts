@@ -211,7 +211,7 @@ describe("read-only account detail over MCP HTTP", () => {
 		await f.native.mutation(api.accounts.updateBalance, {
 			accountId,
 			date: ADJUSTED,
-			expectedRecordedCurrency: "INR",
+
 			newBalance: 1000,
 		});
 		await f.native.mutation(api.users.updateCurrency, { currency: "USD" });
@@ -263,23 +263,21 @@ describe("read-only account detail over MCP HTTP", () => {
 				},
 				activeChoice: true,
 				balanceNature: "asset",
-				currency: "INR",
-				currencySource: "account_currency",
+				currency: "USD",
+
 				currentBalance: 1000,
 				id: accountId,
 				isArchived: false,
 				isDefault: true,
-				moneyStatus: "known",
+
 				name: "Cash",
 				openingBalance: 800,
-				storedCurrency: "INR",
 			});
 			expect(await getAccount(client, sameNameId)).toMatchObject({
-				currency: null,
+				currency: "USD",
 				currentBalance: 0,
 				id: sameNameId,
 				isDefault: false,
-				moneyStatus: "unknown",
 			});
 			const context = await call(client, "spendly_context", {});
 			expect(context.structuredContent).toMatchObject({
@@ -300,7 +298,7 @@ describe("read-only account detail over MCP HTTP", () => {
 			expect(ledger.entries).toEqual([
 				expect.objectContaining({
 					balanceAfter: 800,
-					currency: "INR",
+					currency: "USD",
 					date: OPENED,
 					type: "opening_balance",
 				}),
@@ -336,7 +334,7 @@ describe("read-only account detail over MCP HTTP", () => {
 			).toEqual([accountId, sameNameId]);
 			expect(await getAccount(client, accountId)).toMatchObject({
 				activeChoice: false,
-				currency: "INR",
+				currency: "USD",
 				currentBalance: 1000,
 				id: accountId,
 				isArchived: true,
@@ -490,7 +488,7 @@ describe("read-only account detail over MCP HTTP", () => {
 					currency: "INR",
 					currentBalance: 800,
 					isDefault: true,
-					moneyStatus: "known",
+
 					name: "Shared cash",
 					openingBalance: 800,
 				});
@@ -604,7 +602,7 @@ describe("read-only account detail over MCP HTTP", () => {
 	});
 
 	it.each([undefined, "XYZ"])(
-		"leaves signed native money unlabelled with stored currency %s",
+		"labels signed native money with the preference despite saved currency %s",
 		async (storedCurrency) => {
 			const f = await fixture();
 			const { _id: accountId } = await f.native.mutation(api.accounts.create, {
@@ -621,12 +619,10 @@ describe("read-only account detail over MCP HTTP", () => {
 			await f.native.mutation(api.users.updateCurrency, { currency: "EUR" });
 			await f.withClient(async (client) => {
 				expect(await getAccount(client, accountId)).toMatchObject({
-					currency: null,
-					currencySource: "unknown",
+					currency: "EUR",
+
 					currentBalance: -25,
 					isDefault: true,
-					moneyStatus: storedCurrency === undefined ? "unknown" : "unsupported",
-					storedCurrency: storedCurrency ?? null,
 				});
 				const ledger = accountLedgerPageSchema.parse(
 					(await call(client, "spendly_account_ledger", { accountId }))
@@ -635,8 +631,8 @@ describe("read-only account detail over MCP HTTP", () => {
 				expect(ledger.entries).toEqual([
 					expect.objectContaining({
 						balanceAfter: -25,
-						currency: "INR",
-						currencySource: "transaction_snapshot",
+						currency: "EUR",
+
 						type: "opening_balance",
 					}),
 				]);

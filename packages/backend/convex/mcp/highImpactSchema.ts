@@ -206,6 +206,7 @@ export const highImpactTables = {
 		operation: highImpactOperationValidator,
 		operationId: v.string(),
 		permissionsRevision: v.optional(v.number()),
+		preparedCurrency: v.optional(v.string()),
 		preparedExpiresAt: v.number(),
 		preparedFingerprint: v.string(),
 		proposal: highImpactProposalValidator,

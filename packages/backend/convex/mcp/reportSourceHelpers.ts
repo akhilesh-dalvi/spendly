@@ -1,5 +1,9 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import {
+	resolvePreferredCurrency,
+	type SupportedCurrency,
+} from "../domain/currencies";
 import { validateLocalDate } from "../domain/dates";
 import { fail } from "./errors";
 import {
@@ -19,6 +23,7 @@ type JoinTable = "accounts" | "account_types" | "category_types" | "tags";
 export interface ReportSource {
 	categories: Doc<"categories">[];
 	categoryMap: Map<string, Doc<"categories">>;
+	currency: SupportedCurrency;
 	cycleMap: Map<string, Doc<"expense_cycles">>;
 	cycles: Doc<"expense_cycles">[];
 	expenses: Doc<"expenses">[];
@@ -130,8 +135,9 @@ const validateSourceExpense = async (
  * sample, per-category fanout, unbounded collect, or cross-user scan. */
 export const loadReportSource = async (
 	ctx: QueryCtx,
-	userId: Id<"users">
+	user: Doc<"users">
 ): Promise<ReportSource> => {
+	const userId = user._id;
 	const cycles = await ctx.db
 		.query("expense_cycles")
 		.withIndex("by_userId", (q) => q.eq("userId", userId))
@@ -201,6 +207,7 @@ export const loadReportSource = async (
 	const source = {
 		categories,
 		categoryMap,
+		currency: resolvePreferredCurrency(user.currency),
 		cycleMap,
 		cycles,
 		expenses,
@@ -247,17 +254,23 @@ export const sourceCoverage = (source: ReportSource) => ({
 });
 export const reportSnapshotDigest = async (source: ReportSource) =>
 	await expenseCursorBinding([
+		source.currency,
 		source.cycles,
-		source.categories,
-		source.expenses,
-		[...source.joins.entries()].sort(([left], [right]) =>
-			left.localeCompare(right)
-		),
+		source.categories.map(({ planCurrencySnapshot: _unused, ...row }) => row),
+		source.expenses.map(({ currencySnapshot: _unused, ...row }) => row),
+		[...source.joins.entries()]
+			.sort(([left], [right]) => left.localeCompare(right))
+			.map(([key, row]) => {
+				if ("currency" in row) {
+					const { currency: _unused, ...fields } = row;
+					return [key, fields];
+				}
+				return [key, row];
+			}),
 	]);
 export interface ReportExpenseFilters {
 	accountId?: string | null;
 	categoryId?: string | null;
-	currency?: string;
 	cycleId?: string | null;
 	fromDate?: string;
 	query?: string;
@@ -299,7 +312,6 @@ export const matchesReportExpense = (
 		(row.accountId ?? null) === input.accountId) &&
 	(input.fromDate === undefined || row.date >= input.fromDate) &&
 	(input.toDate === undefined || row.date < input.toDate) &&
-	(input.currency === undefined || row.currencySnapshot === input.currency) &&
 	(input.query === undefined ||
 		(row.spentOn ?? "")
 			.toLowerCase()

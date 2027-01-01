@@ -15,8 +15,6 @@ import {
 	prepareBalanceAdjustment,
 	prepareDefaultAccount,
 	prepareTransfer,
-	readRecordedAccountBalance,
-	recordedBalanceValidator,
 } from "../../domain/accountOperations";
 import {
 	type ActionSource,
@@ -149,16 +147,6 @@ export const get = query({
 			)
 		),
 	}),
-});
-
-export const getRecordedBalance = query({
-	args: { accountId: v.id("accounts") },
-	handler: async (ctx, args) =>
-		await withCliErrors(async () => {
-			const user = await getCurrentUser(ctx);
-			return await readRecordedAccountBalance(ctx, user._id, args.accountId);
-		}),
-	returns: recordedBalanceValidator,
 });
 
 const queryNewestTransactions = (ctx: QueryCtx, accountId: Id<"accounts">) =>
@@ -765,11 +753,7 @@ export const previewBalanceAdjustment = mutation({
 	handler: async (ctx, args) =>
 		await withCliErrors(async () => {
 			const user = await getCurrentUser(ctx);
-			const prepared = await prepareBalanceAdjustment(ctx, {
-				...args,
-				currencyReview: { surface: "cli" },
-				user,
-			});
+			const prepared = await prepareBalanceAdjustment(ctx, { ...args, user });
 			return {
 				account: await presentAccount(ctx, prepared.account, user),
 				adjustment: prepared.adjustment,
@@ -805,7 +789,6 @@ export const adjustBalance = mutation({
 					);
 					const prepared = await prepareBalanceAdjustment(ctx, {
 						...input,
-						currencyReview: { surface: "cli" },
 						user,
 					});
 					const { account, transaction } = await commitBalanceAdjustment(

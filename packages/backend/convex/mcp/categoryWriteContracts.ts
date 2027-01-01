@@ -24,7 +24,7 @@ const planFields = {
 	currency: expenseCurrencySchema
 		.optional()
 		.describe(
-			"New/replacement plans use this verified unit or the verified saved profile currency, disclosed in the proposal. No FX. A known existing plan cannot change units; same-value unknown legacy plans are never relabeled."
+			"Optional check on a new or replacement plan: this must match the user's current Spendly currency. No conversion."
 		),
 	plannedAmount: z.number().finite().nonnegative().nullable().optional(),
 };
@@ -125,8 +125,10 @@ export const categoryWriteErrorCodeSchema = z.enum([
 	"DATA_INTEGRITY_ERROR",
 	"RESOURCE_LIMIT_EXCEEDED",
 	"OPERATION_EXPIRED",
+	"PREFERRED_CURRENCY_CHANGED",
 	"CYCLE_AMBIGUOUS",
 	"CATEGORY_CYCLE_MISMATCH",
+	// Retained for recovery of receipts issued under the previous currency rule.
 	"MONEY_CURRENCY_UNKNOWN",
 	"MONEY_CURRENCY_UNSUPPORTED",
 	"MONEY_CURRENCY_MISMATCH",
@@ -148,7 +150,7 @@ export const categoryActualSchema = z.strictObject({
 	currency: expenseCurrencySchema,
 	cycle: categoryCycleReferenceSchema,
 });
-// Legacy snapshot units are intentionally not asserted to be verified supported currencies.
+// Keep the field and its validation for recovery of older saved receipts.
 export const categoryEntitySnapshotSchema = z.discriminatedUnion("kind", [
 	z.strictObject({
 		categoryTypeId: id.nullable(),

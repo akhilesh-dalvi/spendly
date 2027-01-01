@@ -39,22 +39,66 @@ const currencyConflict = {
 };
 
 describe("CLI financial preview currency guard", () => {
-	it("does not claim recorded currency when the CLI uses only a display fallback", async () => {
-		const { client, test, userId } = await setup();
-		await test.run(async (ctx) => {
-			await ctx.db.patch(userId, { currency: undefined });
+	it.each([undefined, "XYZ"])(
+		"uses USD for recording and presentation with preference %s",
+		async (currency) => {
+			const { client, test, userId } = await setup();
+			await test.run(async (ctx) => {
+				await ctx.db.patch(userId, { currency });
+			});
+			const input = { accountId: null, amount: 0.1, date: DATE };
+			const preview = await client.query(expenses.previewCreate, input);
+			expect(preview.currency).toBe("USD");
+			expect(preview).toHaveProperty("currencySnapshot", "USD");
+			const saved = await client.mutation(expenses.create, {
+				...input,
+				idempotencyKey: "missing-unit",
+			});
+			expect(saved).toMatchObject({ currency: "USD", currencySnapshot: "USD" });
+		}
+	);
+	it("binds an expense-delete confirmation to its reviewed currency even without a caller guard", async () => {
+		const { client, createAccount, test } = await setup();
+		const account = await createAccount("Cash");
+		const expense = await client.mutation(expenses.create, {
+			accountId: account.id,
+			amount: 12.5,
+			date: DATE,
+			idempotencyKey: "prepare-to-delete",
 		});
-		const input = { accountId: null, amount: 0.1, date: DATE };
-		const preview = await client.query(expenses.previewCreate, input);
-		expect(preview.currency).toBe("USD");
-		expect(preview).not.toHaveProperty("currencySnapshot");
-		const saved = await client.mutation(expenses.create, {
-			...input,
-			idempotencyKey: "missing-unit",
+		const preview = await client.mutation(expenses.previewDelete, {
+			expenseId: expense.id,
 		});
-		expect(saved).not.toHaveProperty("currencySnapshot");
+		const command = {
+			confirmationToken: preview.confirmationToken,
+			expectedRevision: preview.revision,
+			expenseId: expense.id,
+			idempotencyKey: "delete-reviewed",
+		};
+		const records = () =>
+			test.run(async ({ db }) => ({
+				account: await db.get(account.id),
+				confirmation: await db.get(preview.confirmationToken),
+				expense: await db.get(expense.id),
+				ledger: await db.query("account_transactions").collect(),
+			}));
+		const before = await records();
+		await client.mutation(api.users.updateCurrency, { currency: "JPY" });
+		await expect(
+			client.mutation(expenses.remove, command)
+		).rejects.toMatchObject(currencyConflict);
+		expect(await records()).toEqual(before);
+		await client.mutation(api.users.updateCurrency, { currency: "USD" });
+		const deleted = await client.mutation(expenses.remove, command);
+		expect(deleted.deleted).toBe(true);
+		const after = await records();
+		expect(after.account?.currentBalance).toBe(account.currentBalance);
+		await client.mutation(api.users.updateCurrency, { currency: "JPY" });
+		expect(await client.mutation(expenses.remove, command)).toEqual(deleted);
+		expect(await records()).toEqual(after);
 	});
-	it("preserves compatible currency evidence across a native decimal debit and Web/CLI reconciliation", async () => {
+
+	it("keeps native decimal debits and Web/CLI reconciliation exact", async () => {
 		const { client, test, userId, newAccount } = await setup();
 		const accountId = await test.run(
 			async (ctx) =>
@@ -94,7 +138,6 @@ describe("CLI financial preview currency guard", () => {
 		const web = await client.mutation(api.accounts.updateBalance, {
 			accountId,
 			date: DATE,
-			expectedRecordedCurrency: "USD",
 			newBalance: 0.3,
 		});
 		expect(web.currentBalance).toBe(0.3);

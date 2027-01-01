@@ -318,21 +318,23 @@ describe("F039 exact lunch deletion under the saved owner policy", () => {
 					note: "Lunch",
 				},
 			});
-			expect(prepared.proposal.targets).toEqual([
-				{
-					id: f.expenseId,
-					kind: "expense",
-					name: "Expense on 2026-01-10",
-					revision: 1,
-				},
-				{ id: f.accountId, kind: "account", name: "Cash", revision: 1 },
-				{
-					id: f.typeId,
-					kind: "account_type",
-					name: " Liability ",
-					revision: 1,
-				},
-			]);
+			expect(prepared.proposal.targets).toEqual(
+				expect.arrayContaining([
+					{
+						id: f.expenseId,
+						kind: "expense",
+						name: "Expense on 2026-01-10",
+						revision: 1,
+					},
+					{ id: f.accountId, kind: "account", name: "Cash", revision: 1 },
+					{
+						id: f.typeId,
+						kind: "account_type",
+						name: " Liability ",
+						revision: 1,
+					},
+				])
+			);
 			expect(await f.entities()).toEqual(before);
 			if (mode === "review") {
 				expect(await f.commit()).toMatchObject({
@@ -521,7 +523,7 @@ describe("F039 native Web/CLI changes and retained debit evidence", () => {
 	);
 
 	it.each(["web", "cli"])(
-		"refuses to infer units after a native %s amount edit under a different preference",
+		"expires after a native %s edit and currency change; a fresh refund works",
 		async (surface) => {
 			const f = await lunchFixture();
 			await f.prepare(f.input());
@@ -541,24 +543,31 @@ describe("F039 native Web/CLI changes and retained debit evidence", () => {
 				});
 			}
 			const native = await f.entities();
-			expect(native.expenses[0].currencySnapshot).toBeUndefined();
+			expect(native.expenses[0].currencySnapshot).toBe("USD");
 			expect(
 				native.accounts.find((row) => row._id === f.accountId)?.currency
-			).toBeUndefined();
+			).toBe("INR");
 			expect(native.ledger.map((row) => row.currencySnapshot)).toEqual([
 				"INR",
-				undefined,
+				"USD",
 			]);
 			expect(await f.commit()).toMatchObject({
-				errorCode: "REVISION_CONFLICT",
+				errorCode: "PREFERRED_CURRENCY_CHANGED",
 				state: "failed",
 			});
-			const records = await f.records();
-			await expect(f.prepare(f.input(2), 1)).rejects.toThrow(
-				"MONEY_CURRENCY_UNKNOWN"
-			);
+			const fresh = await f.prepare(f.input(2), 1);
+			expect(fresh.proposal.balances).toMatchObject([
+				{ after: 1000, currency: "USD", delta: 325 },
+			]);
 			expect(await f.entities()).toEqual(native);
-			expect(await f.records()).toEqual(records);
+			expect(await f.approve(1)).toEqual({ accepted: true });
+			expect(await f.commit(opId(1))).toMatchObject({ state: "committed" });
+			const after = await f.entities();
+			expect(after.expenses).toEqual([]);
+			expect(after.ledger).toEqual([
+				...native.ledger,
+				expect.objectContaining({ amount: 325, currencySnapshot: "USD" }),
+			]);
 		}
 	);
 
@@ -603,14 +612,14 @@ describe("F039 native Web/CLI changes and retained debit evidence", () => {
 
 describe("F039 financial rejection and transaction rollback", () => {
 	it.each([
-		["expense_unknown", "MONEY_CURRENCY_UNKNOWN"],
-		["account_unknown", "MONEY_CURRENCY_UNKNOWN"],
-		["ledger_mismatch", "MONEY_CURRENCY_MISMATCH"],
-		["expense_precision", "MONEY_PRECISION_INVALID"],
-		["account_precision", "MONEY_PRECISION_INVALID"],
-		["ledger_precision", "MONEY_PRECISION_INVALID"],
+		["expense_unknown", null],
+		["account_unknown", null],
+		["ledger_mismatch", null],
+		["expense_precision", "DATA_INTEGRITY_ERROR"],
+		["account_precision", null],
+		["ledger_precision", "DATA_INTEGRITY_ERROR"],
 	])(
-		"rejects %s before any deletion/refund or operation persistence",
+		"reviews %s using the preference and requires an exact original debit",
 		async (change, code) => {
 			const f = await lunchFixture();
 			await f.t.run(async (ctx) => {
@@ -638,9 +647,17 @@ describe("F039 financial rejection and transaction rollback", () => {
 				}
 			});
 			const before = await f.entities();
-			await expect(f.prepare(f.input())).rejects.toThrow(code);
+			if (code) {
+				await expect(f.prepare(f.input())).rejects.toThrow(code);
+				expect(await f.records()).toEqual({ audits: [], operations: [] });
+			} else {
+				const prepared = await f.prepare(f.input());
+				expect(prepared.proposal.balances[0]).toMatchObject({
+					currency: "INR",
+					delta: 350,
+				});
+			}
 			expect(await f.entities()).toEqual(before);
-			expect(await f.records()).toEqual({ audits: [], operations: [] });
 		}
 	);
 

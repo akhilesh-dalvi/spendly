@@ -1,4 +1,3 @@
-import type { OperationOutput } from "../core/operations.js";
 import type {
 	Account,
 	AccountRead,
@@ -360,34 +359,6 @@ export const renderAccount = (
 		],
 		options
 	);
-
-export const renderRecordedBalance = (
-	balance: OperationOutput<"accounts.getRecordedBalance">,
-	options: HumanRenderOptions
-): string => {
-	let label: string;
-	switch (balance.moneyStatus) {
-		case "known":
-			label = formatMoney(balance.amount, balance.currency);
-			break;
-		case "unknown":
-			label = `${balance.amount} (no currency saved)`;
-			break;
-		case "unsupported":
-			label = `${balance.amount} (unsupported currency)`;
-			break;
-		default:
-			label = "Unavailable (the saved values cannot be read)";
-	}
-	return renderHumanLines(
-		[
-			`Account: ${escapeTerminalText(balance.name)}`,
-			`ID: ${escapeTerminalText(balance.id)}`,
-			`Balance: ${label}`,
-		],
-		options
-	);
-};
 
 export const renderAccounts = (
 	accounts: Account[],

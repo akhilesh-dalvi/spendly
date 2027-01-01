@@ -221,7 +221,7 @@ for (const label of HOST_LABELS) {
 					users: await ctx.db.query("users").collect(),
 				}))
 			).toEqual({ connections: [], requests: [], users: [] });
-			// The web consent error surface supplies setup guidance; see connecting.md.
+			// The web consent error surface supplies setup guidance.
 		});
 
 		it("returns web setup guidance for an existing user without creating setup", async () => {

@@ -401,7 +401,6 @@ describe("Phase 3 SDK expense integration", () => {
 				(
 					await reader.callTool({
 						arguments: {
-							currency: "USD",
 							fromDate: "2026-03-01",
 							sort: "amount_asc",
 							toDate: "2026-04-01",
@@ -414,7 +413,7 @@ describe("Phase 3 SDK expense integration", () => {
 				0.1, 0.2,
 			]);
 			expect(page).toMatchObject({
-				pageTotals: [{ amount: 0.3, currency: "USD" }],
+				pageTotal: { amount: 0.3, currency: "USD" },
 				pageTotalsError: null,
 				totalsScope: "page",
 			});

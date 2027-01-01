@@ -38,7 +38,6 @@ const ownedTables = [
 	"categories",
 	"tags",
 	"accounts",
-	"account_currency_confirmations",
 	"account_types",
 	"account_transfers",
 	"account_transactions",
@@ -172,13 +171,6 @@ async function seedAll(t: BackendTest, owner: Owner) {
 			currentBalance: 90,
 			name: "Bank",
 			startingBalance: 100,
-		});
-		await ctx.db.insert("account_currency_confirmations", {
-			accountId,
-			confirmedAt: NOW,
-			currency: "INR",
-			snapshot: "synthetic-fixture",
-			userId,
 		});
 		const expenseId = await ctx.db.insert("expenses", {
 			...common,

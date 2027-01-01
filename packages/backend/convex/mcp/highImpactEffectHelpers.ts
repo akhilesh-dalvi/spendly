@@ -1,6 +1,5 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
-import { deleteCycleMoneyConfirmation } from "../helpers";
 import { forEachSequential } from "../lib/async";
 import { applyDatedExpenseEffects } from "./expenseEditEffectHelpers";
 import type {
@@ -224,9 +223,6 @@ export const applyHighImpact = async (
 	};
 	if (!proposal.changed) {
 		return result;
-	}
-	if (input.operation === "delete_cycle" && resolved.cycle) {
-		await deleteCycleMoneyConfirmation(ctx, resolved.cycle);
 	}
 	await applyMoney(ctx, user, input, resolved, result, now);
 	if (proposal.defaultAccount.cleared) {

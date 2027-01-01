@@ -172,6 +172,7 @@ export const categoryWriteTables = {
 		fingerprint: v.string(),
 		input: categoryWriteCommandValidator,
 		operationId: v.string(),
+		preparedCurrency: v.optional(v.string()),
 		preparedFingerprint: v.string(),
 		profileFingerprint: v.string(),
 		proposal: categoryWriteProposalValidator,

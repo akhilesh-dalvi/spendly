@@ -1,7 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { normalizeSpentOnForSearch } from "../domain/expenseOperations";
-import { sumDerivedAmounts } from "../domain/money";
+import { sumLedgerAmounts } from "../domain/money";
 import { forEachSequential } from "../lib/async";
 import type { ExpenseEditProposal } from "./expenseEditContracts";
 
@@ -102,10 +102,7 @@ export const applyDatedExpenseEffects = async (
 		async ({ accountId, effect, ledgerEntries }) => {
 			let balanceAfter = effect.before;
 			await forEachSequential(ledgerEntries, async ({ amount, date }) => {
-				balanceAfter = sumDerivedAmounts(
-					[balanceAfter, amount],
-					effect.currency
-				);
+				balanceAfter = sumLedgerAmounts([balanceAfter, amount]);
 				ids.push(
 					await ctx.db.insert("account_transactions", {
 						accountId,
