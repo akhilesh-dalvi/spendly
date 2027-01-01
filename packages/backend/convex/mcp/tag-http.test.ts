@@ -136,7 +136,7 @@ const commit = async (client: Client, operationId: string) =>
 		).structuredContent
 	).results[0];
 describe("Phase 6 tag SDK integration", () => {
-	it("keeps tag gates independent and advertises all 41 implemented tools under their flags", async () => {
+	it("keeps tag gates independent and advertises all 42 implemented tools under their flags", async () => {
 		const f = await fixture(false, true);
 		const disabled = await f.connect("write");
 		try {
@@ -157,7 +157,7 @@ describe("Phase 6 tag SDK integration", () => {
 		}
 		const all = await f.connect("write");
 		try {
-			expect((await all.listTools()).tools).toHaveLength(41);
+			expect((await all.listTools()).tools).toHaveLength(42);
 		} finally {
 			await all.close();
 		}

@@ -66,6 +66,13 @@ export function createAccountBackends(
 						...input,
 					});
 				},
+				totals: async (input) => {
+					signal.throwIfAborted();
+					return await ctx.runQuery(accountReadRefs.totals, {
+						...credential,
+						...input,
+					});
+				},
 			}
 		: undefined;
 	const accountWrites: AccountWriteBackend | undefined = accountWritesEnabled()

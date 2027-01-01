@@ -11,6 +11,8 @@ import {
 	accountLedgerPageSchema,
 	accountListInputSchema,
 	accountPageSchema,
+	accountTotalsInputSchema,
+	accountTotalsSchema,
 	accountTypeDetailSchema,
 	accountTypeGetInputSchema,
 	accountTypeListInputSchema,
@@ -121,7 +123,7 @@ export function registerAccountReadTools(
 		{
 			annotations: readonlyAnnotations,
 			description:
-				"Read signed opening and current account balance totals for the matched page in the preferred currency, without currency conversion or historical balance reconstruction. If a total cannot be represented exactly, neither total is returned. Honor page scope/completeness and continuations; the last page is not a whole-history total.",
+				"Read signed opening and current account balance totals for the matched page in the preferred currency, without currency conversion or historical balance reconstruction. If a total cannot be represented exactly, neither total is returned. Honor page scope/completeness and continuations; the last page is not a whole-history total. For all matching accounts, use spendly_account_totals.",
 			inputSchema: accountBalanceInputSchema,
 			outputSchema: accountBalancePageSchema,
 			title: "Read account balance totals",
@@ -131,6 +133,24 @@ export function registerAccountReadTools(
 				return result(
 					accountBalancePageSchema.parse(await backend.balances(input))
 				);
+			} catch (error) {
+				return failure(error, helpUrl);
+			}
+		}
+	);
+	server.registerTool(
+		"spendly_account_totals",
+		{
+			annotations: readonlyAnnotations,
+			description:
+				"Get the complete signed current balance total in the preferred currency, with no conversion. Active accounts only unless includeArchived is true; name and type filters work as in spendly_account_balances. Report how many accounts are included and how many matching archived accounts were left out. Saved signs are kept, so this is not net worth. No total if nothing matches, the amount cannot be exact, or more than 1,000 accounts are owned. Never present a sum of pages as complete.",
+			inputSchema: accountTotalsInputSchema,
+			outputSchema: accountTotalsSchema,
+			title: "Read complete current account total",
+		},
+		async (input) => {
+			try {
+				return result(accountTotalsSchema.parse(await backend.totals(input)));
 			} catch (error) {
 				return failure(error, helpUrl);
 			}

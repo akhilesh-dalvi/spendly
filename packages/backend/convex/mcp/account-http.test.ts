@@ -11,6 +11,7 @@ import {
 	accountBalancePageSchema,
 	accountDetailSchema,
 	accountLedgerPageSchema,
+	accountTotalsSchema,
 	accountTypeDetailSchema,
 } from "./accountReadContracts";
 import {
@@ -306,13 +307,14 @@ describe("Phase 5 account SDK integration", () => {
 			await client.close();
 		}
 	});
-	it("gates accounts separately and advertises all 36 tools when all local flags are enabled", async () => {
+	it("gates accounts separately and advertises all 37 tools when all local flags are enabled", async () => {
 		const f = await fixture(false, true);
 		const disabled = await f.connect("write");
 		try {
 			const names = (await disabled.listTools()).tools.map((tool) => tool.name);
 			expect(names).toContain("spendly_list_categories");
 			expect(names).not.toContain("spendly_list_accounts");
+			expect(names).not.toContain("spendly_account_totals");
 		} finally {
 			await disabled.close();
 		}
@@ -323,11 +325,62 @@ describe("Phase 5 account SDK integration", () => {
 		const all = await f.connect("write");
 		try {
 			const names = (await all.listTools()).tools.map((tool) => tool.name);
-			expect(names).toHaveLength(36);
+			expect(names).toHaveLength(37);
+			expect(names).toContain("spendly_account_totals");
 			expect(names).toContain("spendly_prepare_account_operation");
 			expect(names).toContain("spendly_prepare_category_operation");
 		} finally {
 			await all.close();
+		}
+	});
+	it("advertises and dispatches complete account totals with read-only permission", async () => {
+		const f = await fixture();
+		const client = await f.connect("read");
+		try {
+			const name = "spendly_account_totals";
+			const { tools } = await client.listTools();
+			const advertised = tools.find((tool) => tool.name === name);
+			expect(advertised?.annotations).toEqual({
+				destructiveHint: false,
+				idempotentHint: true,
+				openWorldHint: false,
+				readOnlyHint: true,
+			});
+			expect(advertised?.inputSchema.additionalProperties).toBe(false);
+			const active = await client.callTool({ arguments: {}, name });
+			expect(active.isError).not.toBe(true);
+			expect(accountTotalsSchema.parse(active.structuredContent)).toMatchObject(
+				{
+					accountCount: 2,
+					accountsScanned: 3,
+					archivedAccountsExcluded: 1,
+					scope: "all_matching_accounts",
+					status: "complete",
+					total: { amount: 2.3, currency: "USD" },
+				}
+			);
+			const archived = await client.callTool({
+				arguments: { accountTypeId: f.liabilityTypeId, includeArchived: true },
+				name,
+			});
+			expect(
+				accountTotalsSchema.parse(archived.structuredContent)
+			).toMatchObject({
+				accountCount: 1,
+				archivedAccountsExcluded: 0,
+				status: "complete",
+				total: { amount: -5, currency: "USD" },
+			});
+			const missing = await client.callTool({
+				arguments: { accountTypeId: "not-an-id" },
+				name,
+			});
+			expect(missing).toMatchObject({
+				isError: true,
+				structuredContent: { code: "RESOURCE_NOT_FOUND" },
+			});
+		} finally {
+			await client.close();
 		}
 	});
 	it("reads signed balances and historical entries in the preferred currency", async () => {

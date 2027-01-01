@@ -260,7 +260,7 @@ const commitCopy = async (client: Client, operationId: string) =>
 		).structuredContent
 	).results[0];
 describe("Phase 7 expense-edit and cycle-copy SDK integration", () => {
-	it("keeps new gates independent and advertises the complete 47-tool catalog", async () => {
+	it("keeps new gates independent and advertises the complete 48-tool catalog", async () => {
 		const f = await fixture(false, false);
 		const disabled = await f.connect("write");
 		try {
@@ -275,7 +275,7 @@ describe("Phase 7 expense-edit and cycle-copy SDK integration", () => {
 		vi.stubEnv("SPENDLY_MCP_CYCLE_COPY_ENABLED", "true");
 		const all = await f.connect("write");
 		try {
-			expect((await all.listTools()).tools).toHaveLength(47);
+			expect((await all.listTools()).tools).toHaveLength(48);
 		} finally {
 			await all.close();
 		}
