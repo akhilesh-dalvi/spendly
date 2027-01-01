@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { CURRENCY_CODES } from "../domain/currencies";
 import { cycleDateSchema } from "./cycleContracts";
+import {
+	expenseCreatedTagIdsSchema,
+	expenseInlineTagInputSchema,
+	expenseNewTagNamesSchema,
+} from "./expenseInlineTagContracts";
 
 export const expenseOperationIdSchema = z
 	.string()
@@ -39,6 +44,7 @@ export const prepareExpenseCreateSchema = z.strictObject({
 		.describe(
 			"Omission uses the saved IANA timezone's local today; preparation freezes that date."
 		),
+	newTagNames: expenseInlineTagInputSchema,
 	note: z.string().trim().min(1).max(1000).nullable().optional(),
 	tagIds: z
 		.array(idSchema)
@@ -104,6 +110,7 @@ export const expenseCreateProposalSchema = z.strictObject({
 		.extend({ endDate: cycleDateSchema, startDate: cycleDateSchema })
 		.nullable(),
 	date: cycleDateSchema,
+	newTagNames: expenseNewTagNamesSchema,
 	note: z.string().min(1).max(1000).nullable(),
 	sources: z.strictObject({
 		account: z.enum(["explicit", "user_default", "none"]),
@@ -123,6 +130,7 @@ export type ExpenseCreateProposal = z.output<
 	typeof expenseCreateProposalSchema
 >;
 export const expenseWriteResultSchema = z.strictObject({
+	createdTagIds: expenseCreatedTagIdsSchema,
 	expenseId: idSchema,
 	ledgerTransactionId: idSchema.nullable(),
 	revision: z.literal(1),

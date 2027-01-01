@@ -55,6 +55,9 @@ export const assertExpenseProposalBudget = (
 		operationId: "a".repeat(43),
 		proposal,
 		result: {
+			...(proposal.newTagNames?.length
+				? { createdTagIds: proposal.newTagNames.map(() => MAX_ESCAPED_ID) }
+				: {}),
 			expenseId: MAX_ESCAPED_ID,
 			ledgerTransactionId: MAX_ESCAPED_ID,
 			revision: 1,

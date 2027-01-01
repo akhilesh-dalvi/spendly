@@ -1,5 +1,6 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
+import { optionalInlineTagStrings } from "./expenseInlineTagContracts";
 
 const nullableString = v.union(v.string(), v.null());
 const reference = v.object({ id: v.string(), name: v.string() });
@@ -10,6 +11,7 @@ export const expenseCreateInputValidator = v.object({
 	currency: v.optional(v.string()),
 	cycleId: v.optional(nullableString),
 	date: v.optional(v.string()),
+	newTagNames: optionalInlineTagStrings,
 	note: v.optional(nullableString),
 	tagIds: v.optional(v.array(v.string())),
 });
@@ -44,6 +46,7 @@ export const expenseCreateProposalValidator = v.object({
 		v.null()
 	),
 	date: v.string(),
+	newTagNames: optionalInlineTagStrings,
 	note: nullableString,
 	sources: v.object({
 		account: v.union(
@@ -70,6 +73,7 @@ export const expenseCreateProposalValidator = v.object({
 	),
 });
 const result = v.object({
+	createdTagIds: v.optional(v.array(v.id("tags"))),
 	expenseId: v.id("expenses"),
 	ledgerTransactionId: v.union(v.id("account_transactions"), v.null()),
 	revision: v.literal(1),
@@ -87,6 +91,7 @@ export const expenseWriteReceiptValidator = v.object({
 	result: v.union(
 		v.object({
 			...result.fields,
+			createdTagIds: optionalInlineTagStrings,
 			expenseId: v.string(),
 			ledgerTransactionId: nullableString,
 		}),

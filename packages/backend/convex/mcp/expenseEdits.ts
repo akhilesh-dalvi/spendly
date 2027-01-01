@@ -38,6 +38,7 @@ import {
 	parseExpenseEditInput,
 	rejectExpenseEdit,
 } from "./expenseEditValidationHelpers";
+import { requireInlineTagWrite } from "./expenseInlineTagHelpers";
 import { OPERATION_RETENTION_MS } from "./foundation";
 import { requirePermission } from "./permissions";
 import { tagFingerprint } from "./tagWriteHelpers";
@@ -158,9 +159,15 @@ export const preflight = internalQuery({
 	args: { ...credentials, input: expenseEditInputValidator },
 	handler: async (ctx, args) => {
 		requireEnabled();
-		const { user } = await requireAccess(ctx, args, WRITE_SCOPE, "editRecords");
+		const { user, connection } = await requireAccess(
+			ctx,
+			args,
+			WRITE_SCOPE,
+			"editRecords"
+		);
 		try {
 			const input = parseExpenseEditInput(args.input);
+			requireInlineTagWrite(connection, input);
 			await assertCapacity(ctx, user._id);
 			const { proposal } = await resolveExpenseEdit(ctx, user, input);
 			assertExpenseEditProposalBudget(proposal, Date.now());
@@ -190,6 +197,7 @@ export const prepare = internalMutation({
 		let resolved: Awaited<ReturnType<typeof resolveExpenseEdit>>;
 		try {
 			input = parseExpenseEditInput(args.input);
+			requireInlineTagWrite(connection, input);
 			await assertCapacity(ctx, user._id);
 			resolved = await resolveExpenseEdit(ctx, user, input);
 			assertExpenseEditProposalBudget(resolved.proposal, now);
@@ -254,6 +262,7 @@ export const commit = internalMutation({
 			return recoverExpenseEditReceipt(receiptData(operation));
 		}
 		requirePermission(connection, "editRecords");
+		requireInlineTagWrite(connection, operation.input);
 		const now = Date.now();
 		let resolved: Awaited<ReturnType<typeof resolveExpenseEdit>>;
 		try {
@@ -284,7 +293,10 @@ export const commit = internalMutation({
 			resolved = await resolveExpenseEdit(
 				ctx,
 				user,
-				parseExpenseEditInput(operation.input)
+				parseExpenseEditInput(operation.input),
+				operation.input.newTagNames?.length
+					? (stored.data.newTagNames ?? [])
+					: undefined
 			);
 			assertExpenseEditProposalBudget(resolved.proposal, operation.createdAt);
 			if (

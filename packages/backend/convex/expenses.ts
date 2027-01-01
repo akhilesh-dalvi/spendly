@@ -12,6 +12,7 @@ import {
 	prepareExpenseCreate,
 	prepareExpenseUpdate,
 } from "./domain/expenseOperations";
+import { appendInlineTags } from "./domain/tagOperations";
 import {
 	getCurrentUser,
 	validateAccountOwnership,
@@ -335,12 +336,21 @@ export const create = mutation({
 		amount: v.number(),
 		categoryId: v.optional(v.id("categories")),
 		date: v.optional(v.string()),
+		newTagNames: v.optional(v.array(v.string())),
 		spentOn: v.optional(v.string()),
 		tagIds: v.optional(v.array(v.id("tags"))),
 	},
 	handler: async (ctx, args) => {
 		const user = await getCurrentUser(ctx);
 		const prepared = await prepareExpenseCreate(ctx, { input: args, user });
+		if (args.newTagNames?.length) {
+			prepared.tagIds = await appendInlineTags(
+				ctx,
+				user._id,
+				prepared.tagIds,
+				args.newTagNames
+			);
+		}
 		const expense = await commitExpenseCreate(ctx, {
 			prepared,
 			source: "web",
@@ -358,6 +368,7 @@ export const update = mutation({
 		categoryId: v.optional(v.union(v.id("categories"), v.null())),
 		date: v.optional(v.string()),
 		id: v.id("expenses"),
+		newTagNames: v.optional(v.array(v.string())),
 		spentOn: v.optional(v.union(v.string(), v.null())),
 		tagIds: v.optional(v.array(v.id("tags"))),
 	},
@@ -368,6 +379,14 @@ export const update = mutation({
 			input: args,
 			user,
 		});
+		if (args.newTagNames?.length) {
+			prepared.after.tagIds = await appendInlineTags(
+				ctx,
+				user._id,
+				prepared.after.tagIds ?? [],
+				args.newTagNames
+			);
+		}
 		return presentExpenseDocument(
 			await commitExpenseUpdate(ctx, prepared, "web")
 		);

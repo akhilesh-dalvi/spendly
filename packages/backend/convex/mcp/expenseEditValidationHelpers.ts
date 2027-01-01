@@ -3,9 +3,11 @@ import type { Doc, Id, TableNames } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { withoutSavedUnits } from "./currencyWrite";
 import {
+	type ExpenseEditInput,
 	expenseEditReferenceSchema,
 	prepareExpenseEditSchema,
 } from "./expenseEditContracts";
+import { omitEmptyInlineTags } from "./expenseInlineTagContracts";
 import {
 	type ExpenseWriteErrorCode,
 	expenseWriteErrorCodeSchema,
@@ -37,9 +39,11 @@ export const knownExpenseEditFailure = (
 	);
 	return parsed.success ? new ExpenseEditFailure(parsed.data) : null;
 };
-export const parseExpenseEditInput = (raw: unknown) => {
+export const parseExpenseEditInput = (raw: unknown): ExpenseEditInput => {
 	const parsed = prepareExpenseEditSchema.safeParse(raw);
-	return parsed.success ? parsed.data : rejectExpenseEdit("INVALID_INPUT");
+	return parsed.success
+		? omitEmptyInlineTags(parsed.data)
+		: rejectExpenseEdit("INVALID_INPUT");
 };
 export const editRevision = (value: number | undefined) => {
 	const revision = value ?? 1;
@@ -70,12 +74,13 @@ export const ownedEditReference = async <T extends TableNames>(
 	table: T,
 	value: string,
 	userId: Id<"users">,
-	deps: unknown[]
+	deps: unknown[],
+	missingCode: "RESOURCE_NOT_FOUND" | "REVISION_CONFLICT" = "RESOURCE_NOT_FOUND"
 ): Promise<Doc<T>> => {
 	const id = ctx.db.normalizeId(table, value);
 	const doc = id ? await ctx.db.get(id) : null;
 	if (!(doc && "userId" in doc) || doc.userId !== userId) {
-		return rejectExpenseEdit("RESOURCE_NOT_FOUND");
+		return rejectExpenseEdit(missingCode);
 	}
 	deps.push(withoutSavedUnits(doc));
 	return doc;

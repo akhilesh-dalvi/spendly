@@ -1,6 +1,8 @@
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { tagNameKey } from "../domain/tagNames";
+import { loadOwnedTagRange, MAX_OWNED_TAGS } from "../domain/tagOperations";
 import {
 	TAG_WRITE_NOTICE,
 	type TagSnapshot,
@@ -13,7 +15,6 @@ import {
 	tagWriteProposalSchema,
 } from "./tagWriteContracts";
 
-export const MAX_OWNED_TAGS = 1000;
 export type TagWriteContext = QueryCtx | MutationCtx;
 export class TagWriteFailure extends Error {
 	readonly code: TagWriteErrorCode;
@@ -128,17 +129,13 @@ const resolveCreate = async (
 	deps: unknown[]
 ) => {
 	// A complete bounded range participates in Convex OCC; never sample uniqueness.
-	const tags = await ctx.db
-		.query("tags")
-		.withIndex("by_userId", (q) => q.eq("userId", userId))
-		.take(MAX_OWNED_TAGS + 1);
+	const tags = await loadOwnedTagRange(ctx, userId);
 	if (tags.length > MAX_OWNED_TAGS) {
 		return rejectTagWrite("RESOURCE_LIMIT_EXCEEDED");
 	}
 	deps.push(tags);
-	const matches = tags.filter(
-		(tag) => tag.name.trim().toLowerCase() === input.name.toLowerCase()
-	);
+	const key = tagNameKey(input.name);
+	const matches = tags.filter((tag) => tagNameKey(tag.name) === key);
 	if (
 		matches.length > 1 ||
 		(matches.length === 1 && input.onDuplicate === "error")

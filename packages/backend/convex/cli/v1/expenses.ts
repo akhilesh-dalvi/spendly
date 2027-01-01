@@ -1,11 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
-import {
-	type MutationCtx,
-	mutation,
-	type QueryCtx,
-	query,
-} from "../../_generated/server";
+import { mutation, type QueryCtx, query } from "../../_generated/server";
 import {
 	actionSourceValidator,
 	resolveCliActionSource,
@@ -26,7 +21,7 @@ import {
 	fingerprintRequest,
 } from "../../domain/idempotency";
 import { assertRevision, getRevision } from "../../domain/revisions";
-import { insertOwnedTag, planInlineTags } from "../../domain/tagOperations";
+import { appendInlineTags, planInlineTags } from "../../domain/tagOperations";
 import {
 	getCurrentUser,
 	validateAccountOwnership,
@@ -527,20 +522,6 @@ export const totals = query({
 		matchedCount: v.number(),
 	}),
 });
-
-const appendInlineTags = async (
-	ctx: MutationCtx,
-	userId: Id<"users">,
-	existingIds: readonly Id<"tags">[],
-	names: readonly string[] | undefined
-): Promise<Id<"tags">[]> => {
-	const planned = await planInlineTags(ctx, userId, names);
-	const tagIds = [...existingIds];
-	await forEachSequential(planned, async (name) => {
-		tagIds.push(await insertOwnedTag(ctx, userId, name));
-	});
-	return tagIds;
-};
 
 export const saveStatus = query({
 	args: { idempotencyKey: v.string() },

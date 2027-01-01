@@ -20,6 +20,7 @@ import {
 	ownedEditReference,
 	rejectExpenseEdit,
 } from "./expenseEditValidationHelpers";
+import { resolveInlineExpenseTags } from "./expenseInlineTagHelpers";
 import { tagFingerprint } from "./tagWriteHelpers";
 
 export const MAX_EXPENSE_EDIT_CYCLE_PREDECESSORS = 10_000;
@@ -92,7 +93,8 @@ const snapshot = async (
 	expense: Doc<"expenses">,
 	state: StateInput,
 	deps: unknown[],
-	currency: SupportedCurrency
+	currency: SupportedCurrency,
+	committing: boolean
 ) => {
 	const { userId } = expense;
 	const account = state.accountId
@@ -157,8 +159,17 @@ const snapshot = async (
 	const tags: ExpenseEditSnapshot["tags"] = [];
 	for (const tagId of state.tagIds) {
 		tags.push(
-			// biome-ignore lint/performance/noAwaitInLoops: Verify and record ordered tag dependencies before proceeding.
-			editReference(await ownedEditReference(ctx, "tags", tagId, userId, deps))
+			editReference(
+				// biome-ignore lint/performance/noAwaitInLoops: Verify and record ordered tag dependencies before proceeding.
+				await ownedEditReference(
+					ctx,
+					"tags",
+					tagId,
+					userId,
+					deps,
+					committing ? "REVISION_CONFLICT" : "RESOURCE_NOT_FOUND"
+				)
+			)
 		);
 	}
 	const parsed = expenseEditSnapshotSchema.safeParse({
@@ -192,7 +203,8 @@ const snapshot = async (
 };
 const fieldsChanged = (
 	before: ExpenseEditSnapshot,
-	after: ExpenseEditSnapshot
+	after: ExpenseEditSnapshot,
+	hasNewTags: boolean
 ): ExpenseEditProposal["changedFields"] => {
 	const fields: ExpenseEditProposal["changedFields"] = [];
 	if (before.amount !== after.amount) {
@@ -214,6 +226,7 @@ const fieldsChanged = (
 		fields.push("cycleId");
 	}
 	if (
+		hasNewTags ||
 		before.tags.length !== after.tags.length ||
 		before.tags.some((tag) => !after.tags.some((other) => other.id === tag.id))
 	) {
@@ -290,7 +303,8 @@ const validateAssignments = (
 export const resolveExpenseEdit = async (
 	ctx: ExpenseEditContext,
 	user: Doc<"users">,
-	input: ExpenseEditInput
+	input: ExpenseEditInput,
+	expectedNewNames?: readonly string[]
 ) => {
 	const deps: unknown[] = [];
 	const expense = await ownedEditReference(
@@ -317,7 +331,15 @@ export const resolveExpenseEdit = async (
 		note: expense.spentOn ?? null,
 		tagIds: expense.tagIds ?? [],
 	};
-	const before = await snapshot(ctx, expense, beforeState, deps, currency);
+	const committing = expectedNewNames !== undefined;
+	const before = await snapshot(
+		ctx,
+		expense,
+		beforeState,
+		deps,
+		currency,
+		committing
+	);
 	const afterState = await resolveAfterState(
 		ctx,
 		expense,
@@ -325,9 +347,27 @@ export const resolveExpenseEdit = async (
 		input,
 		deps
 	);
-	const after = await snapshot(ctx, expense, afterState, deps, currency);
+	const { newTagNames, tagIds } = await resolveInlineExpenseTags(
+		ctx,
+		user._id,
+		afterState.tagIds,
+		input.newTagNames,
+		expectedNewNames
+	);
+	const after = await snapshot(
+		ctx,
+		expense,
+		{ ...afterState, tagIds },
+		deps,
+		currency,
+		committing
+	);
 	validateAssignments(before, after, afterState.date);
-	const changedFields = fieldsChanged(before.value, after.value);
+	const changedFields = fieldsChanged(
+		before.value,
+		after.value,
+		newTagNames.length > 0
+	);
 	const changed = changedFields.length > 0;
 	if (!changedFields.includes("tagIds")) {
 		after.value.tags = before.value.tags;
@@ -362,6 +402,7 @@ export const resolveExpenseEdit = async (
 		changed,
 		changedFields,
 		financial,
+		...(newTagNames.length ? { newTagNames } : {}),
 		notice: EXPENSE_EDIT_NOTICE,
 		warnings: balances.some((balance) => balance.after < 0)
 			? [

@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { CURRENCY_CODES } from "../domain/currencies";
 import { cycleDateSchema } from "./cycleContracts";
+import {
+	expenseCreatedTagIdsSchema,
+	expenseInlineTagInputSchema,
+	expenseNewTagNamesSchema,
+} from "./expenseInlineTagContracts";
 import { expenseWriteErrorCodeSchema } from "./expenseWriteContracts";
 
 const id = z.string().min(1).max(200);
@@ -14,6 +19,7 @@ export const prepareExpenseEditSchema = z.strictObject({
 	date: cycleDateSchema.optional(),
 	expectedRevision: revision,
 	expenseId: id,
+	newTagNames: expenseInlineTagInputSchema,
 	note: z.string().trim().min(1).max(1000).nullable().optional(),
 	tagIds: z
 		.array(id)
@@ -107,6 +113,7 @@ export const expenseEditProposalSchema = z.strictObject({
 	changed: z.boolean(),
 	changedFields: z.array(expenseEditFieldSchema).max(7),
 	financial: z.boolean(),
+	newTagNames: expenseNewTagNamesSchema,
 	notice: z.enum([EXPENSE_EDIT_NOTICE, LEGACY_EXPENSE_EDIT_NOTICE]),
 	warnings: z
 		.array(
@@ -120,6 +127,7 @@ export const expenseEditProposalSchema = z.strictObject({
 export type ExpenseEditProposal = z.output<typeof expenseEditProposalSchema>;
 export const expenseEditResultSchema = z.strictObject({
 	changed: z.boolean(),
+	createdTagIds: expenseCreatedTagIdsSchema,
 	expenseId: id,
 	ledgerTransactionIds: z.array(id).max(2 * MAX_DATED_EXPENSE_ENTRIES),
 	revision,

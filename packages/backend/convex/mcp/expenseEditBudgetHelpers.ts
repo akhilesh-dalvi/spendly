@@ -34,6 +34,9 @@ export const assertExpenseEditProposalBudget = (
 		proposal,
 		result: {
 			changed: proposal.changed,
+			...(proposal.newTagNames?.length
+				? { createdTagIds: proposal.newTagNames.map(() => MAX_ESCAPED_ID) }
+				: {}),
 			expenseId: MAX_ESCAPED_ID,
 			ledgerTransactionIds: proposal.balances.flatMap(({ ledgerEntries }) =>
 				Array.from({ length: ledgerEntries?.length ?? 1 }, () => MAX_ESCAPED_ID)

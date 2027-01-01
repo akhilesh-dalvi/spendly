@@ -5,6 +5,7 @@ import {
 	EXPENSE_EDIT_NOTICE,
 	LEGACY_EXPENSE_EDIT_NOTICE,
 } from "./expenseEditContracts";
+import { optionalInlineTagStrings } from "./expenseInlineTagContracts";
 
 const nullableString = v.union(v.string(), v.null());
 const nullableNumber = v.union(v.number(), v.null());
@@ -16,6 +17,7 @@ export const expenseEditInputValidator = v.object({
 	date: v.optional(v.string()),
 	expectedRevision: v.number(),
 	expenseId: v.string(),
+	newTagNames: optionalInlineTagStrings,
 	note: v.optional(nullableString),
 	tagIds: v.optional(v.array(v.string())),
 });
@@ -87,6 +89,7 @@ export const expenseEditProposalValidator = v.object({
 		)
 	),
 	financial: v.boolean(),
+	newTagNames: optionalInlineTagStrings,
 	notice: v.union(
 		v.literal(EXPENSE_EDIT_NOTICE),
 		v.literal(LEGACY_EXPENSE_EDIT_NOTICE)
@@ -97,6 +100,7 @@ export const expenseEditProposalValidator = v.object({
 });
 export const expenseEditResultValidator = v.object({
 	changed: v.boolean(),
+	createdTagIds: optionalInlineTagStrings,
 	expenseId: v.string(),
 	ledgerTransactionIds: v.array(v.string()),
 	revision: v.number(),

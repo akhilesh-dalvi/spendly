@@ -3,6 +3,7 @@ import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 import type { Doc, Id } from "../_generated/dataModel";
+import { MAX_OWNED_TAGS } from "../domain/tagOperations";
 import schema from "../schema";
 import { modules } from "../test.setup";
 import { commitIndividually } from "./batches";
@@ -25,7 +26,7 @@ import {
 	tagWriteReceiptSchema,
 	tagWriteResultSchema,
 } from "./tagWriteContracts";
-import { MAX_OWNED_TAGS, tagFingerprint } from "./tagWriteHelpers";
+import { tagFingerprint } from "./tagWriteHelpers";
 import { MAX_PENDING_TAG_OPERATIONS, tagWriteRefs } from "./tagWrites";
 
 const RESOURCE = "https://test-mcp.convex.site/mcp";

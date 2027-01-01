@@ -2,6 +2,7 @@
 
 import { api } from "@spendly/backend/convex/_generated/api";
 import type { Id } from "@spendly/backend/convex/_generated/dataModel";
+import { tagNameKey } from "@spendly/backend/convex/domain/tagNames";
 import { useForm, useStore } from "@tanstack/react-form";
 import { useMutation, useQuery } from "convex/react";
 import {
@@ -52,12 +53,14 @@ import { Switch } from "@/components/ui/switch";
 import { useCurrency } from "@/hooks/use-currency";
 import { getCyclePeriod, getLastDay } from "@/lib/cycle-dates";
 import { reportError } from "@/lib/report-error";
+import { getConvexCode } from "@/lib/sentry-errors";
 
 const expenseSchema = z.object({
 	accountId: z.string().optional(),
 	amount: z.number().min(0.01, "Amount must be greater than 0"),
 	categoryId: z.string().optional(),
 	date: z.date(),
+	newTagNames: z.array(z.string()),
 	spentOn: z.string(),
 	tagIds: z.array(z.string()),
 });
@@ -68,6 +71,7 @@ interface ExpenseFormValues {
 	categoryId: string;
 	/** Missing until a day is chosen in a cycle that today is not part of. */
 	date: Date | undefined;
+	newTagNames: string[];
 	spentOn: string;
 	tagIds: string[];
 }
@@ -394,6 +398,25 @@ function ExpenseFormActions({
 	);
 }
 
+function conflictingTagName(
+	newTagNames: string[],
+	tags: { name: string }[] | undefined
+) {
+	if (!(newTagNames.length && tags)) {
+		return;
+	}
+	const usedNames = new Set(tags.map((tag) => tagNameKey(tag.name)));
+	return newTagNames.find((name) => usedNames.has(tagNameKey(name)));
+}
+
+function showTagConflict(name: string | undefined) {
+	toast.error(
+		name
+			? `“${name}” already exists. Remove the new one, then choose it from the list.`
+			: "A new tag already exists. Remove the new one, then choose it from the list."
+	);
+}
+
 export function ExpenseForm({
 	cycleId,
 	onCancel,
@@ -432,7 +455,9 @@ export function ExpenseForm({
 		accounts
 	);
 
-	const submitExpense = async (value: ExpenseFormValues) => {
+	const submitExpense = async (
+		value: ExpenseFormValues
+	): Promise<string[] | null> => {
 		const selection = getExpenseCategorySelection(
 			value.categoryId,
 			cycle,
@@ -440,52 +465,54 @@ export function ExpenseForm({
 		);
 		if (selection.issue !== null) {
 			toast.error(CATEGORY_SELECTION_ERRORS[selection.issue]);
-			return false;
+			return null;
 		}
 
 		if (!value.amount || value.amount <= 0) {
 			toast.error("Please enter a valid amount");
-			return false;
+			return null;
 		}
 		if (!value.date) {
 			toast.error("Please choose a date");
-			return false;
+			return null;
 		}
+
+		const inlineTags = value.newTagNames.length
+			? { newTagNames: value.newTagNames }
+			: {};
 
 		const warnings = getSoftWarnings(value.amount, value.date);
 		for (const warning of warnings) {
 			toast.warning(warning);
 		}
 
-		const resolvedCategoryId = selection.categoryId;
-		const resolvedAccountId = value.accountId
-			? (value.accountId as Id<"accounts">)
-			: undefined;
-
+		const base = {
+			accountId: (value.accountId as Id<"accounts">) || null,
+			amount: Number(value.amount),
+			date: format(value.date, "yyyy-MM-dd"),
+			...inlineTags,
+			tagIds: value.tagIds as Id<"tags">[],
+		};
 		if (isEditing) {
 			await updateExpense({
-				accountId: resolvedAccountId ?? null,
-				amount: Number(value.amount),
-				categoryId: resolvedCategoryId ?? null,
-				date: format(value.date, "yyyy-MM-dd"),
+				...base,
+				categoryId: selection.categoryId ?? null,
 				id: expenseId as Id<"expenses">,
 				spentOn: getExpenseNoteUpdate(value.spentOn, initialNote),
-				tagIds: value.tagIds as Id<"tags">[],
 			});
 			toast.success("Expense updated");
-			return true;
+			return value.tagIds;
 		}
 
-		await createExpense({
-			accountId: resolvedAccountId ?? null,
-			amount: Number(value.amount),
-			categoryId: resolvedCategoryId,
-			date: format(value.date, "yyyy-MM-dd"),
+		const created = await createExpense({
+			...base,
+			categoryId: selection.categoryId,
 			spentOn: value.spentOn || undefined,
-			tagIds: value.tagIds as Id<"tags">[],
 		});
 		toast.success("Expense added successfully");
-		return true;
+		return value.newTagNames.length
+			? (created.tagIds ?? value.tagIds)
+			: value.tagIds;
 	};
 
 	const form = useForm({
@@ -494,13 +521,19 @@ export function ExpenseForm({
 			amount: defaultValues?.amount ?? (undefined as number | undefined),
 			categoryId: defaultValues?.categoryId ?? "",
 			date: defaultValues?.date ?? (cycleId ? undefined : initialDate),
+			newTagNames: [] as string[],
 			spentOn: initialNote,
 			tagIds: defaultValues?.tagIds ?? ([] as string[]),
 		},
 		onSubmit: async ({ value }) => {
+			const conflictingName = conflictingTagName(value.newTagNames, tags);
+			if (conflictingName !== undefined) {
+				showTagConflict(conflictingName);
+				return;
+			}
 			try {
-				const success = await submitExpense(value);
-				if (!success) {
+				const savedTagIds = await submitExpense(value);
+				if (savedTagIds === null) {
 					return;
 				}
 
@@ -508,7 +541,13 @@ export function ExpenseForm({
 					// Retain the submitted account choice, including Unassigned.
 					accountSelectionExplicit.current = true;
 					form.reset(
-						{ ...value, amount: undefined, spentOn: "" },
+						{
+							...value,
+							amount: undefined,
+							newTagNames: [],
+							spentOn: "",
+							tagIds: savedTagIds,
+						},
 						{ keepDefaultValues: true }
 					);
 				} else {
@@ -519,6 +558,12 @@ export function ExpenseForm({
 					onSuccess?.();
 				}
 			} catch (error) {
+				if (getConvexCode(error) === "TAG_NAME_CONFLICT") {
+					showTagConflict(
+						value.newTagNames.length === 1 ? value.newTagNames[0] : undefined
+					);
+					return;
+				}
 				reportError(error, {
 					feature: "expenses",
 					operation: isEditing ? "update" : "create",
@@ -545,6 +590,11 @@ export function ExpenseForm({
 	);
 
 	const isSubmitting = useStore(form.store, (state) => state.isSubmitting);
+	const newTagNames = useStore(form.store, (state) => state.values.newTagNames);
+	const changeNewTags = useCallback(
+		(names: string[]) => form.setFieldValue("newTagNames", names),
+		[form]
+	);
 	const draftCategoryId = useStore(
 		form.store,
 		(state) => state.values.categoryId
@@ -713,7 +763,9 @@ export function ExpenseForm({
 							</Label>
 							<TagPicker
 								id={field.name}
+								newTagNames={newTagNames}
 								onChange={field.handleChange}
+								onNewTagsChange={changeNewTags}
 								selectedTagIds={field.state.value || []}
 								tags={tags}
 							/>
