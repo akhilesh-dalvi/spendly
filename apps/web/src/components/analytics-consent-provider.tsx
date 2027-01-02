@@ -76,6 +76,11 @@ export function useAnalyticsConsent() {
 	return context;
 }
 
+/** For parts of the app that are only on display, and not being used. */
+export function WithoutAnalytics({ children }: { children: React.ReactNode }) {
+	return <ConsentContext value={null}>{children}</ConsentContext>;
+}
+
 /** Consume the entry even when denied: granting later must not replay an opening. */
 export function useExpenseCreationAnalytics(isEditing: boolean) {
 	const context = useContext(ConsentContext);

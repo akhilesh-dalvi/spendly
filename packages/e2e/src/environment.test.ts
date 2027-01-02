@@ -74,9 +74,9 @@ describe("live E2E environment boundary", () => {
 			CLERK_API_URL: "https://api.clerk.com",
 			CLERK_PROXY_URL: "",
 			NEXT_PUBLIC_CLERK_PROXY_URL: "",
-			NEXT_PUBLIC_CLERK_SIGN_IN_FORCE_REDIRECT_URL: "/onboarding/start",
+			NEXT_PUBLIC_CLERK_SIGN_IN_FORCE_REDIRECT_URL: "",
 			NEXT_PUBLIC_CLERK_SIGN_IN_URL: "/sign-in",
-			NEXT_PUBLIC_CLERK_SIGN_UP_FORCE_REDIRECT_URL: "/onboarding/start",
+			NEXT_PUBLIC_CLERK_SIGN_UP_FORCE_REDIRECT_URL: "",
 			NEXT_PUBLIC_CLERK_SIGN_UP_URL: "/sign-up",
 		});
 	});

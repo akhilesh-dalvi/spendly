@@ -41,7 +41,6 @@ vi.mock("@clerk/nextjs", () => ({
 		auth.signedIn ? children : null,
 	SignedOut: ({ children }: { children: ReactNode }) =>
 		auth.signedIn ? null : children,
-	SignInButton: ({ children }: { children: ReactNode }) => children,
 	UserButton: () => <button type="button">Account menu</button>,
 }));
 vi.mock("next-themes", () => ({
@@ -837,7 +836,11 @@ describe("public marketing routes", () => {
 describe("marketing navigation and help", () => {
 	it("uses Sign in and Sign up in the navigation", () => {
 		render(<MarketingHeader />);
-		expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+		// Its own page, like every other "Sign in".
+		expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute(
+			"href",
+			"/sign-in"
+		);
 		const signupLinks = screen.getAllByRole("link", { name: "Sign up" });
 		expect(signupLinks).toHaveLength(2);
 		for (const link of signupLinks) {
@@ -917,7 +920,7 @@ describe("marketing navigation and help", () => {
 		render(<MarketingHeader />);
 		expect(screen.getByRole("button", { name: "Account menu" })).toBeVisible();
 		expect(
-			screen.queryByRole("button", { name: "Sign in" })
+			screen.queryByRole("link", { name: "Sign in" })
 		).not.toBeInTheDocument();
 		expect(
 			screen.getAllByRole("button", { name: "Toggle theme" })

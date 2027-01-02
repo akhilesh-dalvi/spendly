@@ -21,6 +21,7 @@ import {
 	getHighImpactApproval,
 } from "../../../../lib/mcp-api";
 import { LinkError } from "../../link-error";
+import { SignInAgain } from "../../sign-in-again";
 import { ApprovalForm } from "./approval-form";
 
 const isCurrencyConflict = (error: unknown) => {
@@ -177,9 +178,7 @@ export function ApprovalClient({ operationId }: { operationId: string }) {
 		return <output>Checking your Spendly login…</output>;
 	}
 	if (!(isAuthenticated && user)) {
-		return (
-			<LinkError message="Sign in to Spendly and reopen this approval link. An AI connection token cannot approve an operation." />
-		);
+		return <SignInAgain />;
 	}
 	if ((failure === "currency" || staleCurrency) && !decision) {
 		return (
