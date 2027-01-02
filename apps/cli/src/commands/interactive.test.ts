@@ -1018,6 +1018,93 @@ describe("Phase 8.8 guided interactive inputs", () => {
 		});
 	});
 
+	it("offers newest first as the selected default in the guided sort picker", async () => {
+		const test = createTestRuntime({
+			multiselects: { "Choose expense filters": ["sort"] },
+			selects: {
+				"Choose sort order (current: Newest first)": "newest",
+				"More expenses are available (1 loaded)": "done",
+			},
+		});
+		const { prompter } = test.runtime;
+		if (!prompter) {
+			throw new Error("Expected a scripted prompter");
+		}
+		const { select } = prompter;
+		prompter.select = async (options) => {
+			if (options.message.startsWith("Choose sort order")) {
+				expect(options.initialValue).toBe("newest");
+			}
+			return await select(options);
+		};
+		expect(
+			await runCli(["expenses", "list", "--interactive"], test.runtime)
+		).toBe(0);
+		expect(test.calls).toEqual([
+			{ args: {}, kind: "query", name: "cli/v1/expenses:list" },
+		]);
+		expect(test.getStdout()).toContain("Sort: Newest first");
+	});
+
+	it("changes sort and clears the cursor with the accessible numbered prompts", async () => {
+		const name = "cli/v1/expenses:list";
+		const test = createTestRuntime(
+			{},
+			{},
+			{
+				[name]: [
+					expensePageFixture,
+					{ ...expensePageFixture, hasMore: false, nextCursor: null },
+				],
+			}
+		);
+		const input = Object.assign(new PassThrough(), { isTTY: true });
+		const output = Object.assign(new PassThrough(), { isTTY: true });
+		test.runtime.prompter = undefined;
+		test.runtime.promptInput = input;
+		test.runtime.promptOutput = output;
+		const answers = ["8", "3", "2", "8", "4"];
+		let transcript = "";
+		output.on("data", (chunk: Buffer) => {
+			const text = chunk.toString();
+			transcript += text;
+			if (
+				text.startsWith("Enter option numbers") ||
+				text.startsWith("Choose 1-")
+			) {
+				const answer = answers.shift();
+				queueMicrotask(() => input.write(`${answer ?? ""}\n`));
+			}
+		});
+		expect(
+			await runCli(
+				[
+					"expenses",
+					"list",
+					"--sort",
+					"highest",
+					"--cursor",
+					"previous-page",
+					"--interactive",
+					"--accessible",
+				],
+				test.runtime
+			)
+		).toBe(0);
+		expect(answers).toEqual([]);
+		expect(transcript).toContain("7) [ ] Page size\n8) [ ] Sort order");
+		expect(transcript).toContain("Choose sort order (current: Highest amount)");
+		expect(transcript).toContain(
+			"1) Newest first\n2) Oldest first\n3) Highest amount\n4) Lowest amount"
+		);
+		expect(transcript).toContain("2) Change filters");
+		expect(test.calls.map(({ args }) => args)).toEqual([
+			{ cursor: "previous-page", sort: "highest" },
+			{ sort: "lowest" },
+		]);
+		expect(test.getStdout()).toContain("Sort: Lowest amount");
+	});
+
 	it("keeps ledger provenance enabled across guided pages", async () => {
 		const {
 			items: [transaction],

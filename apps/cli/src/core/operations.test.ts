@@ -48,6 +48,24 @@ describe("Spendly operations", () => {
 		});
 	});
 
+	it("accepts only non-default expense sorts on list and search, never totals", async () => {
+		for (const name of ["expenses.list", "expenses.search"] as const) {
+			expect(getOperationJsonSchemas(name).input.properties).toHaveProperty(
+				"sort.enum",
+				["oldest", "highest", "lowest"]
+			);
+		}
+		expect(
+			getOperationJsonSchemas("expenses.totals").input.properties
+		).not.toHaveProperty("sort");
+		const query = vi.fn();
+		const operations = createSpendlyOperations({ mutation: vi.fn(), query });
+		await expect(
+			operations.invoke("expenses.totals", { sort: "highest" })
+		).rejects.toMatchObject({ code: "INVALID_INPUT" });
+		expect(query).not.toHaveBeenCalled();
+	});
+
 	it("exposes the optional currency guard only on financial commit inputs", () => {
 		const preview = getOperationJsonSchemas("accounts.previewTransfer");
 		const commit = getOperationJsonSchemas("accounts.transfer");

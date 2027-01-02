@@ -92,7 +92,7 @@ describe("CLI foundation", () => {
 	);
 
 	it.each([false, true])(
-		"explains how to continue an empty expense search page (JSON: %s)",
+		"explains expense sorting and how to continue an empty page (JSON: %s)",
 		async (json) => {
 			const testRuntime = createTestRuntime();
 			const args = [...(json ? ["--json"] : []), "expenses", "list", "--help"];
@@ -102,12 +102,14 @@ describe("CLI foundation", () => {
 			);
 			const stdout = testRuntime.getStdout();
 			const help = json ? JSON.parse(stdout).data.help : stdout;
+			expect(help).toContain("--sort <order>");
 			expect(help).toContain(
-				"An empty search page can still have older matches."
+				"Amount sorting covers the chosen cycle or dates."
 			);
-			expect(help).toContain(
-				"repeat the same search, filters, and page size with --cursor."
-			);
+			expect(help).toContain("narrow the cycle or dates.");
+			expect(help).toContain("An empty page can still have more matches.");
+			expect(help).toContain("same sort, search, filters, and page size.");
+			expect(help).toContain("Edits between pages can shift results.");
 		}
 	);
 

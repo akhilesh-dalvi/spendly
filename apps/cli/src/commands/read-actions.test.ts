@@ -8,7 +8,7 @@ import {
 	tagSchema,
 	transactionPageSchema,
 } from "../domain/read-schemas.js";
-import { CLI_EXIT_CODE } from "../errors.js";
+import { CLI_EXIT_CODE, CliError } from "../errors.js";
 import type { BackendQuery, CliRuntime } from "../runtime.js";
 
 const developmentConfig: RuntimeConfig = {
@@ -724,6 +724,285 @@ describe("expense date filters", () => {
 				error: { code: "INVALID_INPUT" },
 			});
 			expect(calls).toEqual([]);
+		}
+	);
+});
+
+describe("expense list sorting", () => {
+	it.each([undefined, "newest", "oldest", "highest", "lowest"])(
+		"preserves the expense data and sends only non-default sort %s",
+		async (sort) => {
+			const calls: Array<{
+				args: Readonly<Record<string, unknown>>;
+				name: string;
+			}> = [];
+			const setup = createTestRuntime(createFixtureQuery({}, calls));
+			expect(
+				await runCli(
+					["expenses", "list", "--json", ...(sort ? ["--sort", sort] : [])],
+					setup.runtime
+				)
+			).toBe(0);
+			expect(calls).toEqual([
+				{
+					args: sort && sort !== "newest" ? { sort } : {},
+					name: "cli/v1/expenses:list",
+				},
+			]);
+			expect(JSON.parse(setup.getStdout())).toEqual({
+				data: expensePageSchema.parse(expensePageFixture).items,
+				meta: {
+					hasMore: true,
+					nextCursor: "cursor-next",
+					pageSize: 50,
+					...(sort ? { sort } : {}),
+				},
+				schemaVersion: 1,
+			});
+		}
+	);
+
+	it.each([
+		["list", "biggest"],
+		["totals", "highest"],
+		["get", "oldest"],
+	])("rejects unsupported sort on expenses %s", async (command, sort) => {
+		const calls: Array<{
+			args: Readonly<Record<string, unknown>>;
+			name: string;
+		}> = [];
+		const setup = createTestRuntime(createFixtureQuery({}, calls));
+		expect(
+			await runCli(["expenses", command, "--sort", sort], setup.runtime)
+		).toBe(CLI_EXIT_CODE.invalidInput);
+		expect(calls).toEqual([]);
+	});
+
+	it.each([
+		{ filters: [], sort: [], status: "Older expenses remain." },
+		{
+			filters: ["--from", "2026-09-01"],
+			sort: [],
+			status: "Older expenses remain.",
+		},
+		{
+			filters: ["--uncategorized"],
+			sort: ["--sort", "oldest"],
+			status: "More expenses remain.",
+		},
+		{
+			filters: [],
+			sort: ["--sort", "newest"],
+			status: "Older expenses remain.",
+		},
+	])(
+		"shows the way forward from an empty expense page ($filters $sort)",
+		async ({ filters, sort, status }) => {
+			const setup = createTestRuntime(
+				createFixtureQuery({
+					"cli/v1/expenses:list": {
+						hasMore: true,
+						items: [],
+						nextCursor: "next",
+					},
+				})
+			);
+			expect(
+				await runCli(["expenses", "list", ...filters, ...sort], setup.runtime)
+			).toBe(0);
+			const output = setup.getStdout();
+			expect(output).toContain(`No matches in this scan. ${status}`);
+			expect(output).toContain(
+				`Next page: spendly expenses list ${[...filters, ...sort, "--cursor", "next"].join(" ")}`
+			);
+			if (sort[1] === "oldest") {
+				expect(output).toContain(
+					"Filters: category: Uncategorized\nSort: Oldest first\n\n"
+				);
+			}
+		}
+	);
+
+	it("does not count a sort as a filter on an empty account", async () => {
+		const setup = createTestRuntime(
+			createFixtureQuery({
+				"cli/v1/expenses:list": { hasMore: false, items: [], nextCursor: null },
+			})
+		);
+		expect(
+			await runCli(["expenses", "list", "--sort", "lowest"], setup.runtime)
+		).toBe(0);
+		expect(setup.getStdout()).toContain(
+			"Sort: Lowest amount\n\nNo expenses yet."
+		);
+		expect(setup.getStdout()).not.toContain("Filters:");
+	});
+
+	it.each(["newest", "oldest", "highest", "lowest"])(
+		"keeps requested sort %s on search continuation",
+		async (sort) => {
+			const calls: Array<{
+				args: Readonly<Record<string, unknown>>;
+				name: string;
+			}> = [];
+			const setup = createTestRuntime(
+				createFixtureQuery(
+					{
+						"cli/v1/expenses:search": {
+							hasMore: true,
+							items: [],
+							nextCursor: "next",
+						},
+					},
+					calls
+				)
+			);
+			const nextCursors = ["window-1", "window-2", "window-3", "next"];
+			const query = setup.runtime.backendQuery;
+			if (!query) {
+				throw new Error("Expected a fixture query");
+			}
+			setup.runtime.backendQuery = async <Result>(
+				name: string,
+				args: Readonly<Record<string, unknown>>
+			) => {
+				const cursor = nextCursors[calls.length];
+				const result = await query<Result>(name, args);
+				return { ...result, nextCursor: cursor };
+			};
+			expect(
+				await runCli(
+					[
+						"expenses",
+						"list",
+						"--sort",
+						sort,
+						"--search",
+						"private rail query",
+					],
+					setup.runtime
+				)
+			).toBe(0);
+			expect(calls).toHaveLength(4);
+			expect(calls[0]?.name).toBe("cli/v1/expenses:search");
+			expect(calls[0]?.args).toEqual({
+				search: "private rail query",
+				...(sort === "newest" ? {} : { sort }),
+			});
+			const output = setup.getStdout();
+			expect(output).toContain(
+				sort === "newest" ? "Older expenses remain." : "More expenses remain."
+			);
+			expect(output).toContain(`--sort ${sort}, and --cursor next`);
+			expect(output).not.toContain("private rail query");
+		}
+	);
+
+	it.each([false, true])(
+		"fails once with no request leak when the service does not know sort (search: %s)",
+		async (searching) => {
+			const marker = "private-search-or-filter-marker";
+			let requests = 0;
+			const setup = createTestRuntime(() => {
+				requests += 1;
+				return Promise.reject(
+					new Error(
+						`ArgumentValidationError: Object contains extra field \`sort\`. ${marker}`
+					)
+				);
+			});
+			expect(
+				await runCli(
+					[
+						"expenses",
+						"list",
+						"--sort",
+						"highest",
+						"--debug",
+						"--json",
+						...(searching ? ["--search", marker] : ["--cycle-id", marker]),
+					],
+					setup.runtime
+				)
+			).toBe(CLI_EXIT_CODE.invalidInput);
+			expect(requests).toBe(1);
+			expect(setup.getStdout()).toContain(
+				"may not support expense sorting yet"
+			);
+			expect(setup.getStdout()).not.toContain(marker);
+			expect(setup.getStderr()).not.toContain(marker);
+		}
+	);
+
+	it.each([false, true])(
+		"gives safe sorting guidance when the service returns a redacted error (search: %s)",
+		async (searching) => {
+			const marker = "private-server-error-marker";
+			let requests = 0;
+			const setup = createTestRuntime(() => {
+				requests += 1;
+				return Promise.reject(new Error(`Server Error: ${marker}`));
+			});
+			expect(
+				await runCli(
+					[
+						"expenses",
+						"list",
+						"--sort",
+						"highest",
+						"--debug",
+						"--json",
+						...(searching ? ["--search", marker] : ["--cycle-id", marker]),
+					],
+					setup.runtime
+				)
+			).toBe(CLI_EXIT_CODE.internal);
+			expect(requests).toBe(1);
+			expect(setup.getStdout()).toContain("INTERNAL_ERROR");
+			expect(setup.getStdout()).toContain(
+				"Expense sorting failed; check that the Spendly service supports sorting"
+			);
+			expect(setup.getStdout()).not.toContain(marker);
+			expect(setup.getStderr()).not.toContain(marker);
+		}
+	);
+
+	it.each([
+		["RESOURCE_LIMIT_EXCEEDED", "narrow the cycle or dates"],
+		["INVALID_INPUT", "start again without a cursor"],
+	] as const)(
+		"shows a safe sorted-search message for %s",
+		async (code, guidance) => {
+			const marker = "private-marker";
+			const setup = createTestRuntime(() =>
+				Promise.reject(
+					new CliError(code, marker, {
+						cause: new Error(marker),
+						details: { input: marker },
+					})
+				)
+			);
+			expect(
+				await runCli(
+					[
+						"expenses",
+						"list",
+						"--search",
+						marker,
+						"--sort",
+						"highest",
+						"--cursor",
+						"old",
+						"--json",
+						"--debug",
+					],
+					setup.runtime
+				)
+			).not.toBe(0);
+			expect(setup.getStdout()).toContain(guidance);
+			expect(setup.getStdout()).toContain(code);
+			expect(setup.getStdout()).not.toContain(marker);
+			expect(setup.getStderr()).not.toContain(marker);
 		}
 	);
 });

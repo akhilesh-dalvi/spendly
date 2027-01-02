@@ -64,11 +64,18 @@ import {
 	selectExpenseId,
 	selectTags,
 } from "./interactive-support.js";
+import type { ExpenseSort } from "./read.js";
 
 const DEFAULT_PAGE_SIZE = 50;
 const MAXIMUM_PAGE_SIZE = 100;
 const POSITIVE_INTEGER_PATTERN = /^\d+$/u;
 const MAXIMUM_SEARCH_WINDOWS = 4;
+const expenseSortLabels = {
+	highest: "Highest amount",
+	lowest: "Lowest amount",
+	newest: "Newest first",
+	oldest: "Oldest first",
+} satisfies Record<ExpenseSort, string>;
 
 interface ExpenseListOptions {
 	account?: string;
@@ -81,6 +88,7 @@ interface ExpenseListOptions {
 	from?: string;
 	limit?: string;
 	search?: string;
+	sort?: ExpenseSort;
 	tag?: string[];
 	tagId?: string[];
 	to?: string;
@@ -439,6 +447,7 @@ const resolveExpenseListArgs = async (
 		from: validated.from,
 		limit: validated.limit,
 		search: validated.search,
+		sort: options.sort === "newest" ? undefined : options.sort,
 		to: validated.to,
 		unassigned: options.unassigned,
 		uncategorized: options.uncategorized,
@@ -513,7 +522,7 @@ const resolveActiveFilterLabels = async (
 };
 
 type ExpenseListPromptField =
-	"account" | "category" | "cycle" | "from" | "limit" | "tags" | "to";
+	"account" | "category" | "cycle" | "from" | "limit" | "sort" | "tags" | "to";
 
 interface ExpenseListPromptContext {
 	context: BackendCommandContext;
@@ -686,6 +695,7 @@ const promptExpenseListOptions = async (options: {
 			{ label: "Start date", value: "from" },
 			{ label: "End date", value: "to" },
 			{ label: "Page size", value: "limit" },
+			{ label: "Sort order", value: "sort" },
 		],
 		required: false,
 	});
@@ -702,49 +712,105 @@ const promptExpenseListOptions = async (options: {
 	await promptExpenseTagFilter(promptContext);
 	await promptExpenseDateFilters(promptContext);
 	await promptExpensePageSize(promptContext);
+	if (fields.includes("sort")) {
+		const current = options.input.sort ?? "newest";
+		const sort = await options.prompter.select<ExpenseSort>({
+			initialValue: current,
+			message: `Choose sort order (current: ${expenseSortLabels[current]})`,
+			options: [
+				{ label: expenseSortLabels.newest, value: "newest" },
+				{ label: expenseSortLabels.oldest, value: "oldest" },
+				{ label: expenseSortLabels.highest, value: "highest" },
+				{ label: expenseSortLabels.lowest, value: "lowest" },
+			],
+		});
+		promptContext.result.sort = sort;
+		if (sort !== current) {
+			promptContext.result.cursor = undefined;
+		}
+	}
 	return promptContext.result;
 };
 
-const expenseSearchErrorMessages: Partial<Record<CliErrorCode, string>> = {
-	ACCOUNT_SETUP_REQUIRED:
-		"Set up your Spendly account before searching expenses",
-	AUTHENTICATION_REQUIRED: "Sign in before searching expenses",
-	INVALID_INPUT:
-		"Invalid expense search input; for continuation use the same search, filters, and page size or start without a cursor",
-	NETWORK_ERROR: "Unable to reach the Spendly backend",
-	RESOURCE_LIMIT_EXCEEDED:
-		"Could not scan this expense search window; narrow the date range",
-	RESOURCE_NOT_FOUND: "An expense search filter was not found",
+const UNKNOWN_SORT_ARGUMENT = /extra field [`'"]?sort\b/u;
+const MISSING_SORT_ANCHOR =
+	"The last expense from the previous page no longer matches; start again without a cursor";
+
+const safeExpensePageError = (
+	error: CliError,
+	{ searching, sort }: { searching: boolean; sort: unknown }
+): string | undefined => {
+	if (sort !== undefined && error.code === "INVALID_INPUT") {
+		if (
+			error.cause instanceof Error &&
+			error.cause.message.includes("ArgumentValidationError") &&
+			UNKNOWN_SORT_ARGUMENT.test(error.cause.message)
+		) {
+			return "The Spendly service rejected the request and may not support expense sorting yet";
+		}
+		if (error.message === MISSING_SORT_ANCHOR) {
+			return MISSING_SORT_ANCHOR;
+		}
+		return "Invalid sorted expense input; use the same sort, filters, search, and page size or start again without a cursor";
+	}
+	if (
+		(sort === "highest" || sort === "lowest") &&
+		error.code === "RESOURCE_LIMIT_EXCEEDED"
+	) {
+		return "Too many expenses to sort within the scan limit; narrow the cycle or dates";
+	}
+	const action = searching ? "searching" : "listing";
+	const messages: Partial<Record<CliErrorCode, string>> = {
+		ACCOUNT_SETUP_REQUIRED: `Set up your Spendly account before ${action} expenses`,
+		AUTHENTICATION_REQUIRED: `Sign in before ${action} expenses`,
+		INVALID_INPUT:
+			"Invalid expense search input; use the same search, sort, filters, and page size or start without a cursor",
+		NETWORK_ERROR: "Unable to reach the Spendly backend",
+		RESOURCE_LIMIT_EXCEEDED: searching
+			? "Could not scan this expense search window; narrow the date range"
+			: "Could not read this expense page; narrow the date range",
+		RESOURCE_NOT_FOUND: searching
+			? "An expense search filter was not found"
+			: "An expense filter was not found",
+	};
+	return messages[error.code];
 };
 
 const readExpensePage = async (
 	context: BackendCommandContext,
 	args: Readonly<Record<string, unknown>>
 ): Promise<ExpensePage> => {
-	if (args.search === undefined) {
-		return await queryParsed(context, "expenses.list", args, expensePageSchema);
-	}
+	const searching = args.search !== undefined;
+	const sorting = args.sort !== undefined;
 	try {
 		return await queryParsed(
 			context,
-			"expenses.search",
+			searching ? "expenses.search" : "expenses.list",
 			args,
 			expensePageSchema
 		);
 	} catch (error) {
+		if (!(searching || sorting)) {
+			throw error;
+		}
 		// Backend failures can include request content. Do not forward their
 		// messages, details, or causes to diagnostics.
 		if (error instanceof CliError) {
-			const message = expenseSearchErrorMessages[error.code];
+			const message = safeExpensePageError(error, {
+				searching,
+				sort: args.sort,
+			});
 			if (message) {
-				// biome-ignore lint/style/useErrorCause: The raw cause can include private search text.
+				// biome-ignore lint/style/useErrorCause: The raw cause can include private request content.
 				throw new CliError(error.code, message, { retryable: error.retryable });
 			}
 		}
-		// biome-ignore lint/style/useErrorCause: The raw cause can include private search text.
+		// biome-ignore lint/style/useErrorCause: The raw cause can include private request content.
 		throw new CliError(
 			"INTERNAL_ERROR",
-			"Expense search failed; check that the backend supports expense search"
+			sorting
+				? "Expense sorting failed; check that the Spendly service supports sorting"
+				: "Expense search failed; check that the backend supports expense search"
 		);
 	}
 };
@@ -791,21 +857,26 @@ const skipEmptyExpensePages = async (options: {
 const hasActiveExpenseFilters = (
 	args: Readonly<Record<string, unknown>>
 ): boolean =>
-	Object.keys(args).some((key) => key !== "cursor" && key !== "limit");
+	Object.keys(args).some(
+		(key) => key !== "cursor" && key !== "limit" && key !== "sort"
+	);
 
 const expenseListEmptyMessage = (options: {
 	searching: boolean;
 	hasActiveFilters: boolean;
 	hasMore: boolean;
 	continuation: boolean;
+	newestFirst: boolean;
 }): string => {
+	if (options.hasMore) {
+		return options.newestFirst
+			? "No matches in this scan. Older expenses remain."
+			: "No matches in this scan. More expenses remain.";
+	}
 	if (!options.searching) {
 		return options.hasActiveFilters
 			? "No expenses match these filters."
 			: "No expenses yet.";
-	}
-	if (options.hasMore) {
-		return "No matches in this scan. Older expenses remain.";
 	}
 	return options.continuation
 		? "No further matches."
@@ -814,15 +885,21 @@ const expenseListEmptyMessage = (options: {
 
 const renderSearchContinuation = (
 	count: number,
-	cursor: string | null
+	cursor: string | null,
+	sort: ExpenseSort | undefined
 ): string => {
 	const lines: string[] = [];
 	if (count > 0) {
-		lines.push(`Showing ${count}. Older expenses remain to search.`);
+		const remaining =
+			!sort || sort === "newest"
+				? "Older expenses remain to search."
+				: "More results are available.";
+		lines.push(`Showing ${count}. ${remaining}`);
 	}
 	if (cursor) {
+		const order = sort ? `, --sort ${sort}` : "";
 		lines.push(
-			`Next page: repeat this search with the same filters and --cursor ${shellQuote(cursor)}`
+			`Next page: repeat this search with the same filters and page size${order}, and --cursor ${shellQuote(cursor)}`
 		);
 	}
 	return lines.join("\n");
@@ -832,16 +909,17 @@ const renderExpenseListFooter = (
 	args: Readonly<Record<string, unknown>>,
 	page: ExpensePage,
 	count: number,
-	stoppedEarly: boolean
+	stoppedEarly: boolean,
+	sort: ExpenseSort | undefined
 ): string => {
-	const nextCursor = stoppedEarly ? null : page.nextCursor;
+	const nextCursor = stoppedEarly && count > 0 ? null : page.nextCursor;
 	if (args.search !== undefined && page.hasMore) {
-		return renderSearchContinuation(count, nextCursor);
+		return renderSearchContinuation(count, nextCursor, sort);
 	}
 	return renderPaginationFooter({
 		continuationCommand: nextCursor
 			? buildContinuationCommand({
-					args,
+					args: { ...args, sort },
 					command: ["expenses", "list"],
 					nextCursor,
 				})
@@ -939,6 +1017,7 @@ export const runExpenseList = async (
 			items.push(...result.items);
 		}
 		const searching = args.search !== undefined;
+		const { sort } = resolvedOptions;
 		const hasActiveFilters = hasActiveExpenseFilters(args);
 		const activeFilters = context.globalOptions.json
 			? ""
@@ -950,13 +1029,15 @@ export const runExpenseList = async (
 			continuation: Boolean(resolvedOptions.cursor),
 			hasActiveFilters,
 			hasMore: result.hasMore,
+			newestFirst: !sort || sort === "newest",
 			searching,
 		});
 		const footer = renderExpenseListFooter(
 			args,
 			result,
 			items.length,
-			stoppedEarly
+			stoppedEarly,
+			sort
 		);
 		writeReadSuccess({
 			context,
@@ -968,9 +1049,10 @@ export const runExpenseList = async (
 								[activeFilters],
 								resolveHumanRenderOptions(runtime.stdout)
 							),
-							"",
 						]
 					: []),
+				...(sort ? [`Sort: ${expenseSortLabels[sort]}`] : []),
+				...(activeFilters || sort ? [""] : []),
 				renderExpenses(
 					items,
 					resolveHumanRenderOptions(runtime.stdout),
@@ -983,6 +1065,7 @@ export const runExpenseList = async (
 				hasMore: result.hasMore,
 				nextCursor: result.nextCursor,
 				pageSize: validated.limit ?? DEFAULT_PAGE_SIZE,
+				...(sort ? { sort } : {}),
 			},
 			runtime,
 		});
@@ -990,7 +1073,7 @@ export const runExpenseList = async (
 };
 
 export const runExpenseTotals = async (
-	options: Omit<ExpenseListOptions, "cursor" | "limit" | "search">,
+	options: Omit<ExpenseListOptions, "cursor" | "limit" | "search" | "sort">,
 	command: Command,
 	runtime: CliRuntime
 ): Promise<void> => {
