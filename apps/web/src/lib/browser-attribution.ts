@@ -5,6 +5,8 @@ import {
 
 const KEY = "spendly_analytics_attribution_v1";
 const BRIDGE = "spendly_analytics_identity_bridge_v1";
+/** Kept by the tab alone: which account an unanswered visit is reserved for. */
+const PENDING = "spendly_analytics_pending_owner_v1";
 const SDK_ID =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-[47][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const UUID =
@@ -88,7 +90,11 @@ function validGeneration(value: unknown): value is number {
 }
 
 /** Call transitions inside coordinateAttribution in the browser. */
-export function createAttributionStore(storage: Storage, clock = Date.now) {
+export function createAttributionStore(
+	storage: Storage,
+	clock = Date.now,
+	tabStorage: () => Storage | null = () => null
+) {
 	let memory: Stored | null = null;
 	let pendingOwner: string | null = null;
 	let pendingObservation: string | null = null;
@@ -98,6 +104,34 @@ export function createAttributionStore(storage: Storage, clock = Date.now) {
 	let anonymousIdentity: string | null = null;
 	let storageAvailable = true;
 
+	const setPending = (owner: string | null, observation: string | null) => {
+		pendingOwner = owner;
+		pendingObservation = observation;
+		try {
+			if (owner && observation) {
+				tabStorage()?.setItem(PENDING, JSON.stringify({ observation, owner }));
+			} else {
+				tabStorage()?.removeItem(PENDING);
+			}
+		} catch {
+			/* Without tab storage, a reload discards the reservation. */
+		}
+	};
+	const restorePending = () => {
+		try {
+			const value = JSON.parse(tabStorage()?.getItem(PENDING) ?? "null");
+			if (
+				typeof value?.owner === "string" &&
+				typeof value.observation === "string" &&
+				UUID.test(value.observation)
+			) {
+				pendingOwner = value.owner;
+				pendingObservation = value.observation;
+			}
+		} catch {
+			/* An unreadable reservation is no reservation. */
+		}
+	};
 	const removeBridge = () => {
 		anonymousIdentity = null;
 		handoffSubject = null;
@@ -140,8 +174,8 @@ export function createAttributionStore(storage: Storage, clock = Date.now) {
 							subject: value.subject,
 						}
 					: null;
-			// A pending owner is deliberately not persisted. Reload must discard rather
-			// than assign the reserved anonymous observation to another account.
+			// Only the tab that reserved this observation may still use it, and only
+			// for the same account. Anywhere else it must be discarded.
 			if (
 				claimed &&
 				memory?.subject === null &&
@@ -192,8 +226,7 @@ export function createAttributionStore(storage: Storage, clock = Date.now) {
 	const clear = () => {
 		const shouldReserve = hasTrackingState();
 		memory = null;
-		pendingOwner = null;
-		pendingObservation = null;
+		setPending(null, null);
 		removeBridge();
 		if (shouldReserve) {
 			reserve();
@@ -233,6 +266,19 @@ export function createAttributionStore(storage: Storage, clock = Date.now) {
 			storage.removeItem(BRIDGE);
 		} catch {
 			anonymousIdentity = null;
+		}
+	};
+	const importOrReserve = (
+		subject: string,
+		allowed: boolean | null,
+		generation: number | null,
+		observation: string
+	) => {
+		if (allowed === true && validGeneration(generation)) {
+			setPending(null, null);
+			importAnonymous(subject, generation);
+		} else {
+			setPending(subject, observation);
 		}
 	};
 	const isOwnedBy = (
@@ -278,11 +324,7 @@ export function createAttributionStore(storage: Storage, clock = Date.now) {
 			clear();
 			return false;
 		}
-		pendingOwner = subject;
-		pendingObservation = memory.observationId;
-		if (allowed === true && validGeneration(generation)) {
-			importAnonymous(subject, generation);
-		}
+		importOrReserve(subject, allowed, generation, memory.observationId);
 		return true;
 	};
 	const persistBridge = (identity: string, observation: Stored) => {
@@ -365,6 +407,7 @@ export function createAttributionStore(storage: Storage, clock = Date.now) {
 		persist();
 		return toAttribution(memory);
 	};
+	restorePending();
 	return {
 		anonymousBootstrapIdentity(): string | null {
 			if (!storageAvailable || memory?.subject !== null) {
@@ -397,6 +440,7 @@ export function createAttributionStore(storage: Storage, clock = Date.now) {
 			}
 			if (memory && memory.expiresAt <= clock()) {
 				memory = null;
+				setPending(null, null);
 				removeBridge();
 				persist();
 			}

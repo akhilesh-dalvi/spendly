@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement, type ReactNode, StrictMode } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
 	AnalyticsConsentProvider,
@@ -156,16 +157,23 @@ function Undecided() {
 	return useAnalyticsConsent().undecided ? "Undecided" : null;
 }
 let root: ReturnType<typeof createRoot>;
-async function render(children: ReactNode = createElement("div")) {
-	await act(async () =>
-		root.render(
-			createElement(
-				StrictMode,
-				null,
-				createElement(AnalyticsConsentProvider, null, children)
-			)
-		)
+const page = (children: ReactNode = createElement("div")) =>
+	createElement(
+		StrictMode,
+		null,
+		createElement(AnalyticsConsentProvider, null, children)
 	);
+async function render(children?: ReactNode) {
+	await act(async () => root.render(page(children)));
+}
+/** Loads the page as a browser does: server HTML first, then hydration. */
+async function load() {
+	const container = document.createElement("div");
+	container.innerHTML = renderToString(page());
+	await act(async () => {
+		await Promise.resolve();
+		root = hydrateRoot(container, page());
+	});
 }
 function count(event: string) {
 	return state.capture.mock.calls.filter(([name]) => name === event).length;
@@ -174,6 +182,7 @@ beforeEach(() => {
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 	window.history.replaceState(null, "", "/");
 	localStorage.clear();
+	sessionStorage.clear();
 	clearAnalyticsSessions();
 	let queue = Promise.resolve();
 	const browserNavigator = Object.create(navigator);
@@ -803,4 +812,55 @@ it("observes signed-in privacy rights with flags off without capture", async () 
 	expect(state.ready).toBe(false);
 	expect(state.capture).not.toHaveBeenCalled();
 	expect(state.send).not.toHaveBeenCalled();
+});
+
+it("links the visit when the page is refreshed between sign-up and the answer", async () => {
+	const answered = state.consent;
+	state.pathname = "/";
+	window.history.replaceState(
+		null,
+		"",
+		"/?utm_source=github&utm_medium=profile&utm_campaign=bio"
+	);
+	await render();
+	window.history.replaceState(null, "", "/onboarding/accounts");
+	state.pathname = "/onboarding/accounts";
+	state.subject = "alice";
+	state.consent = {
+		allowed: false,
+		decision: "unknown",
+		generation: null,
+		requiredNoticeVersion: "2",
+		stale: false,
+		subject: "alice",
+	};
+	await render();
+
+	// A refresh: everything in memory is lost, and sign-in loads again.
+	const undecided = state.consent;
+	await act(async () => root.unmount());
+	state.ready = false;
+	state.subject = null;
+	state.authLoaded = false;
+	state.consent = undefined;
+	await load();
+	state.subject = "alice";
+	state.authLoaded = true;
+	state.consent = undecided;
+	await render();
+	expect(state.send).not.toHaveBeenCalled();
+
+	await act(async () => {
+		await Promise.resolve();
+		state.consent = answered;
+		state.refresh?.();
+	});
+	await render();
+	expect(state.send.mock.calls[0]?.[0].args.first.source).toBe("github");
+	expect(
+		state.update.mock.calls.some(
+			([, subject, handoff]) => subject === "alice" && handoff
+		)
+	).toBe(true);
+	expect(JSON.stringify(sessionStorage)).not.toContain("pending_owner");
 });
