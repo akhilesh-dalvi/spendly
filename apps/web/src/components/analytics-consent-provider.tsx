@@ -51,6 +51,10 @@ import { useAnalyticsEntry } from "../lib/use-analytics-entry";
 /** A form that reappears this soon is the same opening, not another one. */
 const REOPEN_MS = 5000;
 
+/** The tab remembers who a visit is reserved for, so a refresh keeps it. */
+const createTabAttributionStore = () =>
+	createAttributionStore(localStorage, Date.now, () => sessionStorage);
+
 const ConsentContext = createContext<{
 	enabled: boolean;
 	browserAllowed: boolean;
@@ -309,7 +313,7 @@ export function AnalyticsConsentProvider({
 			}
 		};
 		const observeAttribution = () => {
-			attributionStore.current ??= createAttributionStore(localStorage);
+			attributionStore.current ??= createTabAttributionStore();
 			let attributionPermission: boolean | null = trackingAllowed;
 			const authPending = !isLoaded || isLoading;
 			const unknownPreference =
@@ -384,7 +388,7 @@ export function AnalyticsConsentProvider({
 				attribution.current = null;
 				adapter.stop();
 				try {
-					attributionStore.current ??= createAttributionStore(localStorage);
+					attributionStore.current ??= createTabAttributionStore();
 					attributionStore.current.clear();
 				} catch {
 					/* Optional storage may be blocked. */

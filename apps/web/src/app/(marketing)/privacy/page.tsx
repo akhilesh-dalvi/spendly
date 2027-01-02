@@ -92,7 +92,9 @@ export default function PrivacyPage() {
 						<strong>In your browser:</strong> your sign-in, theme, table layout
 						and privacy choice, so you don't set them on every visit. With
 						analytics on, also which of our links brought you here, for up to
-						six months.
+						six months. While you sign up, the tab also remembers which account
+						that visit belongs to, until you choose whether to share usage or
+						close the tab.
 					</li>
 				</ul>
 				<p>We keep what you add until you delete it or your account.</p>
