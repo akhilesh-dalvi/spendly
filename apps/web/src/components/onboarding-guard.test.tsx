@@ -42,14 +42,17 @@ describe("onboarding access guard", () => {
 		}
 	);
 
-	it("redirects signed-out visitors and skips private queries", () => {
+	it("redirects signed-out visitors back to this page and skips private queries", () => {
 		state.auth.isSignedIn = false;
+		window.history.replaceState(null, "", "/expenses?category=food");
 		render(
 			<OnboardingGuard>
 				<p>Private dashboard</p>
 			</OnboardingGuard>
 		);
-		expect(state.replace).toHaveBeenCalledWith("/sign-in");
+		expect(state.replace).toHaveBeenCalledWith(
+			"/sign-in?redirect_url=%2Fexpenses%3Fcategory%3Dfood"
+		);
 		expect(useQuery).toHaveBeenCalledWith(expect.anything(), "skip");
 		expect(screen.queryByText("Private dashboard")).not.toBeInTheDocument();
 	});

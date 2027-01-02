@@ -1,6 +1,6 @@
 "use client";
 
-import { SignedIn, SignedOut, SignInButton, UserButton } from "@clerk/nextjs";
+import { SignedIn, SignedOut, UserButton } from "@clerk/nextjs";
 import { Menu, X } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
@@ -109,12 +109,9 @@ export function MarketingHeader() {
 							<div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center md:w-fit lg:border-l lg:pl-4">
 								<GitHubButton />
 								<SignedOut>
-									<SignInButton mode="modal">
-										<Button size="sm" variant="outline">
-											Sign in
-										</Button>
-									</SignInButton>
-
+									<Button asChild size="sm" variant="outline">
+										<Link href={"/sign-in" as Route}>Sign in</Link>
+									</Button>
 									<Button asChild size="sm">
 										<Link href={"/sign-up" as Route}>Sign up</Link>
 									</Button>

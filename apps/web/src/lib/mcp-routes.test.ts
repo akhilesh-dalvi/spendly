@@ -347,7 +347,7 @@ describe("MCP authorization route", () => {
 		for (const effect of state.effects) {
 			effect();
 		}
-		expect(html).toContain("Reload this page to sign in");
+		expect(html).toContain("Sign in to continue");
 		expect(state.query).not.toHaveBeenCalled();
 	});
 	it.each([request, initial])(

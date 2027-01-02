@@ -7,7 +7,12 @@ import {
 
 const github = "?utm_source=github&utm_medium=profile&utm_campaign=bio";
 const launch = "?utm_source=x&utm_medium=social&utm_campaign=launch";
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+	localStorage.clear();
+	sessionStorage.clear();
+});
+const openInTab = () =>
+	createAttributionStore(localStorage, Date.now, () => sessionStorage);
 
 it("validates complete tuples and rejects arbitrary or duplicate parameters", () => {
 	const store = createAttributionStore(localStorage);
@@ -95,4 +100,60 @@ it("tolerates corrupt and blocked scoped storage without touching unrelated keys
 	}
 	store.clear();
 	expect(localStorage.getItem("necessary")).toBe("keep");
+});
+
+const anonymousId = "54c93042-6fc2-4a16-b0ce-aea04762fa5f";
+function signUpUndecided(): void {
+	const store = openInTab();
+	store.observe(null, true, () => github);
+	store.rememberAnonymousIdentity(anonymousId);
+	store.observe("alice", null, () => "");
+}
+it("keeps an undecided account's visit across a refresh of the same tab", () => {
+	signUpUndecided();
+	expect(openInTab().observe("alice", null, () => "")).toBeNull();
+	const store = openInTab();
+	expect(store.observe("alice", true, () => "", 1)?.first.source).toBe(
+		"github"
+	);
+	expect(store.takeIdentityHandoff("alice")).toBe(anonymousId);
+	expect(sessionStorage).toHaveLength(0);
+});
+it("never gives a refreshed tab's reserved visit to another account or tab", () => {
+	signUpUndecided();
+	const bob = openInTab();
+	expect(bob.observe("bob", true, () => "", 1)).toBeNull();
+	expect(bob.takeIdentityHandoff("bob")).toBeNull();
+	expect(sessionStorage).toHaveLength(0);
+	expect(openInTab().observe("alice", true, () => "", 1)).toBeNull();
+
+	localStorage.clear();
+	signUpUndecided();
+	sessionStorage.clear();
+	expect(openInTab().observe("alice", true, () => "", 1)).toBeNull();
+});
+it("forgets the reservation on refusal and never stores it beyond the tab", () => {
+	signUpUndecided();
+	expect(JSON.stringify(localStorage)).not.toContain("alice");
+	expect(sessionStorage).toHaveLength(1);
+	openInTab().observe("alice", false, () => "");
+	expect(sessionStorage).toHaveLength(0);
+	expect(openInTab().observe("alice", true, () => "", 1)).toBeNull();
+});
+it("discards the visit on refresh when tab storage is corrupt or blocked", () => {
+	signUpUndecided();
+	sessionStorage.setItem("spendly_analytics_pending_owner_v1", "{");
+	expect(openInTab().observe("alice", true, () => "", 1)).toBeNull();
+
+	localStorage.clear();
+	const blocked = () =>
+		createAttributionStore(localStorage, Date.now, () => {
+			throw new Error("blocked");
+		});
+	blocked().observe(null, true, () => github);
+	const store = blocked();
+	store.observe("alice", null, () => "");
+	expect(store.observe("alice", true, () => "", 1)?.first.source).toBe(
+		"github"
+	);
 });

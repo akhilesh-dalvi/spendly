@@ -98,9 +98,10 @@ export const webEnvironment = (
 	HOME: process.env.HOME ?? "",
 	NEXT_PUBLIC_CLERK_PROXY_URL: "",
 	NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: config.publishableKey,
-	NEXT_PUBLIC_CLERK_SIGN_IN_FORCE_REDIRECT_URL: "/onboarding/start",
+	// Empty, so tests land where the app itself sends people.
+	NEXT_PUBLIC_CLERK_SIGN_IN_FORCE_REDIRECT_URL: "",
 	NEXT_PUBLIC_CLERK_SIGN_IN_URL: "/sign-in",
-	NEXT_PUBLIC_CLERK_SIGN_UP_FORCE_REDIRECT_URL: "/onboarding/start",
+	NEXT_PUBLIC_CLERK_SIGN_UP_FORCE_REDIRECT_URL: "",
 	NEXT_PUBLIC_CLERK_SIGN_UP_URL: "/sign-up",
 	NEXT_PUBLIC_CONVEX_URL: config.convexUrl,
 	NEXT_PUBLIC_SENTRY_ENABLED: "false",

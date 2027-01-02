@@ -57,6 +57,13 @@ export const metadata: Metadata = {
 	},
 };
 
+const CLERK_WORDS = {
+	signIn: { start: { subtitle: "Welcome back" } },
+	signUp: {
+		start: { subtitle: "Free to use. Setup takes about a minute." },
+	},
+};
+
 export default function RootLayout({
 	children,
 }: Readonly<{
@@ -72,6 +79,12 @@ export default function RootLayout({
 				// Uses the app's own colors, so it follows light and dark.
 				theme: shadcn,
 			}}
+			localization={CLERK_WORDS}
+			// Both addresses are needed: with only sign-in, Clerk merges the forms.
+			signInFallbackRedirectUrl="/dashboard"
+			signInUrl="/sign-in"
+			signUpFallbackRedirectUrl="/onboarding/start"
+			signUpUrl="/sign-up"
 		>
 			<html
 				className={`${geistSans.variable} ${geistMono.variable}`}

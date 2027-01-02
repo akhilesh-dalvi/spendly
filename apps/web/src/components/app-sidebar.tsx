@@ -43,15 +43,16 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 	const { user: clerkUser } = useUser();
 	const pathname = usePathname();
 
-	const user = useMemo(
-		() => ({
+	const user = useMemo(() => {
+		const email =
+			convexUser?.email ?? clerkUser?.primaryEmailAddress?.emailAddress ?? "";
+		return {
 			avatar: clerkUser?.imageUrl ?? "",
-			email:
-				convexUser?.email ?? clerkUser?.primaryEmailAddress?.emailAddress ?? "",
-			name: convexUser?.name ?? clerkUser?.fullName ?? "User",
-		}),
-		[convexUser, clerkUser]
-	);
+			email,
+			// Signing up doesn't ask for a name.
+			name: convexUser?.name || clerkUser?.fullName || email || "User",
+		};
+	}, [convexUser, clerkUser]);
 
 	const navigation = useMemo(
 		() => ({

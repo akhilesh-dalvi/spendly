@@ -475,7 +475,7 @@ it("never reads private effects or submits decisions before authenticated web lo
 	for (const effect of state.effects) {
 		effect();
 	}
-	expect(html).toContain("An AI connection token cannot approve");
+	expect(html).toContain("Sign in to continue");
 	expect(state.query).not.toHaveBeenCalled();
 	expect(state.approve).not.toHaveBeenCalled();
 });

@@ -6,6 +6,7 @@ import { useQuery } from "convex/react";
 import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
+import { getSignInAddress } from "@/lib/sign-in-address";
 import { Loader } from "./loader";
 
 interface GuardOnboardingState {
@@ -61,7 +62,7 @@ export function OnboardingGuard({ children }: { children: React.ReactNode }) {
 
 	useEffect(() => {
 		if (isLoaded && !isSignedIn) {
-			router.replace("/sign-in" as Route);
+			router.replace(getSignInAddress() as Route);
 			return;
 		}
 		if (!(isLoaded && isSignedIn && onboardingState)) {

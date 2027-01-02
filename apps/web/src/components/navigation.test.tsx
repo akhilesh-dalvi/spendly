@@ -105,6 +105,16 @@ describe("desktop and mobile navigation", () => {
 			expected: "Clerk name",
 			user: undefined,
 		},
+		{
+			clerk: {
+				fullName: null,
+				imageUrl: "",
+				primaryEmailAddress: { emailAddress: "new@example.com" },
+			},
+			// Shown once, in place of the name.
+			expected: "new@example.com",
+			user: { email: "new@example.com" },
+		},
 		{ clerk: undefined, expected: "User", user: undefined },
 	])(
 		"resolves the sidebar identity to $expected and highlights nested expense routes",
