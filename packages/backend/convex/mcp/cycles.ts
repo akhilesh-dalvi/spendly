@@ -11,10 +11,11 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { internalQuery, type QueryCtx } from "../_generated/server";
 import { validateLocalDate } from "../domain/dates";
 import { type McpCredential, requireAccess } from "./access";
-import { cycleReadsEnabled } from "./config";
+import { categoryReadsEnabled, cycleReadsEnabled } from "./config";
 import {
 	adjacentCyclesSchema,
 	type CycleMetadata,
+	type CyclePlanState,
 	cycleAdjacentSchema,
 	cycleDetailSchema,
 	cycleFindPageSchema,
@@ -22,6 +23,7 @@ import {
 	cyclePageSchema,
 	findCyclesSchema,
 	getCycleSchema,
+	type ListCyclesInput,
 	listCyclesSchema,
 } from "./cycleContracts";
 import { resolveDate } from "./dates";
@@ -319,8 +321,69 @@ const selectionState = (
 	};
 };
 
+const MAX_PLAN_CATEGORIES = 2000;
+
+const classifyPlan = (
+	categories: Doc<"categories">[],
+	userId: Id<"users">
+): CyclePlanState => {
+	let state: CyclePlanState = "no_plan";
+	for (const { userId: owner, plannedAmount } of categories) {
+		if (owner !== userId) {
+			return fail("DATA_INTEGRITY_ERROR");
+		}
+		if (plannedAmount !== undefined) {
+			if (!Number.isFinite(plannedAmount) || plannedAmount < 0) {
+				return fail("MONEY_AMOUNT_INVALID");
+			}
+			if (plannedAmount > 0) {
+				state = "planned";
+			} else if (state === "no_plan") {
+				state = "planned_at_zero";
+			}
+		}
+	}
+	return state;
+};
+
+const filterCyclesByPlan = async (
+	ctx: QueryCtx,
+	userId: Id<"users">,
+	cycles: CycleMetadata[],
+	plan: NonNullable<ListCyclesInput["plan"]>
+) => {
+	let remaining = MAX_PLAN_CATEGORIES;
+	const matches: (CycleMetadata & { planState: CyclePlanState })[] = [];
+	for (const cycle of cycles) {
+		const cycleId = ctx.db.normalizeId("expense_cycles", cycle.id);
+		if (!cycleId) {
+			return fail("DATA_INTEGRITY_ERROR");
+		}
+		// biome-ignore lint/performance/noAwaitInLoops: Each read uses the page's remaining row budget plus a sentinel.
+		const categories = await ctx.db
+			.query("categories")
+			.withIndex("by_cycleId", (q) => q.eq("cycleId", cycleId))
+			.take(remaining + 1);
+		if (categories.length > remaining) {
+			return fail("RESOURCE_LIMIT_EXCEEDED");
+		}
+		remaining -= categories.length;
+		const planState = classifyPlan(categories, userId);
+		if ((planState !== "no_plan") === (plan === "with_plan")) {
+			matches.push({ ...cycle, planState });
+		}
+	}
+	return matches;
+};
+
 export const list = internalQuery({
-	args: { ...credentialArgs, ...pageArgs },
+	args: {
+		...credentialArgs,
+		...pageArgs,
+		plan: v.optional(
+			v.union(v.literal("with_plan"), v.literal("without_plan"))
+		),
+	},
 	handler: async (ctx, args) => {
 		if (!cycleReadsEnabled()) {
 			return fail("FEATURE_NOT_ENABLED");
@@ -328,16 +391,32 @@ export const list = internalQuery({
 		const { user } = await requireAccess(ctx, args);
 		const { tokenHash: _tokenHash, resource: _resource, ...raw } = args;
 		const input = parseInput(listCyclesSchema, raw);
+		if (input.plan !== undefined && !categoryReadsEnabled()) {
+			return fail("FEATURE_NOT_ENABLED");
+		}
 		const date = dateContext(input.date, user);
 		const binding = JSON.stringify([
 			"list",
 			date.referenceDate,
 			input.status ?? null,
 			input.sort,
+			...(input.plan === undefined ? [] : [input.plan]),
 		]);
+		const page = await scanPage(
+			ctx,
+			user,
+			args,
+			input,
+			date.referenceDate,
+			binding
+		);
 		return boundedResult(cyclePageSchema, {
 			...date,
-			...(await scanPage(ctx, user, args, input, date.referenceDate, binding)),
+			...page,
+			cycles:
+				input.plan === undefined
+					? page.cycles
+					: await filterCyclesByPlan(ctx, user._id, page.cycles, input.plan),
 		});
 	},
 });

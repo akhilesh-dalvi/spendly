@@ -39,7 +39,10 @@ const pageInputs = {
 	status: statusSchema.optional(),
 };
 
-export const listCyclesSchema = z.strictObject(pageInputs);
+export const listCyclesSchema = z.strictObject({
+	...pageInputs,
+	plan: z.enum(["with_plan", "without_plan"]).optional(),
+});
 export const getCycleSchema = z.strictObject({
 	cycleId: z.string().min(1).max(200),
 	date: cycleDateSchema.optional(),
@@ -122,7 +125,19 @@ const pageResult = {
 		.max(50)
 		.describe("Records examined on this page, including nonmatches."),
 };
-export const cyclePageSchema = z.strictObject(pageResult);
+const listCycleMetadataSchema = cycleMetadataSchema.safeExtend({
+	planState: z
+		.enum(["planned", "planned_at_zero", "no_plan"])
+		.optional()
+		.describe("Only included when the plan filter is supplied."),
+});
+export type CyclePlanState = NonNullable<
+	z.output<typeof listCycleMetadataSchema>["planState"]
+>;
+export const cyclePageSchema = z.strictObject({
+	...pageResult,
+	cycles: z.array(listCycleMetadataSchema).max(50),
+});
 export const cycleDetailSchema = z.strictObject({
 	...dateContext,
 	cycle: cycleMetadataSchema,

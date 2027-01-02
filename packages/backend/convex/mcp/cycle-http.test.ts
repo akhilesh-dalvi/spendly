@@ -77,6 +77,53 @@ const connect = async (enabled: boolean, write: boolean) => {
 };
 
 describe("Phase 1 cycle SDK reads", () => {
+	it("lists past cycles planned at zero without exposing amounts", async () => {
+		const { client, cycleId, t, userId } = await connect(true, false);
+		try {
+			await t.run(async ({ db }) =>
+				db.insert("categories", {
+					createdAt: 1,
+					cycleId,
+					isHidden: true,
+					name: "Hidden",
+					order: 0,
+					plannedAmount: 0,
+					userId,
+				})
+			);
+			const argumentsWithoutPlan = {
+				date: "2026-12-01",
+				status: "history",
+			};
+			const args = { ...argumentsWithoutPlan, plan: "with_plan" };
+			const name = "spendly_list_cycles";
+			const disabled = await client.callTool({ arguments: args, name });
+			expect(disabled.isError).toBe(true);
+			expect(disabled.structuredContent).toMatchObject({
+				code: "FEATURE_NOT_ENABLED",
+			});
+			const before = await client.callTool({
+				arguments: argumentsWithoutPlan,
+				name,
+			});
+			vi.stubEnv("SPENDLY_MCP_EXPENSE_READS_ENABLED", "true");
+			vi.stubEnv("SPENDLY_MCP_CATEGORY_READS_ENABLED", "true");
+			const filtered = await client.callTool({ arguments: args, name });
+			expect(filtered.isError).not.toBe(true);
+			expect(filtered.structuredContent).toMatchObject({
+				complete: true,
+				cycles: [{ id: cycleId, planState: "planned_at_zero" }],
+			});
+			expect(JSON.stringify(filtered.structuredContent)).not.toContain(
+				"plannedAmount"
+			);
+			expect(
+				await client.callTool({ arguments: argumentsWithoutPlan, name })
+			).toEqual(before);
+		} finally {
+			await client.close();
+		}
+	});
 	it("does not expose foreign cycle IDs or accept caller-selected user identity", async () => {
 		const { client, t } = await connect(true, false);
 		try {
