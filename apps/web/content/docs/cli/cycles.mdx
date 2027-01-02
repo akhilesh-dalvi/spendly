@@ -29,6 +29,21 @@ these examples.
 spendly cycles list
 ```
 
+## Filter cycles by status
+
+```bash
+spendly cycles list --status upcoming
+spendly cycles list --status past --date 2026-10-01
+```
+
+Use `current`, `upcoming`, or `past`. A cycle is current starting on its first
+day. The end day does not count: a cycle ending on `2026-10-01` is already past
+on that day. Cycles that haven't started yet are upcoming.
+
+The CLI uses today in your computer's timezone unless you pass `--date` with
+`--status`. The AI connection uses your saved account timezone, so “today”
+can differ near midnight.
+
 ## Compare existing cycles
 
 Find stable IDs with `spendly cycles list`. Provide 2–5 distinct IDs in the

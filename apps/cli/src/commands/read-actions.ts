@@ -64,7 +64,7 @@ import {
 	selectExpenseId,
 	selectTags,
 } from "./interactive-support.js";
-import type { ExpenseSort } from "./read.js";
+import type { CycleListStatus, ExpenseSort } from "./read.js";
 
 const DEFAULT_PAGE_SIZE = 50;
 const MAXIMUM_PAGE_SIZE = 100;
@@ -1096,15 +1096,51 @@ export const runExpenseTotals = async (
 };
 
 export const runCycleList = async (
+	{ date, status }: { date?: string; status?: CycleListStatus },
 	command: Command,
 	runtime: CliRuntime
 ): Promise<void> => {
+	if (date !== undefined && status === undefined) {
+		throw new CliError("INVALID_INPUT", "--date requires --status");
+	}
+	if (date === "") {
+		throw new CliError("INVALID_INPUT", "--date must use YYYY-MM-DD");
+	}
+	const filter =
+		status === undefined
+			? undefined
+			: {
+					...resolveCommandDate({
+						explicitDate: date,
+						now: runtime.now,
+						timeZone: runtime.timeZone,
+					}),
+					status,
+				};
 	await withBackend(command, runtime, async (context) => {
 		const cycles = await listCycles(context);
+		const matches = filter
+			? cycles.filter(({ startDate, endDateExclusive }) => {
+					if (startDate > filter.date) {
+						return filter.status === "upcoming";
+					}
+					if (endDateExclusive <= filter.date) {
+						return filter.status === "past";
+					}
+					return filter.status === "current";
+				})
+			: cycles;
 		writeReadSuccess({
 			context,
-			data: cycles,
-			human: renderCycles(cycles, resolveHumanRenderOptions(runtime.stdout)),
+			data: matches,
+			human: renderCycles(
+				matches,
+				resolveHumanRenderOptions(runtime.stdout),
+				filter && cycles.length > 0
+					? `${filter.status} cycles as of ${filter.date}`
+					: undefined
+			),
+			meta: filter,
 			runtime,
 		});
 	});

@@ -283,6 +283,231 @@ describe("category-types list", () => {
 	});
 });
 
+describe("cycles list by status", () => {
+	const command = ["cycles", "list"];
+	const route = "cli/v1/resources:listCycles";
+	const cycles = (
+		[
+			["November", "2026-11-01", "2026-12-01"],
+			["October", "2026-10-01", "2026-11-01"],
+			["September", "2026-09-01", "2026-10-01"],
+		] as const
+	).map(([name, startDate, endDateExclusive]) => ({
+		createdAt: "2026-08-12T10:00:00.000Z",
+		endDateExclusive,
+		id: `cycle-${name.toLowerCase()}`,
+		name,
+		startDate,
+	}));
+	const fixture = (rows = cycles) => {
+		const calls: Array<{
+			args: Readonly<Record<string, unknown>>;
+			name: string;
+		}> = [];
+		return {
+			calls,
+			...createTestRuntime(createFixtureQuery({ [route]: rows }, calls)),
+		};
+	};
+
+	it.each([
+		["upcoming", "2026-08-31", cycles],
+		["current", "2026-09-01", [cycles[2]]],
+		["current", "2026-09-30", [cycles[2]]],
+		["current", "2026-10-01", [cycles[1]]],
+		["past", "2026-10-01", [cycles[2]]],
+		["past", "2026-12-01", cycles],
+	] as const)(
+		"lists %s cycles as of %s in backend order",
+		async (status, date, expected) => {
+			const test = fixture();
+			expect(
+				await runCli(
+					[...command, "--status", status, "--date", date, "--json"],
+					test.runtime
+				)
+			).toBe(0);
+			expect(JSON.parse(test.getStdout())).toEqual({
+				data: expected,
+				meta: {
+					date,
+					dateSource: "explicit",
+					status,
+					timezone: "Asia/Kolkata",
+				},
+				schemaVersion: 1,
+			});
+			expect(test.calls).toEqual([{ args: {}, name: route }]);
+		}
+	);
+
+	it.each([
+		{ date: "2026-09-30", dateSource: "local_default", flags: [], index: 2 },
+		{
+			date: "2026-10-01",
+			dateSource: "explicit",
+			flags: ["--date", "2026-10-01"],
+			index: 1,
+		},
+	])(
+		"uses the computer's date unless explicitly overridden ($dateSource)",
+		async ({ flags, date, dateSource, index }) => {
+			const test = fixture();
+			test.runtime.now = () => new Date("2026-10-01T03:00:00.000Z");
+			test.runtime.timeZone = () => "America/Los_Angeles";
+			expect(
+				await runCli(
+					[...command, "--status", "current", ...flags, "--json"],
+					test.runtime
+				)
+			).toBe(0);
+			expect(JSON.parse(test.getStdout())).toEqual({
+				data: [cycles[index]],
+				meta: {
+					date,
+					dateSource,
+					status: "current",
+					timezone: "America/Los_Angeles",
+				},
+				schemaVersion: 1,
+			});
+		}
+	);
+
+	it.each([
+		{ flags: ["--status", "future"], message: "current, upcoming, past" },
+		{ flags: ["--date", "2026-10-01"], message: "--date requires --status" },
+		{
+			flags: ["--status", "past", "--date", "10/01/2026"],
+			message: "YYYY-MM-DD",
+		},
+		{
+			flags: ["--status", "past", "--date", "2026-02-30"],
+			message: "The date is invalid",
+		},
+		{ flags: ["--status", "past", "--date", ""], message: "YYYY-MM-DD" },
+		{
+			flags: ["--status", "past"],
+			message: "Unable to detect the local timezone; provide --date YYYY-MM-DD",
+		},
+	])(
+		"rejects invalid input before sign-in or a backend read ($flags)",
+		async ({ flags, message }) => {
+			const test = fixture();
+			test.runtime.timeZone = () => undefined;
+			test.runtime.getConfig = () => {
+				throw new Error("configuration must not be used for invalid input");
+			};
+			expect(await runCli([...command, ...flags], test.runtime)).toBe(
+				CLI_EXIT_CODE.invalidInput
+			);
+			expect(test.getStderr()).toContain(message);
+			expect(test.calls).toEqual([]);
+		}
+	);
+
+	it("keeps unfiltered JSON byte-for-byte and never resolves a date without flags", async () => {
+		const test = fixture();
+		let timezoneChecks = 0;
+		test.runtime.timeZone = () => {
+			timezoneChecks += 1;
+		};
+		expect(await runCli([...command, "--json"], test.runtime)).toBe(0);
+		expect(test.getStdout()).toBe(
+			`${JSON.stringify({ data: cycles, meta: {}, schemaVersion: 1 })}\n`
+		);
+		expect(test.calls).toEqual([{ args: {}, name: route }]);
+		expect(timezoneChecks).toBe(0);
+	});
+
+	it("uses an explicit date without a timezone and adds only a plain heading to the table", async () => {
+		const plain = fixture();
+		const filtered = fixture();
+		filtered.runtime.timeZone = () => undefined;
+		const flags = ["--status", "upcoming", "--date", "2026-08-31"];
+		expect(await runCli(command, plain.runtime)).toBe(0);
+		expect(await runCli([...command, ...flags], filtered.runtime)).toBe(0);
+		expect(plain.getStdout()).toContain("NAME       DATES           ID");
+		expect(filtered.getStdout()).toBe(
+			`Upcoming cycles as of 2026-08-31\n\n${plain.getStdout()}`
+		);
+
+		const json = fixture();
+		json.runtime.timeZone = () => undefined;
+		expect(await runCli([...command, ...flags, "--json"], json.runtime)).toBe(
+			0
+		);
+		expect(JSON.parse(json.getStdout())).toEqual({
+			data: cycles,
+			meta: {
+				date: "2026-08-31",
+				dateSource: "explicit",
+				status: "upcoming",
+				timezone: null,
+			},
+			schemaVersion: 1,
+		});
+	});
+
+	it.each([
+		{ message: "No expense cycles are configured.", rows: [] },
+		{ message: "No upcoming cycles as of 2026-11-01.", rows: cycles },
+	])(
+		"distinguishes empty cycle results: $message",
+		async ({ rows, message }) => {
+			const human = fixture(rows);
+			const json = fixture(rows);
+			const flags = [
+				...command,
+				"--status",
+				"upcoming",
+				"--date",
+				"2026-11-01",
+			];
+			expect(await runCli(flags, human.runtime)).toBe(0);
+			expect(human.getStdout()).toBe(`${message}\n`);
+			expect(await runCli([...flags, "--json"], json.runtime)).toBe(0);
+			expect(JSON.parse(json.getStdout())).toEqual({
+				data: [],
+				meta: {
+					date: "2026-11-01",
+					dateSource: "explicit",
+					status: "upcoming",
+					timezone: "Asia/Kolkata",
+				},
+				schemaVersion: 1,
+			});
+		}
+	);
+
+	it("passes through a cycle limit error without reporting an empty result", async () => {
+		const message = "The request exceeds the supported resource limit";
+		const test = createTestRuntime((name, args) => {
+			expect(name).toBe(route);
+			expect(args).toEqual({});
+			return Promise.reject(new CliError("RESOURCE_LIMIT_EXCEEDED", message));
+		});
+		expect(await runCli([...command, "--status", "past"], test.runtime)).toBe(
+			CLI_EXIT_CODE.internal
+		);
+		expect(test.getStdout()).toBe("");
+		expect(test.getStderr()).toContain(message);
+		expect(test.getStderr()).not.toContain("No expense cycles");
+	});
+
+	it("explains status, the default timezone, and the exclusive end date in help", async () => {
+		const test = fixture();
+		expect(await runCli([...command, "--help"], test.runtime)).toBe(0);
+		const help = test.getStdout();
+		expect(help).toContain("spendly cycles list --status upcoming");
+		expect(help).toContain("--date <date>");
+		expect(help).toContain("requires --status");
+		expect(help).toContain("today in this computer's timezone");
+		expect(help).toContain("A cycle's start day counts; its end day does not.");
+		expect(test.calls).toEqual([]);
+	});
+});
+
 describe("cycle comparison", () => {
 	const flags = [
 		"cycles",

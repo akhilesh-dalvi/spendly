@@ -7,6 +7,9 @@ import { registerExpenseMutationCommands } from "./expense-mutations.js";
 const EXPENSE_SORT_ORDERS = ["newest", "oldest", "highest", "lowest"] as const;
 export type ExpenseSort = (typeof EXPENSE_SORT_ORDERS)[number];
 
+const CYCLE_STATUSES = ["current", "upcoming", "past"] as const;
+export type CycleListStatus = (typeof CYCLE_STATUSES)[number];
+
 const collectOption = (value: string, previous: string[]): string[] => [
 	...previous,
 	value,
@@ -132,9 +135,19 @@ export const registerReadCommands = (
 	cycles
 		.command("list")
 		.description("List expense cycles")
-		.action(async (_options, command: Command) => {
+		.addOption(
+			new Option("--status <status>", "show cycles with this status").choices(
+				CYCLE_STATUSES
+			)
+		)
+		.option("--date <date>", "use another day (YYYY-MM-DD; requires --status)")
+		.addHelpText(
+			"after",
+			"\nStatus uses today in this computer's timezone unless you pass --date.\nA cycle's start day counts; its end day does not."
+		)
+		.action(async (options, command: Command) => {
 			const { runCycleList } = await import("./read-actions.js");
-			await runCycleList(command, runtime);
+			await runCycleList(options, command, runtime);
 		});
 	cycles
 		.command("compare")
