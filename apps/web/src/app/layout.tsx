@@ -72,6 +72,11 @@ export default function RootLayout({
 				// Uses the app's own colors, so it follows light and dark.
 				theme: shadcn,
 			}}
+			// Both addresses are needed: with only sign-in, Clerk merges the forms.
+			signInFallbackRedirectUrl="/dashboard"
+			signInUrl="/sign-in"
+			signUpFallbackRedirectUrl="/onboarding/start"
+			signUpUrl="/sign-up"
 		>
 			<html
 				className={`${geistSans.variable} ${geistMono.variable}`}
