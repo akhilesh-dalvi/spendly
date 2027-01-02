@@ -92,7 +92,10 @@ test("logs out through the user menu and protects direct account and expense rou
 	expect(new URL(page.url()).searchParams.get("redirect_url")).toBe(
 		`${user.config.baseUrl}/expenses/new`
 	);
-	await expect(page.getByLabel("Amount", { exact: true })).toBeHidden();
+	// The sign-in page shows an example of this form beside its own.
+	await expect(
+		page.getByRole("main").getByLabel("Amount", { exact: true })
+	).toBeHidden();
 	await page.reload();
 	await expect(page).toHaveURL(SIGN_IN_URL);
 	await expect(
