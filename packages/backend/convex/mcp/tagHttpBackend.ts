@@ -37,6 +37,13 @@ export function createTagBackends(
 						...input,
 					});
 				},
+				usage: async (input) => {
+					signal.throwIfAborted();
+					return await ctx.runQuery(tagReadRefs.usage, {
+						...credential,
+						...input,
+					});
+				},
 			}
 		: undefined;
 	const tagWrites: TagWriteBackend | undefined = tagWritesEnabled()

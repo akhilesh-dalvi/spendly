@@ -481,7 +481,7 @@ describe("F060 category budget metrics over SDK/HTTP", () => {
 });
 
 describe("Phase 9 report and preference SDK integration", () => {
-	it("keeps reports/preferences independent and advertises all 58 tools under their own flags", async () => {
+	it("keeps reports/preferences independent and advertises all 59 tools under their own flags", async () => {
 		const f = await fixture(false, false);
 		const off = await f.connect("write");
 		try {
@@ -507,7 +507,7 @@ describe("Phase 9 report and preference SDK integration", () => {
 		}
 		const all = await f.connect("write");
 		try {
-			expect((await all.listTools()).tools).toHaveLength(58);
+			expect((await all.listTools()).tools).toHaveLength(59);
 		} finally {
 			await all.close();
 		}

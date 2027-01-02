@@ -15,6 +15,7 @@ import {
 	listCliTags,
 	planStandaloneTag,
 	planTagRename,
+	scanTagUsageExpenses,
 } from "../../domain/tagOperations";
 import {
 	findCycleForDate,
@@ -40,8 +41,6 @@ const MAXIMUM_CATEGORY_TYPES = 1000;
 const MAXIMUM_CATEGORY_TYPE_USAGE_ROWS = 10_000;
 const MAXIMUM_CATEGORY_TYPE_USAGE_BYTES = 4_000_000;
 const MAXIMUM_SUMMARY_EXPENSES = 10_000;
-const MAXIMUM_TAG_USAGE_ROWS = 10_000;
-const MAXIMUM_TAG_USAGE_BYTES = 4_000_000;
 
 const toIsoTimestamp = (timestamp: number): string =>
 	new Date(timestamp).toISOString();
@@ -1249,19 +1248,8 @@ export const listTagsWithUsage = query({
 				return { complete: true as const, tags: [] };
 			}
 
-			const scan = await ctx.db
-				.query("expenses")
-				.withIndex("by_userId_date", (q) => q.eq("userId", user._id))
-				.paginate({
-					cursor: null,
-					maximumBytesRead: MAXIMUM_TAG_USAGE_BYTES,
-					numItems: MAXIMUM_TAG_USAGE_ROWS + 1,
-				});
-			if (
-				!scan.isDone ||
-				scan.pageStatus === "SplitRequired" ||
-				scan.page.length > MAXIMUM_TAG_USAGE_ROWS
-			) {
+			const expenses = await scanTagUsageExpenses(ctx, user._id);
+			if (expenses === "incomplete") {
 				return {
 					complete: false,
 					tags: tags.map((tag) => ({ ...tag, usageCount: null })),
@@ -1269,7 +1257,7 @@ export const listTagsWithUsage = query({
 			}
 
 			const counts = new Map(tags.map((tag) => [tag.id, 0]));
-			for (const { tagIds } of scan.page) {
+			for (const { tagIds } of expenses) {
 				for (const tagId of new Set(tagIds)) {
 					const count = counts.get(tagId);
 					if (count !== undefined) {

@@ -528,7 +528,7 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 		vi.stubEnv("SPENDLY_MCP_HIGH_IMPACT_ENABLED", "true");
 		const high = await f.connect("high");
 		try {
-			expect((await high.listTools()).tools).toHaveLength(51);
+			expect((await high.listTools()).tools).toHaveLength(52);
 		} finally {
 			await high.close();
 		}

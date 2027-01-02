@@ -8,6 +8,31 @@ import { fingerprintRequest } from "./idempotency";
 import { MAX_INLINE_TAG_NAMES, tagNameIssue, tagNameKey } from "./tagNames";
 
 export const MAX_OWNED_TAGS = 1000;
+export const TAG_USAGE_EXPENSE_LIMIT = 10_000;
+const TAG_USAGE_EXPENSE_BYTES = 4_000_000;
+
+/** Exhaust the expense index in one snapshot or provide no rows to count. */
+export const scanTagUsageExpenses = async (
+	ctx: QueryCtx,
+	userId: Id<"users">
+) => {
+	const scan = await ctx.db
+		.query("expenses")
+		.withIndex("by_userId_date", (q) => q.eq("userId", userId))
+		.paginate({
+			cursor: null,
+			maximumBytesRead: TAG_USAGE_EXPENSE_BYTES,
+			numItems: TAG_USAGE_EXPENSE_LIMIT + 1,
+		});
+	if (
+		!scan.isDone ||
+		scan.pageStatus === "SplitRequired" ||
+		scan.page.length > TAG_USAGE_EXPENSE_LIMIT
+	) {
+		return "incomplete";
+	}
+	return scan.page;
+};
 
 export const loadOwnedTagRange = async (ctx: QueryCtx, userId: Id<"users">) =>
 	await ctx.db

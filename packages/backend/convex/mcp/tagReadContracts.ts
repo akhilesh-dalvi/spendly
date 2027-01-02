@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+	MAX_OWNED_TAGS,
+	TAG_USAGE_EXPENSE_LIMIT,
+} from "../domain/tagOperations";
 
 const id = z.string().min(1).max(200);
 // Stored names are read-compatible, not rewritten to write-time normalization.
@@ -97,6 +101,61 @@ export const tagPageSchema = z.strictObject({
 	tags: z.array(tagMetadataSchema).max(50),
 });
 export const tagDetailSchema = z.strictObject({ tag: tagMetadataSchema });
+
+const tagUsageFilter = z.enum(["all", "in_use", "unused"]);
+const tagUsageSort = z.enum(["most_used", "least_used"]);
+export const tagUsageInputSchema = z.strictObject({
+	cursor: tagListInputSchema.shape.cursor,
+	limit: z.number().int().min(1).max(50).default(20),
+	sort: tagUsageSort.default("most_used"),
+	usage: tagUsageFilter.default("all"),
+});
+const expenseCount = z.number().int().min(0).max(TAG_USAGE_EXPENSE_LIMIT);
+const tagCount = z.number().int().min(0).max(MAX_OWNED_TAGS);
+export const tagUsagePageSchema = z
+	.strictObject({
+		expenseLimit: z
+			.literal(TAG_USAGE_EXPENSE_LIMIT)
+			.describe(
+				"Expense scan ceiling, not a total; large records can stop the scan sooner."
+			),
+		expensesCounted: expenseCount.nullable(),
+		inUseCount: tagCount.nullable(),
+		isDone: z
+			.boolean()
+			.describe("True when the complete ranking has no more pages."),
+		matchedCount: tagCount.nullable(),
+		nextCursor: z.string().min(1).max(8192).nullable(),
+		scope: z.literal("all_owned_expenses"),
+		sort: tagUsageSort,
+		status: z.enum(["complete", "expense_limit_reached"]),
+		tagCount,
+		tags: z
+			.array(tagReferenceSchema.extend({ expenseCount }))
+			.max(50)
+			.nullable(),
+		unusedCount: tagCount.nullable(),
+		usage: tagUsageFilter,
+	})
+	.refine((page) => {
+		const incomplete = page.status === "expense_limit_reached";
+		const usage = [
+			page.expensesCounted,
+			page.inUseCount,
+			page.matchedCount,
+			page.tags,
+			page.unusedCount,
+		];
+		return (
+			usage.every((value) => (value === null) === incomplete) &&
+			(incomplete
+				? !page.isDone && page.nextCursor === null
+				: page.isDone === (page.nextCursor === null))
+		);
+	}, "Usage requires a complete expense scan and a consistent continuation.");
+
+export type TagUsageInput = z.input<typeof tagUsageInputSchema>;
+export type TagUsagePage = z.output<typeof tagUsagePageSchema>;
 export type TagListInput = z.input<typeof tagListInputSchema>;
 export type TagGetInput = z.input<typeof tagGetInputSchema>;
 export type TagUsage = z.output<typeof tagUsageSchema>;
@@ -106,4 +165,5 @@ export type TagDetail = z.output<typeof tagDetailSchema>;
 export interface TagReadBackend {
 	getTag: (input: TagGetInput) => Promise<TagDetail>;
 	listTags: (input: TagListInput) => Promise<TagPage>;
+	usage: (input: TagUsageInput) => Promise<TagUsagePage>;
 }

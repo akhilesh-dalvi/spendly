@@ -275,7 +275,7 @@ describe("Phase 7 expense-edit and cycle-copy SDK integration", () => {
 		vi.stubEnv("SPENDLY_MCP_CYCLE_COPY_ENABLED", "true");
 		const all = await f.connect("write");
 		try {
-			expect((await all.listTools()).tools).toHaveLength(48);
+			expect((await all.listTools()).tools).toHaveLength(49);
 		} finally {
 			await all.close();
 		}
