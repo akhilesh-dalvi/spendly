@@ -22,6 +22,18 @@ import {
 	useSidebar,
 } from "@/components/ui/sidebar";
 
+function UserLabel({ email, name }: { email: string; name: string }) {
+	return (
+		<div className="grid flex-1 text-left text-sm leading-tight">
+			<span className="truncate font-medium">{name}</span>
+			{/* Without a name, the email already stands in for it. */}
+			{email === name ? null : (
+				<span className="truncate text-xs">{email}</span>
+			)}
+		</div>
+	);
+}
+
 export function NavUser({
 	user,
 }: {
@@ -51,10 +63,7 @@ export function NavUser({
 									{user.name.slice(0, 2).toUpperCase()}
 								</AvatarFallback>
 							</Avatar>
-							<div className="grid flex-1 text-left text-sm leading-tight">
-								<span className="truncate font-medium">{user.name}</span>
-								<span className="truncate text-xs">{user.email}</span>
-							</div>
+							<UserLabel email={user.email} name={user.name} />
 							<ChevronsUpDown className="ml-auto size-4" />
 						</SidebarMenuButton>
 					</DropdownMenuTrigger>
@@ -76,10 +85,7 @@ export function NavUser({
 										{user.name.slice(0, 2).toUpperCase()}
 									</AvatarFallback>
 								</Avatar>
-								<div className="grid flex-1 text-left text-sm leading-tight">
-									<span className="truncate font-medium">{user.name}</span>
-									<span className="truncate text-xs">{user.email}</span>
-								</div>
+								<UserLabel email={user.email} name={user.name} />
 							</div>
 						</DropdownMenuLabel>
 						<DropdownMenuSeparator />
