@@ -34,6 +34,21 @@ export const scanTagUsageExpenses = async (
 	return scan.page;
 };
 
+export const hasOwnedTagNameKey = async (
+	ctx: QueryCtx,
+	userId: Id<"users">,
+	key: string
+): Promise<boolean> => {
+	for await (const tag of ctx.db
+		.query("tags")
+		.withIndex("by_userId", (q) => q.eq("userId", userId))) {
+		if (tagNameKey(tag.name) === key) {
+			return true;
+		}
+	}
+	return false;
+};
+
 export const loadOwnedTagRange = async (ctx: QueryCtx, userId: Id<"users">) =>
 	await ctx.db
 		.query("tags")

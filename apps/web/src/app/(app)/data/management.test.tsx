@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type FunctionReference, getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import TagsPage from "./tags/page";
 import TypesPage from "./types/page";
@@ -358,6 +359,85 @@ for (const resource of resources) {
 		);
 	});
 }
+
+describe("tag name conflicts", () => {
+	it.each(["create", "edit"] as const)(
+		"keeps the %s dialog and typed name on conflict and allows a retry",
+		async (action) => {
+			const creating = action === "create";
+			const save = creating ? state.create : state.update;
+			const error = new ConvexError("TAG_NAME_CONFLICT");
+			error.message = `[CONVEX M(tags:${creating ? "create" : "update"})] Server Error\nUncaught ConvexError: TAG_NAME_CONFLICT\n  Called by client`;
+			save.mockRejectedValueOnce(error);
+			const user = userEvent.setup();
+			render(<TagsPage />);
+			if (creating) {
+				await user.click(screen.getByRole("button", { name: "New tag" }));
+			} else {
+				const row = within(screen.getByRole("table"))
+					.getByText("Unused", { selector: BADGE_TEXT })
+					.closest("tr");
+				if (!row) {
+					throw new Error("Expected tag row");
+				}
+				await user.click(row);
+			}
+			const dialog = screen.getByRole("dialog", {
+				name: creating ? "Create tag" : "Edit tag",
+			});
+			const input = within(dialog).getByLabelText("Tag name");
+			const submit = within(dialog).getByRole("button", {
+				name: creating ? "Create tag" : "Save Changes",
+			});
+			await user.clear(input);
+			await user.type(input, "  Work  ");
+			await user.click(submit);
+			await waitFor(() =>
+				expect(state.error).toHaveBeenCalledExactlyOnceWith(
+					"A tag named “Work” already exists."
+				)
+			);
+			expect(dialog).toBeVisible();
+			expect(input).toHaveValue("  Work  ");
+			expect(state.success).not.toHaveBeenCalled();
+
+			await user.clear(input);
+			await user.type(input, "Offsite");
+			await user.click(submit);
+			await waitFor(() => expect(dialog).not.toBeInTheDocument());
+			expect(save).toHaveBeenCalledTimes(2);
+			expect(save).toHaveBeenLastCalledWith(
+				creating ? { name: "Offsite" } : { name: "Offsite", tagId: "second" }
+			);
+			expect(state.success).toHaveBeenCalledExactlyOnceWith(
+				creating ? "Tag created successfully" : "Tag updated successfully"
+			);
+		}
+	);
+
+	it("closes the edit dialog after saving the unchanged name", async () => {
+		const user = userEvent.setup();
+		render(<TagsPage />);
+		const row = within(screen.getByRole("table"))
+			.getByText("Unused", { selector: BADGE_TEXT })
+			.closest("tr");
+		if (!row) {
+			throw new Error("Expected tag row");
+		}
+		await user.click(row);
+		await user.click(screen.getByRole("button", { name: "Save Changes" }));
+		await waitFor(() =>
+			expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+		);
+		expect(state.update).toHaveBeenCalledExactlyOnceWith({
+			name: "Unused",
+			tagId: "second",
+		});
+		expect(state.success).toHaveBeenCalledExactlyOnceWith(
+			"Tag updated successfully"
+		);
+	});
+});
 
 describe("tag expenses", () => {
 	it("links a used tag to its expenses without opening the editor", async () => {

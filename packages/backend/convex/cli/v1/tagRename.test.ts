@@ -91,9 +91,11 @@ describe("standalone CLI tag rename", () => {
 	});
 
 	it("allows case and padding cleanup but rejects exact no-ops and other tags' normalized names", async () => {
-		const { owner } = await setup();
+		const { owner, test, userId } = await setup();
 		const tagId = await owner.mutation(api.tags.create, { name: " Work " });
-		const duplicate = await owner.mutation(api.tags.create, { name: "wORK" });
+		const duplicate = await test.run((ctx) =>
+			ctx.db.insert("tags", { createdAt: 0, name: "wORK", userId })
+		);
 		await expect(
 			owner.query(preview, { name: "work", tagId })
 		).rejects.toMatchObject(error("TAG_NAME_CONFLICT"));
@@ -115,13 +117,12 @@ describe("standalone CLI tag rename", () => {
 	});
 
 	it("repairs legacy names without accepting invalid new names", async () => {
-		const { owner } = await setup();
+		const { owner, test, userId } = await setup();
 		const oldName = `\u001b[31m\n${"x".repeat(101)}`;
 		const tagId = await owner.mutation(api.tags.create, { name: oldName });
-		await owner.mutation(api.tags.update, {
-			name: oldName,
-			tagId: await owner.mutation(api.tags.create, { name: "Other" }),
-		});
+		await test.run((ctx) =>
+			ctx.db.insert("tags", { createdAt: 0, name: oldName, userId })
+		);
 		const newName = "🌱".repeat(100);
 		const proposed = await owner.query(preview, { name: newName, tagId });
 		expect(proposed.beforeName).toBe(oldName);
@@ -186,10 +187,11 @@ describe("standalone CLI tag rename", () => {
 	});
 
 	it("binds the preview to the exact ID, requested name, and raw stored name", async () => {
-		const { owner } = await setup();
+		const { owner, test, userId } = await setup();
 		const tagId = await owner.mutation(api.tags.create, { name: "Old" });
-		const otherId = await owner.mutation(api.tags.create, { name: "Old " });
-		await owner.mutation(api.tags.update, { name: "Old", tagId: otherId });
+		const otherId = await test.run((ctx) =>
+			ctx.db.insert("tags", { createdAt: 0, name: "Old", userId })
+		);
 		const name = "New";
 		const { editSnapshot } = await owner.query(preview, { name, tagId });
 		const args = request(tagId, name, editSnapshot);

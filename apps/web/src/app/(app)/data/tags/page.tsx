@@ -30,6 +30,7 @@ import { Label } from "@/components/ui/label";
 import { SearchInput } from "@/components/ui/search-input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSavedSearch } from "@/hooks/use-saved-search";
+import { getConvexCode } from "@/lib/sentry-errors";
 import {
 	matchesUsage,
 	UsageFilter,
@@ -76,6 +77,11 @@ const getErrorMessage = (error: unknown, fallback: string) => {
 
 	return fallback;
 };
+
+const getSaveErrorMessage = (error: unknown, name: string, fallback: string) =>
+	getConvexCode(error) === "TAG_NAME_CONFLICT"
+		? `A tag named “${name}” already exists.`
+		: getErrorMessage(error, fallback);
 
 function TagsLoadingState() {
 	return (
@@ -321,7 +327,9 @@ export default function TagsPage() {
 			setIsAddOpen(false);
 			toast.success("Tag created successfully");
 		} catch (error) {
-			toast.error(getErrorMessage(error, "Failed to create tag"));
+			toast.error(
+				getSaveErrorMessage(error, trimmedName, "Failed to create tag")
+			);
 		} finally {
 			setIsSubmitting(false);
 		}
@@ -348,7 +356,9 @@ export default function TagsPage() {
 			setIsEditOpen(false);
 			toast.success("Tag updated successfully");
 		} catch (error) {
-			toast.error(getErrorMessage(error, "Failed to update tag"));
+			toast.error(
+				getSaveErrorMessage(error, trimmedName, "Failed to update tag")
+			);
 		} finally {
 			setIsSubmitting(false);
 		}

@@ -2,7 +2,11 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { tagNameKey } from "../domain/tagNames";
-import { loadOwnedTagRange, MAX_OWNED_TAGS } from "../domain/tagOperations";
+import {
+	hasOwnedTagNameKey,
+	loadOwnedTagRange,
+	MAX_OWNED_TAGS,
+} from "../domain/tagOperations";
 import {
 	TAG_WRITE_NOTICE,
 	type TagSnapshot,
@@ -176,6 +180,13 @@ const resolveRename = async (
 	const before = snapshot(tag);
 	assertRevision(before.revision, input.expectedRevision);
 	const changed = tag.name !== input.name;
+	const key = tagNameKey(input.name);
+	if (
+		key !== tagNameKey(tag.name) &&
+		(await hasOwnedTagNameKey(ctx, userId, key))
+	) {
+		return rejectTagWrite("INVALID_INPUT");
+	}
 	const revision = changed ? nextRevision(before.revision) : before.revision;
 	Object.assign(proposal, {
 		after: [{ ...before, name: input.name, revision }],
