@@ -17,6 +17,7 @@ import {
 	safeMcpError,
 } from "../../../lib/mcp-linking";
 import { LinkError } from "../link-error";
+import { SignInAgain } from "../sign-in-again";
 import { ConsentForm } from "./consent-form";
 
 export function AuthorizeClient({ request }: { request: string }) {
@@ -103,9 +104,7 @@ export function AuthorizeClient({ request }: { request: string }) {
 		return <output>Checking your Spendly login…</output>;
 	}
 	if (!isAuthenticated) {
-		return (
-			<LinkError message="Your login is unavailable. Reload this page to sign in and return to this link request." />
-		);
+		return <SignInAgain />;
 	}
 	if (error) {
 		return <LinkError message={error} />;
