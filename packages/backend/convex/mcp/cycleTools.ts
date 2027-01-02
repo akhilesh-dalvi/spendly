@@ -53,7 +53,7 @@ export function registerCycleReadTools(
 		{
 			annotations,
 			description:
-				"Read owned cycles with stable IDs, exclusive end dates, status, deterministic date ordering and bounded cursor pages. Use an explicit YYYY-MM-DD reference date when your timezone is absent. Keep the returned reference date and the same filters/sort across pages; follow nextCursor until complete. This never reads monetary totals or changes records.",
+				"List owned cycles by date and status. End dates are exclusive. For past cycles with a plan, use status=history and plan=with_plan; use plan=without_plan for cycles without one. Hidden categories count, and an explicit zero is planned at zero. No amounts are returned. Use a YYYY-MM-DD date if no timezone is set. Follow nextCursor until complete, passing the returned referenceDate as date and keeping filters and sort unchanged. On RESOURCE_LIMIT_EXCEEDED, retry with a smaller limit.",
 			inputSchema: listCyclesSchema,
 			outputSchema: cyclePageSchema,
 			title: "List expense cycles",

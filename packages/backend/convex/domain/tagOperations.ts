@@ -3,35 +3,71 @@
 import { ConvexError } from "convex/values";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { forEachSequential } from "../lib/async";
 import { fingerprintRequest } from "./idempotency";
+import { MAX_INLINE_TAG_NAMES, tagNameIssue, tagNameKey } from "./tagNames";
 
-const MAXIMUM_TAGS = 1000;
-const MAXIMUM_PENDING_TAGS = 20;
-const MAXIMUM_TAG_NAME_LENGTH = 100;
-const unsafeTagName = /[\p{Cc}\p{Zl}\p{Zp}]/u;
-const matchKey = (name: string): string => name.trim().toLowerCase();
+export const MAX_OWNED_TAGS = 1000;
+export const TAG_USAGE_EXPENSE_LIMIT = 10_000;
+const TAG_USAGE_EXPENSE_BYTES = 4_000_000;
 
-export const listCliTags = async (ctx: QueryCtx, userId: Id<"users">) => {
-	const tags = await ctx.db
+/** Exhaust the expense index in one snapshot or provide no rows to count. */
+export const scanTagUsageExpenses = async (
+	ctx: QueryCtx,
+	userId: Id<"users">
+) => {
+	const scan = await ctx.db
+		.query("expenses")
+		.withIndex("by_userId_date", (q) => q.eq("userId", userId))
+		.paginate({
+			cursor: null,
+			maximumBytesRead: TAG_USAGE_EXPENSE_BYTES,
+			numItems: TAG_USAGE_EXPENSE_LIMIT + 1,
+		});
+	if (
+		!scan.isDone ||
+		scan.pageStatus === "SplitRequired" ||
+		scan.page.length > TAG_USAGE_EXPENSE_LIMIT
+	) {
+		return "incomplete";
+	}
+	return scan.page;
+};
+
+export const hasOwnedTagNameKey = async (
+	ctx: QueryCtx,
+	userId: Id<"users">,
+	key: string
+): Promise<boolean> => {
+	for await (const tag of ctx.db
+		.query("tags")
+		.withIndex("by_userId", (q) => q.eq("userId", userId))) {
+		if (tagNameKey(tag.name) === key) {
+			return true;
+		}
+	}
+	return false;
+};
+
+export const loadOwnedTagRange = async (ctx: QueryCtx, userId: Id<"users">) =>
+	await ctx.db
 		.query("tags")
 		.withIndex("by_userId", (q) => q.eq("userId", userId))
-		.take(MAXIMUM_TAGS + 1);
-	if (tags.length > MAXIMUM_TAGS) {
+		.take(MAX_OWNED_TAGS + 1);
+
+export const listCliTags = async (ctx: QueryCtx, userId: Id<"users">) => {
+	const tags = await loadOwnedTagRange(ctx, userId);
+	if (tags.length > MAX_OWNED_TAGS) {
 		throw new ConvexError("RESOURCE_LIMIT_EXCEEDED");
 	}
 	return tags;
 };
 
 const normalizeTagName = (raw: string): string => {
-	const name = raw.trim();
-	if (
-		!name ||
-		[...name].length > MAXIMUM_TAG_NAME_LENGTH ||
-		unsafeTagName.test(raw)
-	) {
+	if (tagNameIssue(raw)) {
 		throw new ConvexError("INVALID_TAG_NAME");
 	}
-	return name;
+	return raw.trim();
 };
 
 const checkNewTagNames = async (
@@ -40,15 +76,15 @@ const checkNewTagNames = async (
 	normalized: readonly string[]
 ): Promise<void> => {
 	const existing = await listCliTags(ctx, userId);
-	const usedNames = new Set(existing.map((tag) => matchKey(tag.name)));
+	const usedNames = new Set(existing.map((tag) => tagNameKey(tag.name)));
 	for (const name of normalized) {
-		const key = matchKey(name);
+		const key = tagNameKey(name);
 		if (usedNames.has(key)) {
 			throw new ConvexError("TAG_NAME_CONFLICT");
 		}
 		usedNames.add(key);
 	}
-	if (existing.length + normalized.length > MAXIMUM_TAGS) {
+	if (existing.length + normalized.length > MAX_OWNED_TAGS) {
 		throw new ConvexError("RESOURCE_LIMIT_EXCEEDED");
 	}
 };
@@ -89,9 +125,11 @@ export const planTagRename = async (
 	}
 
 	const tags = await listCliTags(ctx, userId);
-	const key = matchKey(name);
+	const key = tagNameKey(name);
 	if (
-		tags.some((other) => other._id !== tag._id && matchKey(other.name) === key)
+		tags.some(
+			(other) => other._id !== tag._id && tagNameKey(other.name) === key
+		)
 	) {
 		throw new ConvexError("TAG_NAME_CONFLICT");
 	}
@@ -106,7 +144,7 @@ export const planInlineTags = async (
 	if (!names?.length) {
 		return [];
 	}
-	if (names.length > MAXIMUM_PENDING_TAGS) {
+	if (names.length > MAX_INLINE_TAG_NAMES) {
 		throw new ConvexError("INVALID_TAG_NAME");
 	}
 	const normalized = names.map(normalizeTagName);
@@ -120,3 +158,17 @@ export const insertOwnedTag = async (
 	name: string
 ): Promise<Id<"tags">> =>
 	await ctx.db.insert("tags", { createdAt: Date.now(), name, userId });
+
+export const appendInlineTags = async (
+	ctx: MutationCtx,
+	userId: Id<"users">,
+	existingIds: readonly Id<"tags">[],
+	names: readonly string[] | undefined
+): Promise<Id<"tags">[]> => {
+	const planned = await planInlineTags(ctx, userId, names);
+	const tagIds = [...existingIds];
+	await forEachSequential(planned, async (name) => {
+		tagIds.push(await insertOwnedTag(ctx, userId, name));
+	});
+	return tagIds;
+};

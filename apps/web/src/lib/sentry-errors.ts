@@ -26,6 +26,8 @@ const EXPECTED_CODES = new Set([
 	"EXPENSE_NOT_FOUND",
 	"ACCOUNT_NOT_FOUND",
 	"TAG_NOT_FOUND",
+	"TAG_NAME_CONFLICT",
+	"INVALID_TAG_NAME",
 	"CATEGORY_CYCLE_MISMATCH",
 	"EMPTY_TEXT_REQUIRES_EXPLICIT_CLEAR",
 	"INVALID_DATE",
@@ -40,7 +42,7 @@ const EXPECTED_CODES = new Set([
 
 const REQUEST_ID = /\[Request ID: ([a-f0-9]{16,64})\]/i;
 
-function getConvexCode(error: unknown): string | undefined {
+export function getConvexCode(error: unknown): string | undefined {
 	if (!(error instanceof ConvexError)) {
 		return undefined;
 	}

@@ -36,6 +36,12 @@ const accountSelectors = {
 export const accountListInputSchema = z.strictObject(accountSelectors);
 export const accountGetInputSchema = z.strictObject({ accountId: id });
 export const accountBalanceInputSchema = z.strictObject(accountSelectors);
+export const accountTotalsInputSchema = z.strictObject({
+	...discovery,
+	accountTypeId: id
+		.optional()
+		.describe("Only include accounts of this owned type."),
+});
 export const accountLedgerInputSchema = z
 	.strictObject({
 		...pageInput,
@@ -162,6 +168,40 @@ export const accountBalancePageSchema = z.strictObject({
 			"Totals in the preferred currency, never FX or a full-history sum. An out-of-range total suppresses both totals."
 		),
 });
+export const ACCOUNT_TOTALS_LIMIT = 1000;
+const totalsCount = z.number().int().min(0).max(ACCOUNT_TOTALS_LIMIT);
+export const accountTotalsSchema = z.strictObject({
+	...matching,
+	accountCount: totalsCount.describe(
+		"Matching accounts included in the total."
+	),
+	accountLimit: z
+		.literal(ACCOUNT_TOTALS_LIMIT)
+		.describe("Maximum owned accounts, including archived, before filters."),
+	accountsScanned: totalsCount.describe("All owned accounts before filters."),
+	accountTypeId: id
+		.nullable()
+		.describe("Requested type filter, or null for all types."),
+	archivedAccountsExcluded: totalsCount.describe(
+		"Matching archived accounts omitted; zero when includeArchived is true."
+	),
+	balanceKind: z.literal("current_not_historical"),
+	error: z
+		.literal("MONEY_AMOUNT_UNSAFE")
+		.nullable()
+		.describe("A matched amount or total was outside the safe range."),
+	fxConversions: z.literal(0),
+	scope: z.literal("all_matching_accounts"),
+	status: z
+		.enum(["complete", "no_matching_accounts", "total_unavailable"])
+		.describe("Only complete has a total; no match is not a zero balance."),
+	total: z
+		.strictObject({ amount: z.number().finite(), currency })
+		.nullable()
+		.describe(
+			"Signed current total in the preferred currency, without conversion or liability inversion; not net worth."
+		),
+});
 const linkedRef = z
 	.strictObject({
 		availability: z.enum(["not_linked", "missing", "available"]),
@@ -234,6 +274,7 @@ export const accountTypeDetailSchema = z.strictObject({
 export type AccountListInput = z.input<typeof accountListInputSchema>;
 export type AccountGetInput = z.input<typeof accountGetInputSchema>;
 export type AccountBalanceInput = z.input<typeof accountBalanceInputSchema>;
+export type AccountTotalsInput = z.input<typeof accountTotalsInputSchema>;
 export type AccountLedgerInput = z.input<typeof accountLedgerInputSchema>;
 export type AccountTypeListInput = z.input<typeof accountTypeListInputSchema>;
 export type AccountTypeGetInput = z.input<typeof accountTypeGetInputSchema>;
@@ -243,6 +284,7 @@ export type AccountTypeMetadata = z.output<typeof accountTypeMetadataSchema>;
 export type AccountPage = z.output<typeof accountPageSchema>;
 export type AccountDetail = z.output<typeof accountDetailSchema>;
 export type AccountBalancePage = z.output<typeof accountBalancePageSchema>;
+export type AccountTotals = z.output<typeof accountTotalsSchema>;
 export type AccountLedgerPage = z.output<typeof accountLedgerPageSchema>;
 export type AccountTypePage = z.output<typeof accountTypePageSchema>;
 export type AccountTypeDetail = z.output<typeof accountTypeDetailSchema>;
@@ -253,4 +295,5 @@ export interface AccountReadBackend {
 	ledger: (input: AccountLedgerInput) => Promise<AccountLedgerPage>;
 	listAccounts: (input: AccountListInput) => Promise<AccountPage>;
 	listTypes: (input: AccountTypeListInput) => Promise<AccountTypePage>;
+	totals: (input: AccountTotalsInput) => Promise<AccountTotals>;
 }

@@ -6,11 +6,13 @@ import {
 } from "convex/server";
 import { v } from "convex/values";
 import type { z } from "zod";
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { internalQuery, type QueryCtx } from "../_generated/server";
 import { resolvePreferredCurrency } from "../domain/currencies";
+import { sumStoredAmounts } from "../domain/money";
 import { type McpCredential, requireAccess } from "./access";
 import {
+	ACCOUNT_TOTALS_LIMIT,
 	type AccountLedgerEntry,
 	type AccountMetadata,
 	type AccountTypeMetadata,
@@ -22,6 +24,8 @@ import {
 	accountLedgerPageSchema,
 	accountListInputSchema,
 	accountPageSchema,
+	accountTotalsInputSchema,
+	accountTotalsSchema,
 	accountTypeDetailSchema,
 	accountTypeGetInputSchema,
 	accountTypeListInputSchema,
@@ -45,6 +49,7 @@ import {
 	expenseCursorBinding,
 	expenseCursorFailure,
 	expenseScanCoverage,
+	isUnsafeAmount,
 	ownedExpenseEntity,
 	parseExpenseInput,
 } from "./expenseReadHelpers";
@@ -202,6 +207,103 @@ export const balances = internalQuery({
 				resolvePreferredCurrency(user.currency)
 			),
 		});
+	},
+});
+export const totals = internalQuery({
+	args: { ...credentials, ...discovery, accountTypeId: v.optional(v.string()) },
+	handler: async (ctx, args) => {
+		const { user } = await authorize(ctx, args);
+		const input = parseExpenseInput(
+			accountTotalsInputSchema,
+			stripAccountCredentials(args)
+		);
+		const verifiedTypes = new Set<Id<"account_types">>();
+		if (input.accountTypeId !== undefined) {
+			const selected = await ownedExpenseEntity(
+				ctx,
+				user._id,
+				"account_types",
+				input.accountTypeId
+			);
+			verifiedTypes.add(selected._id);
+		}
+		const accounts = await ctx.db
+			.query("accounts")
+			.withIndex("by_userId", (q) => q.eq("userId", user._id))
+			.take(ACCOUNT_TOTALS_LIMIT + 1);
+		if (accounts.length > ACCOUNT_TOTALS_LIMIT) {
+			return fail("RESOURCE_LIMIT_EXCEEDED");
+		}
+		const matchedAmounts: number[] = [];
+		let archivedAccountsExcluded = 0;
+		for (const account of accounts) {
+			if (account.userId !== user._id) {
+				return fail("DATA_INTEGRITY_ERROR");
+			}
+			if (!verifiedTypes.has(account.accountTypeId)) {
+				// biome-ignore lint/performance/noAwaitInLoops: Read each distinct type once and stop on the first corrupt join.
+				await ownedExpenseEntity(
+					ctx,
+					user._id,
+					"account_types",
+					account.accountTypeId,
+					true
+				);
+				verifiedTypes.add(account.accountTypeId);
+			}
+			if (
+				!accountNameMatches(account.name, input) ||
+				(input.accountTypeId !== undefined &&
+					input.accountTypeId !== account.accountTypeId)
+			) {
+				continue;
+			}
+			if (!input.includeArchived && account.isArchived) {
+				archivedAccountsExcluded += 1;
+			} else {
+				matchedAmounts.push(account.currentBalance);
+			}
+		}
+		const base = {
+			...accountMatching(input),
+			accountCount: matchedAmounts.length,
+			accountLimit: ACCOUNT_TOTALS_LIMIT,
+			accountsScanned: accounts.length,
+			accountTypeId: input.accountTypeId ?? null,
+			archivedAccountsExcluded,
+			balanceKind: "current_not_historical",
+			fxConversions: 0,
+			scope: "all_matching_accounts",
+		};
+		if (matchedAmounts.length === 0) {
+			return boundExpenseResult(accountTotalsSchema, {
+				...base,
+				error: null,
+				status: "no_matching_accounts",
+				total: null,
+			});
+		}
+		try {
+			return boundExpenseResult(accountTotalsSchema, {
+				...base,
+				error: null,
+				status: "complete",
+				total: {
+					amount: sumStoredAmounts(matchedAmounts),
+					currency: resolvePreferredCurrency(user.currency),
+				},
+			});
+		} catch (error) {
+			if (!isUnsafeAmount(error)) {
+				throw error;
+			}
+			return boundExpenseResult(accountTotalsSchema, {
+				...base,
+				error: "MONEY_AMOUNT_UNSAFE",
+				status: "total_unavailable",
+				total: null,
+			});
+		}
 	},
 });
 export const ledger = internalQuery({
@@ -395,6 +497,7 @@ type AccountApi = ApiFromModules<{
 		list: typeof list;
 		get: typeof get;
 		balances: typeof balances;
+		totals: typeof totals;
 		ledger: typeof ledger;
 		types: typeof types;
 		type: typeof type;
@@ -421,6 +524,11 @@ export const accountReadRefs = {
 		FunctionArgs<AccountApi["list"]>,
 		FunctionReturnType<AccountApi["list"]>
 	>("mcp/accountReads:list"),
+	totals: makeFunctionReference<
+		"query",
+		FunctionArgs<AccountApi["totals"]>,
+		FunctionReturnType<AccountApi["totals"]>
+	>("mcp/accountReads:totals"),
 	type: makeFunctionReference<
 		"query",
 		FunctionArgs<AccountApi["type"]>,

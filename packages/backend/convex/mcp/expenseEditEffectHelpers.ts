@@ -4,6 +4,7 @@ import { normalizeSpentOnForSearch } from "../domain/expenseOperations";
 import { sumLedgerAmounts } from "../domain/money";
 import { forEachSequential } from "../lib/async";
 import type { ExpenseEditProposal } from "./expenseEditContracts";
+import { createExpenseTags } from "./expenseInlineTagHelpers";
 
 type ExpensePatch = Partial<
 	Pick<
@@ -36,7 +37,8 @@ const optionalId = <T extends "accounts" | "categories" | "expense_cycles">(
 };
 const expensePatch = (
 	ctx: MutationCtx,
-	proposal: ExpenseEditProposal
+	proposal: ExpenseEditProposal,
+	createdTagIds: Id<"tags">[]
 ): ExpensePatch => {
 	const patch: ExpensePatch = {
 		lastModifiedSource: "mcp",
@@ -75,6 +77,7 @@ const expensePatch = (
 					}
 					return id;
 				});
+				patch.tagIds.push(...createdTagIds);
 				break;
 			default:
 				throw new Error("Unknown expense edit field");
@@ -141,8 +144,14 @@ export const applyExpenseEdit = async (
 	proposal: ExpenseEditProposal,
 	now: number
 ) => {
+	const createdTagIds = await createExpenseTags(
+		ctx,
+		expense.userId,
+		proposal.newTagNames,
+		now
+	);
 	if (proposal.changed) {
-		await ctx.db.patch(expense._id, expensePatch(ctx, proposal));
+		await ctx.db.patch(expense._id, expensePatch(ctx, proposal, createdTagIds));
 	}
 	const ledgerTransactionIds = await applyDatedExpenseEffects(
 		ctx,
@@ -152,6 +161,7 @@ export const applyExpenseEdit = async (
 	);
 	return {
 		changed: proposal.changed,
+		...(createdTagIds.length ? { createdTagIds } : {}),
 		expenseId: expense._id,
 		ledgerTransactionIds,
 		revision: proposal.after.revision,

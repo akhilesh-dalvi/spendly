@@ -46,7 +46,9 @@ export const listExpensesSchema = z
 			.trim()
 			.min(1)
 			.optional()
-			.describe("Case-insensitive substring of the expense note (spentOn)."),
+			.describe(
+				"One case-insensitive substring within the stored YYYY-MM-DD date, description (note), category name or account name. No cross-field matches. Tag names, amounts, cycle names, IDs and synthetic labels (Uncategorized/Unassigned) are not text-searched. Use tagIds for tags, explicit null selectors for missing assignments, and fromDate/toDate for month names."
+			),
 		sort: z
 			.enum(["date_asc", "date_desc", "amount_asc", "amount_desc"])
 			.default("date_desc"),

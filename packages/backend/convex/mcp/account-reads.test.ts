@@ -16,6 +16,8 @@ import {
 	accountLedgerPageSchema,
 	accountListInputSchema,
 	accountPageSchema,
+	accountTotalsInputSchema,
+	accountTotalsSchema,
 	accountTypeDetailSchema,
 	accountTypeGetInputSchema,
 	accountTypeListInputSchema,
@@ -209,6 +211,7 @@ const reads = (f: Fixture) => [
 	() =>
 		f.t.query(accountReadRefs.get, { ...f.credential, accountId: f.accountId }),
 	() => f.t.query(accountReadRefs.balances, f.credential),
+	() => f.t.query(accountReadRefs.totals, f.credential),
 	() =>
 		f.t.query(accountReadRefs.ledger, {
 			...f.credential,
@@ -248,7 +251,7 @@ const bulkAccounts = async (
 afterEach(() => vi.unstubAllEnvs());
 
 describe("account read authorization", () => {
-	it("revalidates all six private queries without a web identity", async () => {
+	it("revalidates all seven private queries without a web identity", async () => {
 		const f = await fixture();
 		for (const read of reads(f)) {
 			// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
@@ -285,7 +288,7 @@ describe("account read authorization", () => {
 		"missing_user",
 		"bad_resource",
 		"missing_token",
-	])("rejects %s access on all six queries", async (condition) => {
+	])("rejects %s access on all seven queries", async (condition) => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
 			if (condition === "revoked") {
@@ -369,6 +372,289 @@ describe("account read authorization", () => {
 			users: await ctx.db.query("users").collect(),
 		}));
 		expect(after).toEqual(before);
+	});
+});
+
+describe("complete account totals", () => {
+	it("totals all 62 active accounts in one call while balances remain page-only", async () => {
+		const f = await fixture();
+		await bulkAccounts(f, 61, { currentBalance: 2.25 });
+		await bulkAccounts(f, 3, {
+			createdAt: 100,
+			currentBalance: 100,
+			isArchived: true,
+		});
+		const totals = await f.t.query(accountReadRefs.totals, f.credential);
+		expect(totals).toEqual({
+			accountCount: 62,
+			accountLimit: 1000,
+			accountsScanned: 65,
+			accountTypeId: null,
+			archivedAccountsExcluded: 3,
+			balanceKind: "current_not_historical",
+			error: null,
+			fxConversions: 0,
+			includeArchived: false,
+			matchingMode: "exact",
+			normalizedQuery: null,
+			scope: "all_matching_accounts",
+			status: "complete",
+			total: { amount: 125, currency: "INR" },
+		});
+		const first = await f.t.query(accountReadRefs.balances, {
+			...f.credential,
+			limit: 50,
+		});
+		expect(first.isDone).toBe(false);
+		expect(first.summary).toMatchObject({
+			accountCount: 50,
+			currentTotals: [{ amount: 98, currency: "INR" }],
+			scope: "matched_page_only",
+		});
+		const last = await f.t.query(accountReadRefs.balances, {
+			...f.credential,
+			cursor: first.nextCursor,
+			limit: 50,
+		});
+		expect(last.isDone).toBe(true);
+		expect(last.summary).toMatchObject({
+			accountCount: 12,
+			currentTotals: [{ amount: 27, currency: "INR" }],
+			scope: "matched_page_only",
+		});
+	});
+	it("combines type and normalized name filters before counting excluded archives", async () => {
+		const f = await fixture();
+		const cash = await addType(f);
+		await f.t.run(async (ctx) => {
+			await ctx.db.patch(f.accountTypeId, { isArchived: true });
+		});
+		await addAccount(f, { currentBalance: 4, name: "Card Plus" });
+		await addAccount(f, { currentBalance: 2, isArchived: true, name: "Card" });
+		await addAccount(f, {
+			currentBalance: 8,
+			isArchived: true,
+			name: "Card Plus",
+		});
+		await addAccount(f, { isArchived: true, name: "Savings" });
+		await addAccount(f, {
+			accountTypeId: cash,
+			currentBalance: 50,
+			name: "Card",
+		});
+		await addAccount(f, {
+			accountTypeId: cash,
+			isArchived: true,
+			name: "Card",
+		});
+		const { credential } = f;
+		const filter = {
+			...credential,
+			accountTypeId: f.accountTypeId,
+			query: " cArD ",
+		};
+		expect(
+			await f.t.query(accountReadRefs.totals, {
+				...credential,
+				accountTypeId: cash,
+			})
+		).toMatchObject({
+			accountCount: 1,
+			archivedAccountsExcluded: 1,
+			total: { amount: 50, currency: "INR" },
+		});
+		expect(await f.t.query(accountReadRefs.totals, filter)).toMatchObject({
+			accountCount: 1,
+			accountsScanned: 7,
+			accountTypeId: f.accountTypeId,
+			archivedAccountsExcluded: 1,
+			matchingMode: "exact",
+			normalizedQuery: "card",
+			total: { amount: -12.25, currency: "INR" },
+		});
+		expect(
+			await f.t.query(accountReadRefs.totals, { ...filter, mode: "partial" })
+		).toMatchObject({
+			accountCount: 2,
+			archivedAccountsExcluded: 2,
+			matchingMode: "partial",
+			total: { amount: -8.25, currency: "INR" },
+		});
+		expect(
+			await f.t.query(accountReadRefs.totals, {
+				...filter,
+				includeArchived: true,
+				mode: "partial",
+			})
+		).toMatchObject({
+			accountCount: 4,
+			archivedAccountsExcluded: 0,
+			includeArchived: true,
+			total: { amount: 1.75, currency: "INR" },
+		});
+	});
+	it("distinguishes no owned accounts and no matches from a real zero", async () => {
+		const f = await fixture();
+		await addAccount(f, { currentBalance: 12.25 });
+		await addAccount(f, { isArchived: true, name: "Dormant" });
+		expect(await f.t.query(accountReadRefs.totals, f.credential)).toMatchObject(
+			{
+				accountCount: 2,
+				error: null,
+				status: "complete",
+				total: { amount: 0, currency: "INR" },
+			}
+		);
+		expect(
+			await f.t.query(accountReadRefs.totals, {
+				...f.credential,
+				query: "Dormant",
+			})
+		).toMatchObject({
+			accountCount: 0,
+			accountsScanned: 3,
+			archivedAccountsExcluded: 1,
+			error: null,
+			status: "no_matching_accounts",
+			total: null,
+		});
+		const empty = await fixture();
+		await empty.t.run(async (ctx) => await ctx.db.delete(empty.accountId));
+		expect(
+			await empty.t.query(accountReadRefs.totals, empty.credential)
+		).toMatchObject({
+			accountCount: 0,
+			accountsScanned: 0,
+			archivedAccountsExcluded: 0,
+			error: null,
+			status: "no_matching_accounts",
+			total: null,
+		});
+	});
+	it("relabels the signed current total with the preferred currency without changing stored rows", async () => {
+		const f = await fixture();
+		await addAccount(f, {
+			currency: "EUR",
+			currentBalance: 0.1,
+			startingBalance: Number.MAX_VALUE,
+		});
+		await addAccount(f, { currentBalance: 0.2 });
+		const rows = () =>
+			f.t.run(async (ctx) => await ctx.db.query("accounts").collect());
+		const before = await rows();
+		expect(
+			(await f.t.query(accountReadRefs.totals, f.credential)).total
+		).toEqual({ amount: -11.95, currency: "INR" });
+		await f.t.run(
+			async (ctx) => await ctx.db.patch(f.userId, { currency: "EUR" })
+		);
+		expect(
+			(await f.t.query(accountReadRefs.totals, f.credential)).total
+		).toEqual({ amount: -11.95, currency: "EUR" });
+		expect(await rows()).toEqual(before);
+	});
+	it("returns counts but no total for an unsafe sum or matched amount only", async () => {
+		const f = await fixture();
+		await addAccount(f, { currentBalance: Number.MAX_VALUE, isArchived: true });
+		expect(await f.t.query(accountReadRefs.totals, f.credential)).toMatchObject(
+			{
+				accountCount: 1,
+				archivedAccountsExcluded: 1,
+				status: "complete",
+				total: { amount: -12.25, currency: "INR" },
+			}
+		);
+		const unavailable = {
+			error: "MONEY_AMOUNT_UNSAFE",
+			status: "total_unavailable",
+			total: null,
+		};
+		expect(
+			await f.t.query(accountReadRefs.totals, {
+				...f.credential,
+				includeArchived: true,
+			})
+		).toMatchObject({
+			...unavailable,
+			accountCount: 2,
+			accountsScanned: 2,
+			archivedAccountsExcluded: 0,
+		});
+		await bulkAccounts(f, 2, { currentBalance: Number.MAX_SAFE_INTEGER });
+		expect(await f.t.query(accountReadRefs.totals, f.credential)).toMatchObject(
+			{
+				...unavailable,
+				accountCount: 3,
+				accountsScanned: 4,
+				archivedAccountsExcluded: 1,
+			}
+		);
+	});
+	it.each([false, true])(
+		"admits exactly 1,000 owned accounts and rejects 1,001 even if filtered out (archived=%s)",
+		async (isArchived) => {
+			const f = await fixture();
+			await bulkAccounts(f, 999);
+			expect(
+				await f.t.query(accountReadRefs.totals, f.credential)
+			).toMatchObject({
+				accountCount: 1000,
+				accountLimit: 1000,
+				accountsScanned: 1000,
+				status: "complete",
+				total: { amount: 986.75, currency: "INR" },
+			});
+			await addAccount(f, { isArchived });
+			await expect(
+				f.t.query(accountReadRefs.totals, { ...f.credential, query: "Card" })
+			).rejects.toThrow("RESOURCE_LIMIT_EXCEEDED");
+		}
+	);
+	it("hides foreign, malformed and missing type selectors", async () => {
+		const f = await fixture();
+		const missing = await addType(f);
+		await f.t.run(async (ctx) => await ctx.db.delete(missing));
+		for (const accountTypeId of [f.foreignTypeId, "not-an-id", missing]) {
+			// biome-ignore lint/performance/noAwaitInLoops: Check each selector against the same fixture.
+			await expect(
+				f.t.query(accountReadRefs.totals, { ...f.credential, accountTypeId })
+			).rejects.toThrow("RESOURCE_NOT_FOUND");
+		}
+	});
+	it.each(["foreign", "missing"])(
+		"rejects a %s stored type even on a filtered-out archived account",
+		async (kind) => {
+			const f = await fixture();
+			const accountTypeId =
+				kind === "foreign" ? f.foreignTypeId : await addType(f);
+			await addAccount(f, {
+				accountTypeId,
+				isArchived: true,
+				name: "Excluded",
+			});
+			if (kind === "missing") {
+				await f.t.run(async (ctx) => await ctx.db.delete(accountTypeId));
+			}
+			await expect(
+				f.t.query(accountReadRefs.totals, {
+					...f.credential,
+					accountTypeId: f.accountTypeId,
+					query: "Card",
+				})
+			).rejects.toThrow("DATA_INTEGRITY_ERROR");
+		}
+	);
+	it.each([
+		{ cursor: null },
+		{ limit: 20 },
+		{ sort: "created_asc" },
+		{ userId: "caller" },
+	])("rejects out-of-contract selectors %j", async (input) => {
+		const f = await fixture();
+		expect(accountTotalsInputSchema.safeParse(input).success).toBe(false);
+		await expect(
+			f.t.query(accountReadRefs.totals, { ...f.credential, ...input })
+		).rejects.toThrow();
 	});
 });
 
@@ -1365,13 +1651,14 @@ describe("bounded strict account read contracts", () => {
 			}).success
 		).toBe(true);
 	});
-	it("all six outputs validate; oversized fields never silently truncate", async () => {
+	it("all seven outputs validate; oversized fields never silently truncate", async () => {
 		const f = await fixture();
 		const results = await Promise.all(reads(f).map((read) => read()));
 		const schemas = [
 			accountPageSchema,
 			accountDetailSchema,
 			accountBalancePageSchema,
+			accountTotalsSchema,
 			accountLedgerPageSchema,
 			accountTypePageSchema,
 			accountTypeDetailSchema,

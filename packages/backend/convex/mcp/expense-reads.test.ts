@@ -14,6 +14,10 @@ import {
 	getExpenseSchema,
 	listExpensesSchema,
 } from "./expenseReadContracts";
+import {
+	encodeExpenseCursor,
+	expenseCursorBinding,
+} from "./expenseReadHelpers";
 import { expenseReadRefs } from "./expenseReads";
 
 const RESOURCE = "https://test-mcp.convex.site/mcp";
@@ -443,6 +447,104 @@ describe("expense access boundaries", () => {
 	);
 });
 describe("expense filters and stable index ordering", () => {
+	it.each([
+		["stored date", " 2026-03-1 "],
+		["description", "  TRAin  "],
+		["category name", " fOO "],
+		["account name", " CHECK "],
+	])(
+		"matches a partial %s without relying on other fields",
+		async (_, query) => {
+			const f = await fixture();
+			const desired = await f.add({
+				accountId: f.accountId,
+				categoryId: f.categoryId,
+				cycleId: f.cycleId,
+				date: "2026-03-17",
+				spentOn: "Train ticket",
+			});
+			await f.add({ spentOn: "Unrelated" });
+			const page = await f.t.query(expenseReadRefs.list, {
+				...f.credential,
+				query,
+			});
+			expect(page.expenses.map((row) => row.id)).toEqual([desired]);
+		}
+	);
+	it("does not join text fields or search tag names, amount, cycle name, IDs or null labels", async () => {
+		const f = await fixture();
+		const expenseId = await f.add({
+			accountId: f.accountId,
+			amount: 99.75,
+			categoryId: f.categoryId,
+			cycleId: f.cycleId,
+			spentOn: "Ticket",
+			tagIds: [f.tagA],
+		});
+		await f.add();
+		const pages = await Promise.all(
+			[
+				"Food Checking",
+				"Travel",
+				"99.75",
+				"March",
+				expenseId,
+				f.accountId,
+				"Uncategorized",
+				"Unassigned",
+			].map((query) =>
+				f.t.query(expenseReadRefs.list, { ...f.credential, query })
+			)
+		);
+		for (const page of pages) {
+			expect(page).toMatchObject({ expenses: [], globalFilteredCount: 0 });
+		}
+	});
+	it("resumes an empty date page and finds an archived owned account without exposing foreign expenses", async () => {
+		const f = await fixture();
+		await f.t.run(({ db }) => db.patch(f.accountId, { isArchived: true }));
+		await f.add();
+		const desired = await f.add({
+			accountId: f.accountId,
+			amount: 0.25,
+			date: "2026-03-31",
+		});
+		await f.add({
+			date: "2026-03-15",
+			spentOn: "Checking",
+			userId: f.foreignUserId,
+		});
+		const args = {
+			...f.credential,
+			fromDate: DATE,
+			limit: 1,
+			query: "Check",
+			sort: "date_asc" as const,
+			toDate: "2026-04-01",
+		};
+		const first = await f.t.query(expenseReadRefs.list, args);
+		expect(first).toMatchObject({
+			expenses: [],
+			globalFilteredCount: null,
+			pageTotal: { amount: 0, currency: "INR" },
+			scanIncomplete: true,
+			scanned: 1,
+		});
+		expect(first.nextCursor).not.toBeNull();
+		const last = await f.t.query(expenseReadRefs.list, {
+			...args,
+			cursor: first.nextCursor,
+			query: " CHECK ",
+		});
+		expect(last.expenses.map((row) => row.id)).toEqual([desired]);
+		expect(last).toMatchObject({
+			complete: true,
+			globalFilteredCount: null,
+			pageMatchedCount: 1,
+			pageTotal: { amount: 0.25, currency: "INR" },
+			scanned: 1,
+		});
+	});
 	it("combines ALL selected tags, note, dates, cycle/category/account and null selectors without timezone", async () => {
 		const f = await fixture();
 		const desired = await f.add({
@@ -491,6 +593,67 @@ describe("expense filters and stable index ordering", () => {
 		expect(
 			(await f.t.run(async (ctx) => await ctx.db.get(f.userId)))?.timezone
 		).toBeUndefined();
+	});
+	it.each([undefined, "date_asc", "date_desc", "amount_asc"] as const)(
+		"combines March bounds with text, account and all tags in %s order",
+		async (sort) => {
+			const f = await fixture();
+			const matching = {
+				accountId: f.accountId,
+				spentOn: "Train ticket",
+				tagIds: [f.tagA, f.tagB],
+			};
+			await f.add({ ...matching, date: "2026-02-28" });
+			const first = await f.add({ ...matching, amount: 0.1 });
+			await f.add({ ...matching, date: "2026-03-05", tagIds: [f.tagA] });
+			await f.add({ ...matching, accountId: undefined, date: "2026-03-12" });
+			const last = await f.add({
+				...matching,
+				amount: 0.2,
+				date: "2026-03-31",
+			});
+			await f.add({ ...matching, date: "2026-04-01" });
+			const page = await f.t.query(expenseReadRefs.list, {
+				...f.credential,
+				accountId: f.accountId,
+				fromDate: DATE,
+				query: "train",
+				sort,
+				tagIds: [f.tagB, f.tagA],
+				toDate: "2026-04-01",
+			});
+			expect(page.expenses.map((row) => row.id)).toEqual(
+				sort === "date_asc" || sort === "amount_asc"
+					? [first, last]
+					: [last, first]
+			);
+			expect(page).toMatchObject({
+				complete: true,
+				globalFilteredCount: 2,
+				pageMatchedCount: 2,
+				pageTotal: { amount: 0.3, currency: "INR" },
+				scanned: sort === "amount_asc" ? 6 : 4,
+				totalsScope: "page",
+			});
+		}
+	);
+	it("uses either date bound on its own without scanning dates outside the range", async () => {
+		const f = await fixture();
+		const earlier = await f.add({ date: "2026-02-28" });
+		const later = await f.add();
+		const lowerBound = await f.t.query(expenseReadRefs.list, {
+			...f.credential,
+			fromDate: DATE,
+		});
+		const upperBound = await f.t.query(expenseReadRefs.list, {
+			...f.credential,
+			sort: "date_asc",
+			toDate: DATE,
+		});
+		expect(lowerBound.expenses.map((row) => row.id)).toEqual([later]);
+		expect(upperBound.expenses.map((row) => row.id)).toEqual([earlier]);
+		expect(lowerBound.scanned).toBe(1);
+		expect(upperBound.scanned).toBe(1);
 	});
 	it("preserves global amount index order across saved currencies across pages", async () => {
 		const f = await fixture();
@@ -611,6 +774,68 @@ describe("expense filters and stable index ordering", () => {
 });
 
 describe("expense cursor integrity", () => {
+	it.each([
+		{ resumes: true, selector: {}, sort: "date_desc" },
+		{
+			resumes: true,
+			selector: { fromDate: DATE, toDate: "2026-04-01" },
+			sort: "amount_asc",
+		},
+		{ resumes: false, selector: { query: "ordinary" }, sort: "date_desc" },
+		{ resumes: false, selector: { query: "ordinary" }, sort: "amount_asc" },
+		{ resumes: false, selector: { fromDate: DATE }, sort: "date_desc" },
+		{ resumes: false, selector: { toDate: "2026-04-01" }, sort: "date_desc" },
+	] as const)(
+		"resumes old $sort cursor with $selector only if unaffected ($resumes)",
+		async ({ selector, sort, resumes }) => {
+			const f = await fixture();
+			const ids = await bulk(f, 4);
+			// Issue a cursor using the pre-search date/amount range and v3 selector binding.
+			const oldPage = await f.t.run(({ db }) =>
+				sort === "amount_asc"
+					? db
+							.query("expenses")
+							.withIndex("by_userId_amount", (q) => q.eq("userId", f.userId))
+							.order("asc")
+							.paginate({ cursor: null, numItems: 1 })
+					: db
+							.query("expenses")
+							.withIndex("by_userId_date_createdAt", (q) =>
+								q.eq("userId", f.userId)
+							)
+							.order("desc")
+							.paginate({ cursor: null, numItems: 1 })
+			);
+			const input = listExpensesSchema.parse({ ...selector, limit: 1, sort });
+			const binding = await expenseCursorBinding([
+				"expenses.list.v3",
+				"INR",
+				{
+					fromDate: input.fromDate,
+					query: input.query ?? null,
+					sort,
+					tagIds: [],
+					toDate: input.toDate,
+				},
+			]);
+			const cursor = await encodeExpenseCursor(
+				oldPage.continueCursor,
+				binding,
+				f.credential,
+				f.userId
+			);
+			const next = f.t.query(expenseReadRefs.list, {
+				...f.credential,
+				...input,
+				cursor,
+			});
+			if (resumes) {
+				expect((await next).expenses.map((row) => row.id)).toEqual([ids[2]]);
+			} else {
+				await expect(next).rejects.toThrow("INVALID_INPUT");
+			}
+		}
+	);
 	it("binds all normalized filters, operation, unit and ordering but accepts equivalent tag/query normalization", async () => {
 		const f = await fixture();
 		await bulk(f, 4);

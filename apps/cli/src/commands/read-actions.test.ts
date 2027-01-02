@@ -8,7 +8,7 @@ import {
 	tagSchema,
 	transactionPageSchema,
 } from "../domain/read-schemas.js";
-import { CLI_EXIT_CODE } from "../errors.js";
+import { CLI_EXIT_CODE, CliError } from "../errors.js";
 import type { BackendQuery, CliRuntime } from "../runtime.js";
 
 const developmentConfig: RuntimeConfig = {
@@ -280,6 +280,231 @@ describe("category-types list", () => {
 		const test = createTestRuntime(createFixtureQuery({ [route]: [] }));
 		expect(await runCli(args, test.runtime)).toBe(CLI_EXIT_CODE.success);
 		expect(test.getStdout()).toBe("No category types yet.\n");
+	});
+});
+
+describe("cycles list by status", () => {
+	const command = ["cycles", "list"];
+	const route = "cli/v1/resources:listCycles";
+	const cycles = (
+		[
+			["November", "2026-11-01", "2026-12-01"],
+			["October", "2026-10-01", "2026-11-01"],
+			["September", "2026-09-01", "2026-10-01"],
+		] as const
+	).map(([name, startDate, endDateExclusive]) => ({
+		createdAt: "2026-08-12T10:00:00.000Z",
+		endDateExclusive,
+		id: `cycle-${name.toLowerCase()}`,
+		name,
+		startDate,
+	}));
+	const fixture = (rows = cycles) => {
+		const calls: Array<{
+			args: Readonly<Record<string, unknown>>;
+			name: string;
+		}> = [];
+		return {
+			calls,
+			...createTestRuntime(createFixtureQuery({ [route]: rows }, calls)),
+		};
+	};
+
+	it.each([
+		["upcoming", "2026-08-31", cycles],
+		["current", "2026-09-01", [cycles[2]]],
+		["current", "2026-09-30", [cycles[2]]],
+		["current", "2026-10-01", [cycles[1]]],
+		["past", "2026-10-01", [cycles[2]]],
+		["past", "2026-12-01", cycles],
+	] as const)(
+		"lists %s cycles as of %s in backend order",
+		async (status, date, expected) => {
+			const test = fixture();
+			expect(
+				await runCli(
+					[...command, "--status", status, "--date", date, "--json"],
+					test.runtime
+				)
+			).toBe(0);
+			expect(JSON.parse(test.getStdout())).toEqual({
+				data: expected,
+				meta: {
+					date,
+					dateSource: "explicit",
+					status,
+					timezone: "Asia/Kolkata",
+				},
+				schemaVersion: 1,
+			});
+			expect(test.calls).toEqual([{ args: {}, name: route }]);
+		}
+	);
+
+	it.each([
+		{ date: "2026-09-30", dateSource: "local_default", flags: [], index: 2 },
+		{
+			date: "2026-10-01",
+			dateSource: "explicit",
+			flags: ["--date", "2026-10-01"],
+			index: 1,
+		},
+	])(
+		"uses the computer's date unless explicitly overridden ($dateSource)",
+		async ({ flags, date, dateSource, index }) => {
+			const test = fixture();
+			test.runtime.now = () => new Date("2026-10-01T03:00:00.000Z");
+			test.runtime.timeZone = () => "America/Los_Angeles";
+			expect(
+				await runCli(
+					[...command, "--status", "current", ...flags, "--json"],
+					test.runtime
+				)
+			).toBe(0);
+			expect(JSON.parse(test.getStdout())).toEqual({
+				data: [cycles[index]],
+				meta: {
+					date,
+					dateSource,
+					status: "current",
+					timezone: "America/Los_Angeles",
+				},
+				schemaVersion: 1,
+			});
+		}
+	);
+
+	it.each([
+		{ flags: ["--status", "future"], message: "current, upcoming, past" },
+		{ flags: ["--date", "2026-10-01"], message: "--date requires --status" },
+		{
+			flags: ["--status", "past", "--date", "10/01/2026"],
+			message: "YYYY-MM-DD",
+		},
+		{
+			flags: ["--status", "past", "--date", "2026-02-30"],
+			message: "The date is invalid",
+		},
+		{ flags: ["--status", "past", "--date", ""], message: "YYYY-MM-DD" },
+		{
+			flags: ["--status", "past"],
+			message: "Unable to detect the local timezone; provide --date YYYY-MM-DD",
+		},
+	])(
+		"rejects invalid input before sign-in or a backend read ($flags)",
+		async ({ flags, message }) => {
+			const test = fixture();
+			test.runtime.timeZone = () => undefined;
+			test.runtime.getConfig = () => {
+				throw new Error("configuration must not be used for invalid input");
+			};
+			expect(await runCli([...command, ...flags], test.runtime)).toBe(
+				CLI_EXIT_CODE.invalidInput
+			);
+			expect(test.getStderr()).toContain(message);
+			expect(test.calls).toEqual([]);
+		}
+	);
+
+	it("keeps unfiltered JSON byte-for-byte and never resolves a date without flags", async () => {
+		const test = fixture();
+		let timezoneChecks = 0;
+		test.runtime.timeZone = () => {
+			timezoneChecks += 1;
+		};
+		expect(await runCli([...command, "--json"], test.runtime)).toBe(0);
+		expect(test.getStdout()).toBe(
+			`${JSON.stringify({ data: cycles, meta: {}, schemaVersion: 1 })}\n`
+		);
+		expect(test.calls).toEqual([{ args: {}, name: route }]);
+		expect(timezoneChecks).toBe(0);
+	});
+
+	it("uses an explicit date without a timezone and adds only a plain heading to the table", async () => {
+		const plain = fixture();
+		const filtered = fixture();
+		filtered.runtime.timeZone = () => undefined;
+		const flags = ["--status", "upcoming", "--date", "2026-08-31"];
+		expect(await runCli(command, plain.runtime)).toBe(0);
+		expect(await runCli([...command, ...flags], filtered.runtime)).toBe(0);
+		expect(plain.getStdout()).toContain("NAME       DATES           ID");
+		expect(filtered.getStdout()).toBe(
+			`Upcoming cycles as of 2026-08-31\n\n${plain.getStdout()}`
+		);
+
+		const json = fixture();
+		json.runtime.timeZone = () => undefined;
+		expect(await runCli([...command, ...flags, "--json"], json.runtime)).toBe(
+			0
+		);
+		expect(JSON.parse(json.getStdout())).toEqual({
+			data: cycles,
+			meta: {
+				date: "2026-08-31",
+				dateSource: "explicit",
+				status: "upcoming",
+				timezone: null,
+			},
+			schemaVersion: 1,
+		});
+	});
+
+	it.each([
+		{ message: "No expense cycles are configured.", rows: [] },
+		{ message: "No upcoming cycles as of 2026-11-01.", rows: cycles },
+	])(
+		"distinguishes empty cycle results: $message",
+		async ({ rows, message }) => {
+			const human = fixture(rows);
+			const json = fixture(rows);
+			const flags = [
+				...command,
+				"--status",
+				"upcoming",
+				"--date",
+				"2026-11-01",
+			];
+			expect(await runCli(flags, human.runtime)).toBe(0);
+			expect(human.getStdout()).toBe(`${message}\n`);
+			expect(await runCli([...flags, "--json"], json.runtime)).toBe(0);
+			expect(JSON.parse(json.getStdout())).toEqual({
+				data: [],
+				meta: {
+					date: "2026-11-01",
+					dateSource: "explicit",
+					status: "upcoming",
+					timezone: "Asia/Kolkata",
+				},
+				schemaVersion: 1,
+			});
+		}
+	);
+
+	it("passes through a cycle limit error without reporting an empty result", async () => {
+		const message = "The request exceeds the supported resource limit";
+		const test = createTestRuntime((name, args) => {
+			expect(name).toBe(route);
+			expect(args).toEqual({});
+			return Promise.reject(new CliError("RESOURCE_LIMIT_EXCEEDED", message));
+		});
+		expect(await runCli([...command, "--status", "past"], test.runtime)).toBe(
+			CLI_EXIT_CODE.internal
+		);
+		expect(test.getStdout()).toBe("");
+		expect(test.getStderr()).toContain(message);
+		expect(test.getStderr()).not.toContain("No expense cycles");
+	});
+
+	it("explains status, the default timezone, and the exclusive end date in help", async () => {
+		const test = fixture();
+		expect(await runCli([...command, "--help"], test.runtime)).toBe(0);
+		const help = test.getStdout();
+		expect(help).toContain("spendly cycles list --status upcoming");
+		expect(help).toContain("--date <date>");
+		expect(help).toContain("requires --status");
+		expect(help).toContain("today in this computer's timezone");
+		expect(help).toContain("A cycle's start day counts; its end day does not.");
+		expect(test.calls).toEqual([]);
 	});
 });
 
@@ -724,6 +949,285 @@ describe("expense date filters", () => {
 				error: { code: "INVALID_INPUT" },
 			});
 			expect(calls).toEqual([]);
+		}
+	);
+});
+
+describe("expense list sorting", () => {
+	it.each([undefined, "newest", "oldest", "highest", "lowest"])(
+		"preserves the expense data and sends only non-default sort %s",
+		async (sort) => {
+			const calls: Array<{
+				args: Readonly<Record<string, unknown>>;
+				name: string;
+			}> = [];
+			const setup = createTestRuntime(createFixtureQuery({}, calls));
+			expect(
+				await runCli(
+					["expenses", "list", "--json", ...(sort ? ["--sort", sort] : [])],
+					setup.runtime
+				)
+			).toBe(0);
+			expect(calls).toEqual([
+				{
+					args: sort && sort !== "newest" ? { sort } : {},
+					name: "cli/v1/expenses:list",
+				},
+			]);
+			expect(JSON.parse(setup.getStdout())).toEqual({
+				data: expensePageSchema.parse(expensePageFixture).items,
+				meta: {
+					hasMore: true,
+					nextCursor: "cursor-next",
+					pageSize: 50,
+					...(sort ? { sort } : {}),
+				},
+				schemaVersion: 1,
+			});
+		}
+	);
+
+	it.each([
+		["list", "biggest"],
+		["totals", "highest"],
+		["get", "oldest"],
+	])("rejects unsupported sort on expenses %s", async (command, sort) => {
+		const calls: Array<{
+			args: Readonly<Record<string, unknown>>;
+			name: string;
+		}> = [];
+		const setup = createTestRuntime(createFixtureQuery({}, calls));
+		expect(
+			await runCli(["expenses", command, "--sort", sort], setup.runtime)
+		).toBe(CLI_EXIT_CODE.invalidInput);
+		expect(calls).toEqual([]);
+	});
+
+	it.each([
+		{ filters: [], sort: [], status: "Older expenses remain." },
+		{
+			filters: ["--from", "2026-09-01"],
+			sort: [],
+			status: "Older expenses remain.",
+		},
+		{
+			filters: ["--uncategorized"],
+			sort: ["--sort", "oldest"],
+			status: "More expenses remain.",
+		},
+		{
+			filters: [],
+			sort: ["--sort", "newest"],
+			status: "Older expenses remain.",
+		},
+	])(
+		"shows the way forward from an empty expense page ($filters $sort)",
+		async ({ filters, sort, status }) => {
+			const setup = createTestRuntime(
+				createFixtureQuery({
+					"cli/v1/expenses:list": {
+						hasMore: true,
+						items: [],
+						nextCursor: "next",
+					},
+				})
+			);
+			expect(
+				await runCli(["expenses", "list", ...filters, ...sort], setup.runtime)
+			).toBe(0);
+			const output = setup.getStdout();
+			expect(output).toContain(`No matches in this scan. ${status}`);
+			expect(output).toContain(
+				`Next page: spendly expenses list ${[...filters, ...sort, "--cursor", "next"].join(" ")}`
+			);
+			if (sort[1] === "oldest") {
+				expect(output).toContain(
+					"Filters: category: Uncategorized\nSort: Oldest first\n\n"
+				);
+			}
+		}
+	);
+
+	it("does not count a sort as a filter on an empty account", async () => {
+		const setup = createTestRuntime(
+			createFixtureQuery({
+				"cli/v1/expenses:list": { hasMore: false, items: [], nextCursor: null },
+			})
+		);
+		expect(
+			await runCli(["expenses", "list", "--sort", "lowest"], setup.runtime)
+		).toBe(0);
+		expect(setup.getStdout()).toContain(
+			"Sort: Lowest amount\n\nNo expenses yet."
+		);
+		expect(setup.getStdout()).not.toContain("Filters:");
+	});
+
+	it.each(["newest", "oldest", "highest", "lowest"])(
+		"keeps requested sort %s on search continuation",
+		async (sort) => {
+			const calls: Array<{
+				args: Readonly<Record<string, unknown>>;
+				name: string;
+			}> = [];
+			const setup = createTestRuntime(
+				createFixtureQuery(
+					{
+						"cli/v1/expenses:search": {
+							hasMore: true,
+							items: [],
+							nextCursor: "next",
+						},
+					},
+					calls
+				)
+			);
+			const nextCursors = ["window-1", "window-2", "window-3", "next"];
+			const query = setup.runtime.backendQuery;
+			if (!query) {
+				throw new Error("Expected a fixture query");
+			}
+			setup.runtime.backendQuery = async <Result>(
+				name: string,
+				args: Readonly<Record<string, unknown>>
+			) => {
+				const cursor = nextCursors[calls.length];
+				const result = await query<Result>(name, args);
+				return { ...result, nextCursor: cursor };
+			};
+			expect(
+				await runCli(
+					[
+						"expenses",
+						"list",
+						"--sort",
+						sort,
+						"--search",
+						"private rail query",
+					],
+					setup.runtime
+				)
+			).toBe(0);
+			expect(calls).toHaveLength(4);
+			expect(calls[0]?.name).toBe("cli/v1/expenses:search");
+			expect(calls[0]?.args).toEqual({
+				search: "private rail query",
+				...(sort === "newest" ? {} : { sort }),
+			});
+			const output = setup.getStdout();
+			expect(output).toContain(
+				sort === "newest" ? "Older expenses remain." : "More expenses remain."
+			);
+			expect(output).toContain(`--sort ${sort}, and --cursor next`);
+			expect(output).not.toContain("private rail query");
+		}
+	);
+
+	it.each([false, true])(
+		"fails once with no request leak when the service does not know sort (search: %s)",
+		async (searching) => {
+			const marker = "private-search-or-filter-marker";
+			let requests = 0;
+			const setup = createTestRuntime(() => {
+				requests += 1;
+				return Promise.reject(
+					new Error(
+						`ArgumentValidationError: Object contains extra field \`sort\`. ${marker}`
+					)
+				);
+			});
+			expect(
+				await runCli(
+					[
+						"expenses",
+						"list",
+						"--sort",
+						"highest",
+						"--debug",
+						"--json",
+						...(searching ? ["--search", marker] : ["--cycle-id", marker]),
+					],
+					setup.runtime
+				)
+			).toBe(CLI_EXIT_CODE.invalidInput);
+			expect(requests).toBe(1);
+			expect(setup.getStdout()).toContain(
+				"may not support expense sorting yet"
+			);
+			expect(setup.getStdout()).not.toContain(marker);
+			expect(setup.getStderr()).not.toContain(marker);
+		}
+	);
+
+	it.each([false, true])(
+		"gives safe sorting guidance when the service returns a redacted error (search: %s)",
+		async (searching) => {
+			const marker = "private-server-error-marker";
+			let requests = 0;
+			const setup = createTestRuntime(() => {
+				requests += 1;
+				return Promise.reject(new Error(`Server Error: ${marker}`));
+			});
+			expect(
+				await runCli(
+					[
+						"expenses",
+						"list",
+						"--sort",
+						"highest",
+						"--debug",
+						"--json",
+						...(searching ? ["--search", marker] : ["--cycle-id", marker]),
+					],
+					setup.runtime
+				)
+			).toBe(CLI_EXIT_CODE.internal);
+			expect(requests).toBe(1);
+			expect(setup.getStdout()).toContain("INTERNAL_ERROR");
+			expect(setup.getStdout()).toContain(
+				"Expense sorting failed; check that the Spendly service supports sorting"
+			);
+			expect(setup.getStdout()).not.toContain(marker);
+			expect(setup.getStderr()).not.toContain(marker);
+		}
+	);
+
+	it.each([
+		["RESOURCE_LIMIT_EXCEEDED", "narrow the cycle or dates"],
+		["INVALID_INPUT", "start again without a cursor"],
+	] as const)(
+		"shows a safe sorted-search message for %s",
+		async (code, guidance) => {
+			const marker = "private-marker";
+			const setup = createTestRuntime(() =>
+				Promise.reject(
+					new CliError(code, marker, {
+						cause: new Error(marker),
+						details: { input: marker },
+					})
+				)
+			);
+			expect(
+				await runCli(
+					[
+						"expenses",
+						"list",
+						"--search",
+						marker,
+						"--sort",
+						"highest",
+						"--cursor",
+						"old",
+						"--json",
+						"--debug",
+					],
+					setup.runtime
+				)
+			).not.toBe(0);
+			expect(setup.getStdout()).toContain(guidance);
+			expect(setup.getStdout()).toContain(code);
+			expect(setup.getStdout()).not.toContain(marker);
+			expect(setup.getStderr()).not.toContain(marker);
 		}
 	);
 });

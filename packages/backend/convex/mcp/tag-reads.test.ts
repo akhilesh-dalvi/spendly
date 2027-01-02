@@ -7,16 +7,20 @@ import { modules } from "../test.setup";
 import { tagReadsEnabled } from "./config";
 import {
 	type TagPage,
+	type TagUsageInput,
 	tagDetailSchema,
 	tagGetInputSchema,
 	tagListInputSchema,
 	tagPageSchema,
+	tagUsageInputSchema,
+	tagUsagePageSchema,
 } from "./tagReadContracts";
-import { readTagUsage } from "./tagReadHelpers";
+import { readRankedTagUsage, readTagUsage } from "./tagReadHelpers";
 import { tagReadRefs } from "./tagReads";
 
 const RESOURCE = "https://tag-read.convex.site/mcp";
 const PRIVATE_FIELDS = /tokenHash|userId|email|PRIVATE/u;
+const LAST_MAC_DIGIT = /[a-f0-9](?="\}$)/u;
 const fixture = async () => {
 	vi.stubEnv("SPENDLY_MCP_RESOURCE_URL", RESOURCE);
 	vi.stubEnv("SPENDLY_WEB_URL", "https://spendly.test");
@@ -108,9 +112,12 @@ const addExpenses = async (
 			});
 		}
 	});
+const tagUsage = async (f: Fixture, input: TagUsageInput = {}) =>
+	await f.t.query(tagReadRefs.usage, { ...f.credential, ...input });
 const reads = (f: Fixture) => [
 	() => f.t.query(tagReadRefs.list, f.credential),
 	() => f.t.query(tagReadRefs.get, { ...f.credential, tagId: f.tagId }),
+	() => tagUsage(f),
 ];
 afterEach(() => vi.unstubAllEnvs());
 
@@ -132,7 +139,7 @@ describe("tag read authorization", () => {
 		expect(await snapshot()).toEqual(before);
 	});
 	it.each(["CYCLE", "EXPENSE", "CATEGORY", "ACCOUNT", "TAG"])(
-		"gates both queries on %s reads",
+		"gates all tag queries on %s reads",
 		async (flag) => {
 			const f = await fixture();
 			vi.stubEnv(`SPENDLY_MCP_${flag}_READS_ENABLED`, "false");
@@ -534,6 +541,285 @@ describe("indexed tag pagination", () => {
 	});
 });
 
+describe("complete ranked tag usage", () => {
+	const unavailable = {
+		expenseLimit: 10_000,
+		expensesCounted: null,
+		inUseCount: null,
+		isDone: false,
+		matchedCount: null,
+		nextCursor: null,
+		status: "expense_limit_reached",
+		tags: null,
+		unusedCount: null,
+	};
+
+	it("defaults to all, most used first, and permits only strict bounded selectors", () => {
+		expect(tagUsageInputSchema.parse({})).toEqual({
+			limit: 20,
+			sort: "most_used",
+			usage: "all",
+		});
+		for (const input of [
+			{ cursor: "" },
+			{ cursor: "x".repeat(8193) },
+			{ limit: 0 },
+			{ limit: 51 },
+			{ limit: 1.5 },
+			{ sort: "ascending" },
+			{ tagId: "x" },
+			{ usage: "unknown" },
+		]) {
+			expect(tagUsageInputSchema.safeParse(input).success).toBe(false);
+		}
+	});
+
+	it("finds a tag used only after the oldest 1,000 expenses", async () => {
+		const f = await fixture();
+		const unused = await addTag(f);
+		await addExpenses(f, 1000, { tagIds: [] });
+		await addExpenses(f, 1, { date: "2026-03-02" });
+		expect(
+			(await f.t.query(tagReadRefs.get, { ...f.credential, tagId: f.tagId }))
+				.tag.usage
+		).toMatchObject({ countKind: "verified_lower_bound", expenseCount: 0 });
+		expect(await tagUsage(f, { usage: "unused" })).toMatchObject({
+			expensesCounted: 1001,
+			inUseCount: 1,
+			matchedCount: 1,
+			status: "complete",
+			tags: [{ expenseCount: 0, id: unused }],
+			unusedCount: 1,
+		});
+		expect((await tagUsage(f, { usage: "in_use" })).tags).toMatchObject([
+			{ expenseCount: 1, id: f.tagId },
+		]);
+	});
+
+	it("keeps complete counts unchanged when another user adds tags and expenses", async () => {
+		const f = await fixture();
+		await addExpenses(f, 1);
+		const before = await tagUsage(f);
+		const otherTag = await f.t.run(async ({ db }) =>
+			db.insert("tags", {
+				createdAt: 2,
+				name: "Other",
+				userId: f.foreignUserId,
+			})
+		);
+		await addExpenses(f, 2, { tagIds: [otherTag], userId: f.foreignUserId });
+		expect(await tagUsage(f)).toEqual(before);
+	});
+
+	it("counts exactly 10,000 expenses and withholds all usage above that", async () => {
+		const f = await fixture();
+		await addExpenses(f, 10_000);
+		expect(await tagUsage(f)).toMatchObject({
+			expensesCounted: 10_000,
+			status: "complete",
+			tags: [{ expenseCount: 10_000, id: f.tagId }],
+		});
+		await addExpenses(f, 1);
+		const result = await tagUsage(f, { usage: "unused" });
+		expect(result).toMatchObject({
+			...unavailable,
+			tagCount: 1,
+			usage: "unused",
+		});
+		expect(tagUsagePageSchema.safeParse({ ...result, tags: [] }).success).toBe(
+			false
+		);
+	}, 15_000);
+
+	it("forces an honest unknown when the byte budget interrupts even without tags", async () => {
+		const f = await fixture();
+		await f.t.run(async ({ db }) => db.delete(f.tagId));
+		await addExpenses(f, 4, {
+			spentOn: "x".repeat(900_000),
+			tagIds: undefined,
+		});
+		expect(await tagUsage(f)).toMatchObject({
+			expensesCounted: 4,
+			status: "complete",
+			tagCount: 0,
+			tags: [],
+		});
+		await addExpenses(f, 1, {
+			spentOn: "x".repeat(900_000),
+			tagIds: undefined,
+		});
+		expect(await tagUsage(f)).toMatchObject({ ...unavailable, tagCount: 0 });
+	});
+
+	it.each(["most_used", "least_used"] as const)(
+		"ranks by %s then by name and ID across pages without gaps",
+		async (sort) => {
+			const f = await fixture();
+			const zed = await addTag(f, "Zed");
+			const alpha = await addTag(f, "Alpha");
+			const alphaTie = await addTag(f, "Alpha");
+			await addExpenses(f, 2, { tagIds: [zed, alpha, alphaTie] });
+			await addExpenses(f, 1, { tagIds: [zed] });
+			const first = await tagUsage(f, { limit: 2, sort });
+			expect(first).toMatchObject({
+				inUseCount: 3,
+				isDone: false,
+				matchedCount: 4,
+				unusedCount: 1,
+			});
+			const second = await tagUsage(f, {
+				cursor: first.nextCursor,
+				limit: 1,
+				sort,
+			});
+			const third = await tagUsage(f, {
+				cursor: second.nextCursor,
+				limit: 2,
+				sort,
+			});
+			expect(third).toMatchObject({ isDone: true, nextCursor: null });
+			expect(
+				[
+					...(first.tags ?? []),
+					...(second.tags ?? []),
+					...(third.tags ?? []),
+				].map((tag) => [tag.id, tag.expenseCount])
+			).toEqual(
+				sort === "most_used"
+					? [
+							[zed, 3],
+							[alpha, 2],
+							[alphaTie, 2],
+							[f.tagId, 0],
+						]
+					: [
+							[f.tagId, 0],
+							[alpha, 2],
+							[alphaTie, 2],
+							[zed, 3],
+						]
+			);
+		}
+	);
+
+	it.each(["name", "count"] as const)(
+		"rejects continuation when a %s changes",
+		async (change) => {
+			const f = await fixture();
+			await addExpenses(f, 1);
+			await addTag(f);
+			const hidden = await addTag(f);
+			const first = await tagUsage(f, { limit: 1, usage: "unused" });
+			expect(first.nextCursor).not.toBeNull();
+			if (change === "name") {
+				// Even a rename outside this filter changes the full ranking.
+				await f.t.run(async ({ db }) => db.patch(f.tagId, { name: "Renamed" }));
+			} else {
+				await addExpenses(f, 1, { tagIds: [hidden] });
+			}
+			await expect(
+				tagUsage(f, { cursor: first.nextCursor, usage: "unused" })
+			).rejects.toThrow("REVISION_CONFLICT");
+		}
+	);
+
+	it("rejects tampering and cursors from other filters, orders, credentials or users", async () => {
+		const f = await fixture();
+		await addTag(f);
+		const { nextCursor } = await tagUsage(f, { limit: 1 });
+		if (!nextCursor) {
+			throw new Error("Expected a continuation");
+		}
+		const altered = nextCursor.replace(LAST_MAC_DIGIT, (digit) =>
+			digit === "0" ? "1" : "0"
+		);
+		expect(altered).not.toBe(nextCursor);
+		await expect(tagUsage(f, { cursor: altered })).rejects.toThrow(
+			"INVALID_INPUT"
+		);
+		await expect(
+			tagUsage(f, { cursor: nextCursor, usage: "unused" })
+		).rejects.toThrow("INVALID_INPUT");
+		await expect(
+			tagUsage(f, { cursor: nextCursor, sort: "least_used" })
+		).rejects.toThrow("INVALID_INPUT");
+
+		const secondHash = "b".repeat(64);
+		await f.t.run(async ({ db }) =>
+			db.insert("mcp_oauth_tokens", {
+				connectionId: f.connectionId,
+				expiresAt: Date.now() + 600_000,
+				kind: "access",
+				scopes: ["spendly:read"],
+				tokenHash: secondHash,
+			})
+		);
+		await expect(
+			f.t.query(tagReadRefs.usage, {
+				...f.credential,
+				cursor: nextCursor,
+				tokenHash: secondHash,
+			})
+		).rejects.toThrow("INVALID_INPUT");
+
+		await f.t.run(async ({ db }) =>
+			db.patch(f.connectionId, { userId: f.foreignUserId })
+		);
+		await expect(tagUsage(f, { cursor: nextCursor })).rejects.toThrow(
+			"INVALID_INPUT"
+		);
+	});
+
+	it("allows exactly 1,000 owned tags and never reports a partial ranking above that", async () => {
+		const f = await fixture();
+		await f.t.run(async ({ db }) => {
+			for (let index = 0; index < 999; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Seed the full owned tag range.
+				await db.insert("tags", {
+					createdAt: index,
+					name: `Tag ${index}`,
+					userId: f.userId,
+				});
+			}
+		});
+		const first = await tagUsage(f);
+		expect(first).toMatchObject({
+			matchedCount: 1000,
+			tagCount: 1000,
+			unusedCount: 1000,
+		});
+		expect(first.tags).toHaveLength(20);
+		await addTag(f);
+		await expect(tagUsage(f, { usage: "in_use" })).rejects.toThrow(
+			"RESOURCE_LIMIT_EXCEEDED"
+		);
+	});
+
+	it("fails closed on malformed links and a wrong-owner expense from storage", async () => {
+		const f = await fixture();
+		const usageFor = async (expense: unknown) => {
+			// The schema and user index normally make these corrupt rows unreachable.
+			const ctx = {
+				db: {
+					query: () => ({
+						withIndex: () => ({
+							paginate: async () => ({ isDone: true, page: [expense] }),
+							take: async () => [],
+						}),
+					}),
+				},
+			} as unknown as QueryCtx;
+			return await readRankedTagUsage(ctx, f.userId, f.credential, {});
+		};
+		await expect(
+			usageFor({ tagIds: "malformed", userId: f.userId })
+		).rejects.toThrow("DATA_INTEGRITY_ERROR");
+		await expect(
+			usageFor({ tagIds: [], userId: f.foreignUserId })
+		).rejects.toThrow("DATA_INTEGRITY_ERROR");
+	});
+});
+
 describe("user-wide tag usage", () => {
 	it("includes cycleless and archived-account expenses across cycles, excludes other users, and ignores money", async () => {
 		const f = await fixture();
@@ -597,6 +883,13 @@ describe("user-wide tag usage", () => {
 			(await f.t.query(tagReadRefs.get, { ...f.credential, tagId: f.tagId }))
 				.tag.usage
 		).toEqual(page.tags[0]?.usage);
+		expect(await tagUsage(f)).toMatchObject({
+			expensesCounted: 4,
+			inUseCount: 1,
+			tagCount: 1,
+			tags: [{ expenseCount: 3, id: f.tagId }],
+			unusedCount: 0,
+		});
 	});
 	it.each([1000, 1001])(
 		"reports honest usage coverage for %s expenses independently from exact first-page tag count",
@@ -694,7 +987,7 @@ describe("user-wide tag usage", () => {
 		});
 	});
 	it.each(["foreign", "missing", "duplicate", "oversize", "blank_reference"])(
-		"fails closed on %s links anywhere in the counted prefix, even when filtering them out",
+		"rejects %s links in list, get and ranked usage, even on filtered pages",
 		async (condition) => {
 			const f = await fixture();
 			let tagIds = [f.tagId, f.foreignTagId];
@@ -707,7 +1000,20 @@ describe("user-wide tag usage", () => {
 				tagIds = [f.tagId, f.tagId];
 			}
 			if (condition === "oversize") {
-				tagIds = Array.from({ length: 21 }, () => f.tagId);
+				tagIds = await f.t.run(async ({ db }) => {
+					const ids: Id<"tags">[] = [];
+					for (let i = 0; i < 21; i += 1) {
+						ids.push(
+							// biome-ignore lint/performance/noAwaitInLoops: Seed distinct owned links to isolate the size limit.
+							await db.insert("tags", {
+								createdAt: i,
+								name: `Tag ${i}`,
+								userId: f.userId,
+							})
+						);
+					}
+					return ids;
+				});
 			}
 			if (condition === "blank_reference") {
 				tagIds = [await addTag(f, "   ")];
@@ -717,12 +1023,14 @@ describe("user-wide tag usage", () => {
 				condition === "oversize"
 					? "RESOURCE_LIMIT_EXCEEDED"
 					: "DATA_INTEGRITY_ERROR";
-			for (const read of reads(f)) {
-				// biome-ignore lint/performance/noAwaitInLoops: Check each case against the shared fixture without interleaving its calls.
-				await expect(read()).rejects.toThrow(code);
-			}
+			await expect(
+				f.t.query(tagReadRefs.get, { ...f.credential, tagId: f.tagId })
+			).rejects.toThrow(code);
 			await expect(
 				f.t.query(tagReadRefs.list, { ...f.credential, query: "no-match" })
+			).rejects.toThrow(code);
+			await expect(
+				f.t.query(tagReadRefs.usage, { ...f.credential, usage: "unused" })
 			).rejects.toThrow(code);
 		}
 	);

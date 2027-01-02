@@ -1,9 +1,26 @@
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { INITIAL_REVISION } from "../domain/revisions";
 import {
 	type TagWriteProposal,
 	tagWriteResultSchema,
 } from "./tagWriteContracts";
+
+export const insertMcpTag = async (
+	ctx: MutationCtx,
+	userId: Id<"users">,
+	name: string,
+	now: number
+) =>
+	await ctx.db.insert("tags", {
+		createdAt: now,
+		createdSource: "mcp",
+		lastModifiedSource: "mcp",
+		name,
+		revision: INITIAL_REVISION,
+		updatedAt: now,
+		userId,
+	});
 
 /** No catching after effects: entity + receipt + audit roll back on unexpected faults. */
 export const applyTagWrite = async (
@@ -36,25 +53,19 @@ export const applyTagWrite = async (
 		if (!after) {
 			throw new Error("Missing resolved tag");
 		}
-		const values = {
-			lastModifiedSource: "mcp" as const,
-			name: after.name,
-			revision: after.revision,
-			updatedAt: now,
-		};
 		if (proposal.created) {
-			entityId = await ctx.db.insert("tags", {
-				...values,
-				createdAt: now,
-				createdSource: "mcp",
-				userId,
-			});
+			entityId = await insertMcpTag(ctx, userId, after.name, now);
 		} else {
 			const id = entityId && ctx.db.normalizeId("tags", entityId);
 			if (!id) {
 				throw new Error("Missing resolved rename ID");
 			}
-			await ctx.db.patch(id, values);
+			await ctx.db.patch(id, {
+				lastModifiedSource: "mcp",
+				name: after.name,
+				revision: after.revision,
+				updatedAt: now,
+			});
 		}
 	}
 	return tagWriteResultSchema.parse({

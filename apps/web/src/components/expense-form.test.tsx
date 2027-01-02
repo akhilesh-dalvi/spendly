@@ -15,6 +15,7 @@ import {
 	type FunctionReturnType,
 	getFunctionName,
 } from "convex/server";
+import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExpenseForm } from "./expense-form";
 
@@ -258,6 +259,19 @@ function combobox(label: string | RegExp): HTMLElement {
 		throw new Error(`Missing combobox: ${label}`);
 	}
 	return trigger;
+}
+
+async function stageTag(
+	interaction: ReturnType<typeof userEvent.setup>,
+	name: string
+) {
+	await interaction.type(
+		screen.getByPlaceholderText("Search or create tags..."),
+		name
+	);
+	await interaction.click(
+		screen.getByRole("option", { name: `Create "${name}"` })
+	);
 }
 
 async function enterAmount(value = "12.50") {
@@ -1332,39 +1346,90 @@ describe("ExpenseForm", () => {
 		);
 	});
 
-	it("creates a tag inline and includes its new ID in the expense", async () => {
-		render(<ExpenseForm />);
+	it.each(["create", "update"] as const)(
+		"stages a new tag without writing and sends its name with expense %s",
+		async (mode) => {
+			render(
+				<ExpenseForm
+					defaultValues={{ amount: 24, tagIds: [workId] }}
+					expenseId={mode === "update" ? "edit" : undefined}
+				/>
+			);
+			const interaction = userEvent.setup();
+			await interaction.click(combobox("1 tag selected"));
+			const search = screen.getByPlaceholderText("Search or create tags...");
+			await interaction.type(search, "  Project  ");
+			await interaction.keyboard("{Enter}");
+			expect(search).toHaveValue("");
+			expect(search).toHaveFocus();
+			expect(
+				screen.getByRole("option", { name: "Project New Selected" })
+			).toBeInTheDocument();
+			expect(mocks.createTag).not.toHaveBeenCalled();
+			expect(mocks.success).not.toHaveBeenCalled();
+			expect(mocks[mode]).not.toHaveBeenCalled();
+			await interaction.keyboard("{Escape}");
+			expect(combobox("2 tags selected")).toBeInTheDocument();
+			expect(
+				screen.getByText("New tags are saved with the expense.")
+			).toBeInTheDocument();
+			await interaction.click(
+				screen.getByRole("button", {
+					name: mode === "update" ? "Save Changes" : "Add Expense",
+				})
+			);
+			await waitFor(() =>
+				expect(mocks[mode]).toHaveBeenCalledWith(
+					expect.objectContaining({
+						newTagNames: ["Project"],
+						tagIds: [workId],
+					})
+				)
+			);
+			expect(mocks.createTag).not.toHaveBeenCalled();
+		}
+	);
+
+	it("removes drafts through the keyboard or chip, and drops them on cancel", async () => {
+		const cancel = vi.fn();
+		const view = render(<ExpenseForm onCancel={cancel} />);
 		const interaction = userEvent.setup();
 		await interaction.click(combobox("Add tags..."));
-		await interaction.type(
-			screen.getByPlaceholderText("Search or create tags..."),
-			"Project"
-		);
-		await interaction.click(
-			screen.getByRole("option", { name: 'Create "Project"' })
-		);
-		await waitFor(() =>
-			expect(mocks.createTag).toHaveBeenCalledWith({ name: "Project" })
-		);
-		expect(mocks.success).toHaveBeenCalledWith("Tag created");
-		expect(screen.getByPlaceholderText("Search or create tags...")).toHaveValue(
-			""
-		);
+		await stageTag(interaction, "Project");
+		const search = screen.getByPlaceholderText("Search or create tags...");
+		await interaction.type(search, "  pRoJEcT  ");
+		expect(
+			screen.queryByRole("option", { name: CREATE_LABEL })
+		).not.toBeInTheDocument();
+		await interaction.keyboard("{Enter}");
+		expect(
+			screen.queryByRole("option", { name: "Project New Selected" })
+		).not.toBeInTheDocument();
+		await interaction.clear(search);
+		await stageTag(interaction, "Offsite");
 		await interaction.keyboard("{Escape}");
-		await enterAmount();
 		await interaction.click(
-			screen.getByRole("button", { name: "Add Expense" })
+			screen.getByRole("button", { name: "Remove tag Offsite" })
 		);
-		await waitFor(() =>
-			expect(mocks.create).toHaveBeenCalledWith(
-				expect.objectContaining({ tagIds: ["new-tag"] })
-			)
-		);
+		expect(
+			screen.queryByText("New tags are saved with the expense.")
+		).not.toBeInTheDocument();
+		await interaction.click(combobox("Add tags..."));
+		await stageTag(interaction, "Canceled");
+		await interaction.keyboard("{Escape}");
+		await interaction.click(screen.getByRole("button", { name: "Cancel" }));
+		expect(cancel).toHaveBeenCalledOnce();
+		view.unmount();
+		render(<ExpenseForm />);
+		expect(
+			screen.queryByRole("button", { name: "Remove tag Canceled" })
+		).not.toBeInTheDocument();
+		expect(mocks.createTag).not.toHaveBeenCalled();
+		expect(mocks.create).not.toHaveBeenCalled();
+		expect(mocks.update).not.toHaveBeenCalled();
 	});
 
-	it("reports tag creation errors and preserves the search for retry", async () => {
-		const error = new Error("offline");
-		mocks.createTag.mockRejectedValue(error);
+	it("explains invalid tag names and does not stage them", async () => {
 		fixture(api.tags.list, []);
 		render(<ExpenseForm />);
 		const interaction = userEvent.setup();
@@ -1372,23 +1437,150 @@ describe("ExpenseForm", () => {
 		expect(
 			screen.getByText("No tags yet. Type a name to create one.")
 		).toBeInTheDocument();
-		await interaction.type(
-			screen.getByPlaceholderText("Search or create tags..."),
-			"New"
+		const search = screen.getByPlaceholderText("Search or create tags...");
+		fireEvent.change(search, { target: { value: "a".repeat(101) } });
+		expect(
+			screen.getByText("Tag names can be at most 100 characters.")
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole("option", { name: CREATE_LABEL })
+		).not.toBeInTheDocument();
+		fireEvent.change(search, { target: { value: "Project\u0007" } });
+		expect(
+			screen.getByText(
+				"Tag names can’t contain line breaks or other control characters."
+			)
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole("option", { name: CREATE_LABEL })
+		).not.toBeInTheDocument();
+	});
+
+	it("does not allow a 21st new tag", async () => {
+		render(<ExpenseForm />);
+		const interaction = userEvent.setup();
+		await interaction.click(combobox("Add tags..."));
+		const search = screen.getByPlaceholderText("Search or create tags...");
+		for (let index = 0; index < 20; index += 1) {
+			const name = `Draft ${index}`;
+			fireEvent.change(search, { target: { value: name } });
+			fireEvent.click(screen.getByRole("option", { name: `Create "${name}"` }));
+		}
+		fireEvent.change(search, { target: { value: "Another" } });
+		expect(
+			screen.getByText("You can add up to 20 new tags to an expense.")
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole("option", { name: CREATE_LABEL })
+		).not.toBeInTheDocument();
+		await interaction.keyboard("{Escape}");
+		expect(combobox("20 tags selected")).toBeInTheDocument();
+	});
+
+	it("keeps new tags and fields after a failed save and retries the same payload", async () => {
+		mocks.create.mockRejectedValueOnce(new Error("offline"));
+		render(
+			<ExpenseForm
+				defaultValues={{ amount: 24, spentOn: "Lunch", tagIds: [workId] }}
+			/>
+		);
+		const interaction = userEvent.setup();
+		await interaction.click(combobox("1 tag selected"));
+		await stageTag(interaction, "Project");
+		await interaction.keyboard("{Escape}");
+		const submit = screen.getByRole("button", { name: "Add Expense" });
+		await interaction.click(submit);
+		await waitFor(() =>
+			expect(mocks.error).toHaveBeenCalledWith("Failed to add expense")
+		);
+		expect(screen.getByLabelText(NOTE_LABEL)).toHaveValue("Lunch");
+		expect(screen.getByLabelText("Amount")).toHaveValue("24");
+		expect(
+			screen.getByRole("button", { name: "Remove tag Project" })
+		).toBeInTheDocument();
+		await interaction.click(submit);
+		await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(2));
+		expect(mocks.create.mock.calls[1]).toEqual(mocks.create.mock.calls[0]);
+	});
+
+	it.each(["live", "server", "unknown name"] as const)(
+		"preserves drafts and explains a %s name conflict",
+		async (source) => {
+			const props = { defaultValues: { amount: 24 } };
+			const view = render(<ExpenseForm {...props} />);
+			const interaction = userEvent.setup();
+			await interaction.click(combobox("Add tags..."));
+			await stageTag(interaction, "Project");
+			if (source === "unknown name") {
+				await stageTag(interaction, "Offsite");
+			}
+			await interaction.keyboard("{Escape}");
+			if (source === "live") {
+				fixture(api.tags.list, [
+					{
+						_creationTime: 0,
+						_id: workId,
+						createdAt: 0,
+						name: "pRoJeCt ",
+						userId,
+					},
+				]);
+				view.rerender(<ExpenseForm {...props} />);
+			} else {
+				mocks.create.mockRejectedValueOnce(
+					new ConvexError("TAG_NAME_CONFLICT")
+				);
+			}
+			await interaction.click(
+				screen.getByRole("button", { name: "Add Expense" })
+			);
+			await waitFor(() =>
+				expect(mocks.error).toHaveBeenCalledWith(
+					source === "unknown name"
+						? "A new tag already exists. Remove the new one, then choose it from the list."
+						: "“Project” already exists. Remove the new one, then choose it from the list."
+				)
+			);
+			if (source === "live") {
+				expect(mocks.create).not.toHaveBeenCalled();
+			}
+			expect(mocks.report).not.toHaveBeenCalled();
+			expect(
+				screen.getByRole("button", { name: "Remove tag Project" })
+			).toBeInTheDocument();
+		}
+	);
+
+	it("uses persisted tag IDs rather than resubmitting draft names when adding another", async () => {
+		const newId = "saved-project" as Id<"tags">;
+		mocks.create.mockResolvedValueOnce({ tagIds: [workId, newId] });
+		render(<ExpenseForm defaultValues={{ amount: 24, tagIds: [workId] }} />);
+		const interaction = userEvent.setup();
+		await interaction.click(combobox("1 tag selected"));
+		await stageTag(interaction, "Project");
+		await interaction.keyboard("{Escape}");
+		await interaction.click(
+			screen.getByRole("switch", { name: "Add another expense" })
 		);
 		await interaction.click(
-			screen.getByRole("option", { name: 'Create "New"' })
+			screen.getByRole("button", { name: "Add Expense" })
 		);
 		await waitFor(() =>
-			expect(mocks.error).toHaveBeenCalledWith("Failed to create tag")
+			expect(screen.getByLabelText("Amount")).toHaveValue("")
 		);
-		expect(mocks.report).toHaveBeenCalledWith(error, {
-			feature: "tags",
-			operation: "create",
+		expect(
+			screen.queryByText("New tags are saved with the expense.")
+		).not.toBeInTheDocument();
+		expect(combobox("2 tags selected")).toBeInTheDocument();
+		await enterAmount();
+		await interaction.click(
+			screen.getByRole("button", { name: "Add Expense" })
+		);
+		await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(2));
+		expect(mocks.create.mock.lastCall?.[0]).toMatchObject({
+			tagIds: [workId, newId],
 		});
-		expect(screen.getByPlaceholderText("Search or create tags...")).toHaveValue(
-			"New"
-		);
+		expect(mocks.create.mock.lastCall?.[0]).not.toHaveProperty("newTagNames");
 	});
 
 	it("keeps selections when adding another while clearing amount and note", async () => {

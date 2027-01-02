@@ -138,6 +138,9 @@ const DOMAIN_CODE_MAP: Record<string, CliDomainErrorCode> = {
 	EXPENSE_REVISION_CONFLICT: "EXPENSE_REVISION_CONFLICT",
 	EXPENSE_SEARCH_CURSOR_MISMATCH: "INVALID_INPUT",
 	EXPENSE_SEARCH_SCAN_LIMIT: "RESOURCE_LIMIT_EXCEEDED",
+	EXPENSE_SORT_ANCHOR_MISSING: "INVALID_INPUT",
+	EXPENSE_SORT_CURSOR_MISMATCH: "INVALID_INPUT",
+	EXPENSE_SORT_SCAN_LIMIT: "RESOURCE_LIMIT_EXCEEDED",
 	EXPENSE_TOTAL_OUT_OF_RANGE: "RESOURCE_LIMIT_EXCEEDED",
 	EXPENSE_TOTAL_SCAN_LIMIT: "RESOURCE_LIMIT_EXCEEDED",
 	IDEMPOTENCY_CONFLICT: "IDEMPOTENCY_CONFLICT",
@@ -195,6 +198,12 @@ const DOMAIN_MESSAGE_OVERRIDES: Record<string, string> = {
 		"Repeat the same expense search, filters, and page size or start without a cursor",
 	EXPENSE_SEARCH_SCAN_LIMIT:
 		"Could not scan this expense search window; narrow the date range",
+	EXPENSE_SORT_ANCHOR_MISSING:
+		"The last expense from the previous page no longer matches; start again without a cursor",
+	EXPENSE_SORT_CURSOR_MISMATCH:
+		"Use the same sort, filters, search, and page size, or start again without a cursor",
+	EXPENSE_SORT_SCAN_LIMIT:
+		"Too many expenses to sort within the scan limit; narrow the cycle or dates",
 	EXPENSE_TOTAL_OUT_OF_RANGE:
 		"The expense total exceeds the supported numeric range",
 	EXPENSE_TOTAL_SCAN_LIMIT:

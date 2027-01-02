@@ -7,6 +7,8 @@ import { getRevision } from "../domain/revisions";
 import { currencyForWrite, withoutSavedUnits } from "./currencyWrite";
 import { cycleDateSchema } from "./cycleContracts";
 import { resolveDate } from "./dates";
+import { omitEmptyInlineTags } from "./expenseInlineTagContracts";
+import { resolveInlineExpenseTags } from "./expenseInlineTagHelpers";
 import {
 	type ExpenseCreateInput,
 	type ExpenseCreateProposal,
@@ -50,18 +52,21 @@ export const knownExpenseWriteFailure = (
 };
 export const parseExpenseInput = (raw: unknown): ExpenseCreateInput => {
 	const parsed = prepareExpenseCreateSchema.safeParse(raw);
-	return parsed.success ? parsed.data : rejectExpenseWrite("INVALID_INPUT");
+	return parsed.success
+		? omitEmptyInlineTags(parsed.data)
+		: rejectExpenseWrite("INVALID_INPUT");
 };
 const owned = async <T extends TableNames>(
 	ctx: Context,
 	table: T,
 	value: string,
-	userId: Id<"users">
+	userId: Id<"users">,
+	missingCode: "RESOURCE_NOT_FOUND" | "REVISION_CONFLICT" = "RESOURCE_NOT_FOUND"
 ): Promise<Doc<T>> => {
 	const id = ctx.db.normalizeId(table, value);
 	const doc = id ? await ctx.db.get(id) : null;
 	if (!(doc && "userId" in doc) || doc.userId !== userId) {
-		return rejectExpenseWrite("RESOURCE_NOT_FOUND");
+		return rejectExpenseWrite(missingCode);
 	}
 	return doc;
 };
@@ -306,7 +311,8 @@ export const resolveExpenseCreate = async (
 	ctx: Context,
 	user: Doc<"users">,
 	input: ExpenseCreateInput,
-	preparedAt: number
+	preparedAt: number,
+	expectedNewNames?: readonly string[]
 ) => {
 	const date = resolveDate(input.date, user.timezone, preparedAt);
 	const cycle = await resolveCycle(ctx, user._id, input, date);
@@ -318,9 +324,23 @@ export const resolveExpenseCreate = async (
 		input,
 		date
 	);
+	const { newTagNames, tagIds } = await resolveInlineExpenseTags(
+		ctx,
+		user._id,
+		input.tagIds ?? [],
+		input.newTagNames,
+		expectedNewNames
+	);
 	const tags = await Promise.all(
-		(input.tagIds ?? []).map(
-			async (id) => await owned(ctx, "tags", id, user._id)
+		tagIds.map(
+			async (id) =>
+				await owned(
+					ctx,
+					"tags",
+					id,
+					user._id,
+					expectedNewNames ? "REVISION_CONFLICT" : "RESOURCE_NOT_FOUND"
+				)
 		)
 	);
 	const currency = currencyForWrite(user, input.currency);
@@ -348,6 +368,7 @@ export const resolveExpenseCreate = async (
 				}
 			: null,
 		date,
+		...(newTagNames.length ? { newTagNames } : {}),
 		note: input.note ?? null,
 		sources: {
 			account: sourceFor(!!account, input.accountId, "user_default"),

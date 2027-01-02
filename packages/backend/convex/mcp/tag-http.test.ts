@@ -4,6 +4,7 @@ import {
 } from "@modelcontextprotocol/client";
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import { modules } from "../test.setup";
 import { expenseDetailSchema } from "./expenseReadContracts";
@@ -12,7 +13,11 @@ import {
 	expenseWriteReceiptSchema,
 } from "./expenseWriteContracts";
 import { sha256 } from "./oauth";
-import { tagDetailSchema, tagPageSchema } from "./tagReadContracts";
+import {
+	tagDetailSchema,
+	tagPageSchema,
+	tagUsagePageSchema,
+} from "./tagReadContracts";
 import {
 	tagStatusReceiptSchema,
 	tagWriteBatchResultSchema,
@@ -136,13 +141,14 @@ const commit = async (client: Client, operationId: string) =>
 		).structuredContent
 	).results[0];
 describe("Phase 6 tag SDK integration", () => {
-	it("keeps tag gates independent and advertises all 41 implemented tools under their flags", async () => {
+	it("keeps tag gates independent and advertises all 43 implemented tools under their flags", async () => {
 		const f = await fixture(false, true);
 		const disabled = await f.connect("write");
 		try {
 			const names = (await disabled.listTools()).tools.map((tool) => tool.name);
 			expect(names).toContain("spendly_list_accounts");
 			expect(names).not.toContain("spendly_list_tags");
+			expect(names).not.toContain("spendly_tag_usage");
 		} finally {
 			await disabled.close();
 		}
@@ -157,9 +163,139 @@ describe("Phase 6 tag SDK integration", () => {
 		}
 		const all = await f.connect("write");
 		try {
-			expect((await all.listTools()).tools).toHaveLength(41);
+			expect((await all.listTools()).tools).toHaveLength(43);
 		} finally {
 			await all.close();
+		}
+	});
+	it("answers unused-tag questions through the SDK with complete counts", async () => {
+		const f = await fixture();
+		const client = await f.connect("read");
+		try {
+			const { tools } = await client.listTools();
+			const tool = tools.find(({ name }) => name === "spendly_tag_usage");
+			expect(tool).toMatchObject({
+				annotations: { destructiveHint: false, readOnlyHint: true },
+				outputSchema: { additionalProperties: false, type: "object" },
+			});
+			expect(tool?.outputSchema).not.toHaveProperty("oneOf");
+			const response = await client.callTool({
+				arguments: { usage: "unused" },
+				name: "spendly_tag_usage",
+			});
+			expect(response.isError).not.toBe(true);
+			expect(response.structuredContent).toEqual({
+				expenseLimit: 10_000,
+				expensesCounted: 1,
+				inUseCount: 1,
+				isDone: true,
+				matchedCount: 1,
+				nextCursor: null,
+				scope: "all_owned_expenses",
+				sort: "most_used",
+				status: "complete",
+				tagCount: 2,
+				tags: [{ expenseCount: 0, id: f.otherTagId, name: "Work" }],
+				unusedCount: 1,
+				usage: "unused",
+			});
+		} finally {
+			await client.close();
+		}
+	});
+	it.each([
+		{ label: "ASCII", letter: "a", pages: 1 },
+		{ label: "JSON-escaped", letter: "\u0001", pages: 2 },
+	])(
+		"pages 50 maximum-length $label names through the SDK within the byte bound",
+		async ({ letter, pages }) => {
+			const f = await fixture();
+			const ids = await f.t.run(async ({ db }) => {
+				await db.delete(f.tagId);
+				await db.delete(f.otherTagId);
+				await db.delete(f.expenseId);
+				const inserted: Id<"tags">[] = [];
+				for (let index = 0; index < 50; index += 1) {
+					inserted.push(
+						// biome-ignore lint/performance/noAwaitInLoops: Seed tied names in deterministic ID order.
+						await db.insert("tags", {
+							createdAt: index,
+							name: letter.repeat(200),
+							userId: f.userId,
+						})
+					);
+				}
+				return inserted;
+			});
+			const client = await f.connect("read");
+			try {
+				const seen: string[] = [];
+				let pageCount = 0;
+				let cursor: string | null = null;
+				do {
+					// biome-ignore lint/performance/noAwaitInLoops: Follow the prior page's cursor.
+					const response = await client.callTool({
+						arguments: { cursor, limit: 50, usage: "unused" },
+						name: "spendly_tag_usage",
+					});
+					expect(response.isError).not.toBe(true);
+					expect(
+						new TextEncoder().encode(JSON.stringify(response.structuredContent))
+							.byteLength
+					).toBeLessThanOrEqual(32_768);
+					const page = tagUsagePageSchema.parse(response.structuredContent);
+					expect(page.matchedCount).toBe(50);
+					const rows = page.tags ?? [];
+					expect(rows.length).toBeGreaterThan(0);
+					for (const tag of rows) {
+						expect(tag.name.length).toBe(200);
+						seen.push(tag.id);
+					}
+					cursor = page.nextCursor;
+					pageCount += 1;
+				} while (cursor !== null);
+				expect(seen).toEqual(ids);
+				expect(pageCount).toBe(pages);
+			} finally {
+				await client.close();
+			}
+		}
+	);
+	it("returns honest unknowns on byte overflow through the SDK", async () => {
+		const f = await fixture();
+		await f.t.run(async ({ db }) => {
+			const spentOn = "x".repeat(900_000);
+			for (let index = 0; index < 5; index += 1) {
+				// biome-ignore lint/performance/noAwaitInLoops: Seed enough rows to overflow the scan budget.
+				await db.insert("expenses", {
+					amount: 0,
+					createdAt: index,
+					date: "2026-03-01",
+					spentOn,
+					userId: f.userId,
+				});
+			}
+		});
+		const client = await f.connect("read");
+		try {
+			const response = await client.callTool({
+				arguments: { usage: "in_use" },
+				name: "spendly_tag_usage",
+			});
+			expect(response.isError).not.toBe(true);
+			expect(
+				tagUsagePageSchema.parse(response.structuredContent)
+			).toMatchObject({
+				expensesCounted: null,
+				inUseCount: null,
+				matchedCount: null,
+				nextCursor: null,
+				status: "expense_limit_reached",
+				tags: null,
+				unusedCount: null,
+			});
+		} finally {
+			await client.close();
 		}
 	});
 	it("reads user-wide usage without monetary currency and enforces write permission", async () => {

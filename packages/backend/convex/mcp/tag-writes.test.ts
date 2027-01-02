@@ -2,7 +2,10 @@ import { ConvexError } from "convex/values";
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
+import { api } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
+import { MAX_OWNED_TAGS } from "../domain/tagOperations";
+import { forEachSequential } from "../lib/async";
 import schema from "../schema";
 import { modules } from "../test.setup";
 import { commitIndividually } from "./batches";
@@ -25,14 +28,14 @@ import {
 	tagWriteReceiptSchema,
 	tagWriteResultSchema,
 } from "./tagWriteContracts";
-import { MAX_OWNED_TAGS, tagFingerprint } from "./tagWriteHelpers";
+import { tagFingerprint } from "./tagWriteHelpers";
 import { MAX_PENDING_TAG_OPERATIONS, tagWriteRefs } from "./tagWrites";
 
 const RESOURCE = "https://test-mcp.convex.site/mcp";
 const SHA256 = /^[a-f0-9]{64}$/u;
 type Command = z.input<typeof tagWriteCommandSchema>;
 const operationId = (index = 0) => index.toString().padStart(43, "a");
-const fixture = async () => {
+const fixture = async (transactionLimits = false) => {
 	for (const flag of [
 		"CYCLE_READS",
 		"EXPENSE_READS",
@@ -45,7 +48,7 @@ const fixture = async () => {
 	}
 	vi.stubEnv("SPENDLY_MCP_RESOURCE_URL", RESOURCE);
 	vi.stubEnv("SPENDLY_WEB_URL", "https://spendly.test");
-	const t = convexTest(schema, modules);
+	const t = convexTest({ modules, schema, transactionLimits });
 	const ids = await t.run(async (ctx) => {
 		const userId = await ctx.db.insert("users", {
 			clerkId: "owner",
@@ -503,15 +506,54 @@ describe("create and rename tags", () => {
 		const p = await f.prepare(f.create, 2);
 		expect(p.proposal.reused).toBe(true);
 	});
-	it("renames only the explicit ID, permits duplicate names and retains associations", async () => {
+	it("rejects a conflicting rename at prepare without saving an operation or audit", async () => {
 		const f = await fixture();
 		const before = await f.entities();
-		const p = await f.prepare(f.rename(" Work "));
+		await expect(f.prepare(f.rename(" wORK "))).rejects.toMatchObject({
+			data: { code: "INVALID_INPUT" },
+		});
+		expect(await f.entities()).toEqual(before);
+		expect(await f.records()).toEqual({ audits: [], operations: [] });
+	});
+	it("fails a prepared rename if a Web save claims the name, and replays the failure", async () => {
+		const f = await fixture();
+		const owner = f.t.withIdentity({ subject: "owner" });
+		await f.prepare(f.rename("Offsite"));
+		const claimedId = await owner.mutation(api.tags.create, {
+			name: " offSITE ",
+		});
+		const before = await f.entities();
+		const failed = await f.commit();
+		expect(failed).toMatchObject({
+			errorCode: "INVALID_INPUT",
+			result: null,
+			state: "failed",
+		});
+		expect(await f.entities()).toEqual(before);
+		const recorded = await f.records();
+		expect(recorded.audits.map(({ outcome }) => outcome)).toEqual([
+			"prepared",
+			"failed",
+		]);
+		await owner.mutation(api.tags.update, {
+			name: "Released",
+			tagId: claimedId,
+		});
+		expect(await f.commit()).toEqual(failed);
+		expect(await f.receipt()).toEqual(failed);
+		expect(await f.records()).toEqual(recorded);
+	});
+	it("renames only the explicit ID after an unrelated tag is added and retains associations", async () => {
+		const f = await fixture();
+		const p = await f.prepare(f.rename(" Private "));
+		await f.addTags(1);
+		const before = await f.entities();
 		expect(p.proposal).toMatchObject({
-			after: [{ id: f.tagId, name: "Work", revision: 2 }],
+			after: [{ id: f.tagId, name: "Private", revision: 2 }],
 			before: [{ id: f.tagId, name: " Travel " }],
 		});
-		expect(await f.commit()).toMatchObject({
+		const committed = await f.commit();
+		expect(committed).toMatchObject({
 			result: {
 				changed: true,
 				created: false,
@@ -519,9 +561,9 @@ describe("create and rename tags", () => {
 				reused: false,
 				revision: 2,
 			},
+			state: "committed",
 		});
 		const after = await f.entities();
-		expect(after.tags.filter((tag) => tag.name === "Work")).toHaveLength(2);
 		expect(after.tags.find((tag) => tag._id === f.otherTagId)).toEqual(
 			before.tags.find((tag) => tag._id === f.otherTagId)
 		);
@@ -529,13 +571,23 @@ describe("create and rename tags", () => {
 		expect(after.tags.find((tag) => tag._id === f.tagId)).toMatchObject({
 			createdSource: "web",
 			lastModifiedSource: "mcp",
+			name: "Private",
 			revision: 2,
 		});
+		await f.t.withIdentity({ subject: "owner" }).mutation(api.tags.update, {
+			name: "Later",
+			tagId: f.tagId,
+		});
+		expect(await f.commit()).toEqual(committed);
+		expect(await f.t.run((ctx) => ctx.db.get(f.tagId))).toMatchObject({
+			name: "Later",
+		});
 	});
-	it("identical rename is a true no-op; an explicit trimmed spelling change is approved", async () => {
+	it("retains a true no-op and allows own-case fixes beside an old duplicate", async () => {
 		const f = await fixture();
 		await f.t.run(async (ctx) => {
 			await ctx.db.patch(f.tagId, { name: "Travel" });
+			await ctx.db.patch(f.otherTagId, { name: " tRAVEL " });
 		});
 		const before = await f.entities();
 		await f.prepare(f.rename(" Travel "));
@@ -547,6 +599,249 @@ describe("create and rename tags", () => {
 		expect(await f.commit(1)).toMatchObject({
 			result: { changed: true, revision: 2 },
 		});
+	});
+	it.each(["free", "taken", "finished"] as const)(
+		"recovers a pre-fix rename row with a %s name without changing the stored format",
+		async (scenario) => {
+			const f = await fixture();
+			const name = scenario === "free" ? "Offsite" : "Work";
+			const input = f.rename(name);
+			const result = {
+				changed: true,
+				created: false,
+				entityId: f.tagId,
+				entityKind: "tag",
+				reused: false,
+				revision: 2,
+				source: "mcp",
+			} as const;
+			const proposal = {
+				after: [{ id: f.tagId, name, revision: 2 }],
+				afterRevision: 2,
+				before: [{ id: f.tagId, name: " Travel ", revision: 1 }],
+				beforeRevision: 1,
+				changed: true,
+				created: false,
+				expenseId: null,
+				notice:
+					"Metadata only: no financial effects or expense creation. Create matches trimmed case-insensitive names: reuse returns a unique existing tag unchanged; error rejects any match; ambiguous matches are rejected. Rename never merges tags or changes associations. Assignment uses existing owned IDs only. Create/reuse persists separately from any later expense creation; failure or cancellation of that expense does not undo this tag.",
+				operation: input.operation,
+				reused: false,
+				tagId: f.tagId,
+			} satisfies Doc<"mcp_tag_operations">["proposal"];
+			const createdAt = Date.now();
+			await f.t.run(async (ctx) => {
+				const tag = await ctx.db.get(f.tagId);
+				const user = await ctx.db.get(f.userId);
+				if (!(tag && user)) {
+					throw new Error("Missing stored rename fixture");
+				}
+				// Before the fix, the only rename dependency was the full target tag.
+				const record = {
+					connectionId: f.connectionId,
+					createdAt,
+					expiresAt: createdAt + OPERATION_RETENTION_MS,
+					fingerprint: await tagFingerprint([tag]),
+					input,
+					operationId: operationId(),
+					profileFingerprint: await tagFingerprint(user),
+					proposal,
+					userId: f.userId,
+				};
+				const preparedFingerprint = await tagFingerprint(record);
+				if (scenario === "finished") {
+					await ctx.db.patch(f.tagId, {
+						lastModifiedSource: "mcp",
+						name,
+						revision: 2,
+					});
+					await ctx.db.insert("mcp_tag_operations", {
+						...record,
+						committedAt: createdAt,
+						preparedFingerprint,
+						result,
+						state: "committed",
+					});
+				} else {
+					await ctx.db.insert("mcp_tag_operations", {
+						...record,
+						preparedFingerprint,
+						result: null,
+						state: "prepared",
+					});
+				}
+			});
+			const before = await f.entities();
+			const receipt = await f.commit();
+			expect(receipt).toMatchObject(
+				scenario === "taken"
+					? {
+							errorCode: "INVALID_INPUT",
+							proposal,
+							result: null,
+							state: "failed",
+						}
+					: { errorCode: null, proposal, result, state: "committed" }
+			);
+			const after = await f.entities();
+			if (scenario === "free") {
+				expect(after.tags.find((tag) => tag._id === f.tagId)).toMatchObject({
+					name,
+					revision: 2,
+				});
+				expect({ ...after, tags: before.tags }).toEqual(before);
+			} else {
+				expect(after).toEqual(before);
+			}
+			const records = await f.records();
+			expect(records.audits.map(({ outcome }) => outcome)).toEqual(
+				scenario === "finished"
+					? []
+					: [scenario === "free" ? "committed" : "failed"]
+			);
+			expect(await f.receipt()).toEqual(receipt);
+			expect(await f.commit()).toEqual(receipt);
+			expect(await f.records()).toEqual(records);
+		}
+	);
+
+	it("scans beyond 1,000 tags through the last row and leaves saves untouched above Convex's read limit", {
+		timeout: 30_000,
+	}, async () => {
+		const f = await fixture(true);
+		const owner = f.t.withIdentity({ subject: "owner" });
+		await f.addTags(1000);
+
+		const lastName = " tAG999 ";
+		const initial = await f.entities();
+		const conflict = { data: "TAG_NAME_CONFLICT" };
+		await expect(
+			owner.mutation(api.tags.create, { name: lastName })
+		).rejects.toMatchObject(conflict);
+		expect(await f.entities()).toEqual(initial);
+		await expect(
+			owner.mutation(api.tags.update, { name: lastName, tagId: f.otherTagId })
+		).rejects.toMatchObject(conflict);
+		expect(await f.entities()).toEqual(initial);
+		await expect(f.prepare(f.rename(lastName))).rejects.toMatchObject({
+			data: { code: "INVALID_INPUT" },
+		});
+		expect(await f.entities()).toEqual(initial);
+
+		const webId = await owner.mutation(api.tags.create, { name: "Web create" });
+		expect(
+			await owner.mutation(api.tags.update, {
+				name: "Web rename",
+				tagId: webId,
+			})
+		).toMatchObject({ name: "Web rename" });
+		const mcpName = "x".repeat(120);
+		await f.prepare(f.rename(mcpName));
+		expect(await f.commit()).toMatchObject({ state: "committed" });
+		expect(await f.t.run((ctx) => ctx.db.get(f.tagId))).toMatchObject({
+			name: mcpName,
+			revision: 2,
+		});
+
+		await forEachSequential(
+			Array.from({ length: 30 }, (_, index) => index),
+			async (index) => {
+				await f.addTags(1000, `Batch${index}-`);
+			}
+		);
+		await f.addTags(900, "Near limit");
+		expect(
+			await owner.mutation(api.tags.update, {
+				name: "Near limit",
+				tagId: webId,
+			})
+		).toMatchObject({ name: "Near limit" });
+		expect(await f.prepare(f.rename("MCP overflow", 2), 1)).toMatchObject({
+			state: "prepared",
+		});
+
+		await f.addTags(200, "Overflow");
+		const readState = () =>
+			f.t.run(async (ctx) => ({
+				account: await ctx.db.get(f.accountId),
+				expense: await ctx.db.get(f.expenseId),
+				ledger: await ctx.db.query("account_transactions").collect(),
+				tag: await ctx.db.get(f.tagId),
+				webTag: await ctx.db.get(webId),
+			}));
+		const before = await readState();
+		const records = await f.records();
+		const readLimit =
+			"Scanned too many documents in a single function execution (limit: 32000)";
+		await expect(
+			owner.mutation(api.tags.update, { name: "Web overflow", tagId: webId })
+		).rejects.toThrow(readLimit);
+		expect(await readState()).toEqual(before);
+		await expect(f.prepare(f.rename("MCP overflow", 2), 2)).rejects.toThrow(
+			readLimit
+		);
+		expect(await readState()).toEqual(before);
+		expect(await f.records()).toEqual(records);
+		await expect(f.commit(1)).rejects.toThrow(readLimit);
+		expect(await readState()).toEqual(before);
+		expect(await f.records()).toEqual(records);
+	});
+
+	it("lets only one overlapping Web, CLI, or MCP create/rename claim a name in serialized test transactions", async () => {
+		const f = await fixture();
+		const owner = f.t.withIdentity({ subject: "owner" });
+		const cli = api.cli.v1.resources;
+		const cliTag = await owner.mutation(api.tags.create, {
+			name: "CLI original",
+		});
+		const cliRename = { name: " Claimed ", tagId: cliTag };
+		const { editSnapshot } = await owner.query(cli.previewTagRename, cliRename);
+		await f.prepare(f.rename("Claimed"));
+
+		// convex-test serializes these overlapping calls; this does not exercise real OCC retries.
+		const [results, receipt] = await Promise.all([
+			Promise.allSettled([
+				owner.mutation(api.tags.create, { name: " Claimed " }),
+				owner.mutation(api.tags.update, {
+					name: "CLAIMED",
+					tagId: f.otherTagId,
+				}),
+				owner.mutation(cli.createTag, {
+					idempotencyKey: "competing-create",
+					name: "claimed",
+				}),
+				owner.mutation(cli.renameTag, {
+					...cliRename,
+					expectedEditSnapshot: editSnapshot,
+					idempotencyKey: "competing-rename",
+				}),
+			]),
+			f.commit(),
+		]);
+		if (receipt.state !== "committed") {
+			expect(receipt).toMatchObject({
+				errorCode: "INVALID_INPUT",
+				state: "failed",
+			});
+		}
+		expect(results.filter(({ status }) => status === "fulfilled")).toHaveLength(
+			receipt.state === "committed" ? 0 : 1
+		);
+		for (const [index, result] of results.entries()) {
+			if (result.status === "rejected") {
+				expect(result).toMatchObject({
+					reason: {
+						data:
+							index < 2 ? "TAG_NAME_CONFLICT" : { code: "TAG_NAME_CONFLICT" },
+					},
+				});
+			}
+		}
+		expect(
+			(await owner.query(api.tags.list, {})).filter(
+				(tag) => tag.name.trim().toLowerCase() === "claimed"
+			)
+		).toHaveLength(1);
 	});
 });
 

@@ -1,8 +1,10 @@
 import { makeFunctionReference } from "convex/server";
 import { convexTest } from "convex-test";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+// biome-ignore lint/performance/noNamespaceImport: Spy on the actual shared commit exports.
+import * as expenseOperations from "./domain/expenseOperations";
 import schema from "./schema";
 import { modules } from "./test.setup";
 
@@ -401,3 +403,125 @@ it("moves an expense across an exclusive cycle boundary while clearing its old c
 	expect(moved.categoryId).toBeUndefined();
 	expect(await client.query(api.accounts.listTransactions, {})).toEqual([]);
 });
+
+const inlineFixture = async () => {
+	const { client, expense, test } = await fixture();
+	const accountType = await client.mutation(api.accountTypes.create, {
+		balanceNature: "asset",
+		name: "Wallet type",
+	});
+	const account = await client.mutation(api.accounts.create, {
+		accountTypeId: accountType._id,
+		name: "Wallet",
+		startingBalance: 100,
+	});
+	const existingTag = await client.mutation(api.tags.create, { name: "Work" });
+	const snapshot = async () =>
+		await test.run(async ({ db }) => ({
+			account: await db.get(account._id),
+			expenses: await db.query("expenses").collect(),
+			ledger: await db.query("account_transactions").collect(),
+			tags: await db.query("tags").collect(),
+		}));
+	return { account, client, existingTag, expense, snapshot, test };
+};
+
+it("creates and edits an expense with new tags ordered after existing IDs", async () => {
+	const { account, client, existingTag, snapshot, test } =
+		await inlineFixture();
+	const other = test.withIdentity({ subject: "foreign-tag-owner" });
+	await other.mutation(api.users.create, { email: "other@example.test" });
+	const foreignTag = await other.mutation(api.tags.create, {
+		name: " pRoJeCt ",
+	});
+	const created = await client.mutation(api.expenses.create, {
+		accountId: account._id,
+		amount: 14,
+		date: "2026-01-15",
+		newTagNames: ["  Project  "],
+		tagIds: [existingTag],
+	});
+	const project = created.tagIds?.[1];
+	expect(project).toBeDefined();
+	expect(project).not.toBe(foreignTag);
+	expect(created.tagIds).toEqual([existingTag, project]);
+	const { ledger } = await snapshot();
+	const updated = await client.mutation(api.expenses.update, {
+		id: created._id,
+		newTagNames: ["Offsite"],
+	});
+	expect(updated.tagIds?.slice(0, 2)).toEqual([existingTag, project]);
+	expect(updated.tagIds).toHaveLength(3);
+	const replaced = await client.mutation(api.expenses.update, {
+		id: created._id,
+		newTagNames: ["Client"],
+		tagIds: [existingTag],
+	});
+	expect(replaced.tagIds).toHaveLength(2);
+	expect(
+		await client.query(api.expenses.get, { expenseId: created._id })
+	).toMatchObject({ tagNames: ["Work", "Client"] });
+	expect((await snapshot()).ledger).toEqual(ledger);
+	expect((await snapshot()).account?.currentBalance).toBe(86);
+});
+
+it.each(["create", "edit"] as const)(
+	"rolls back inline tags and all expense effects on invalid %s attempts",
+	async (mode) => {
+		const { account, client, expense, snapshot } = await inlineFixture();
+		const save = async (newTagNames: string[]) =>
+			mode === "create"
+				? await client.mutation(api.expenses.create, {
+						accountId: account._id,
+						amount: 40,
+						date: "2026-01-15",
+						newTagNames,
+					})
+				: await client.mutation(api.expenses.update, {
+						accountId: account._id,
+						amount: 40,
+						id: expense._id,
+						newTagNames,
+					});
+		const before = await snapshot();
+		await expect(save(["Project", " wOrK "])).rejects.toThrow(
+			"TAG_NAME_CONFLICT"
+		);
+		await expect(save(["Project", "pROject"])).rejects.toThrow(
+			"TAG_NAME_CONFLICT"
+		);
+		await expect(save(["Project", "\u0007bad"])).rejects.toThrow(
+			"INVALID_TAG_NAME"
+		);
+		await expect(save(["a".repeat(101)])).rejects.toThrow("INVALID_TAG_NAME");
+		await expect(
+			save(Array.from({ length: 21 }, (_, i) => `Tag ${i}`))
+		).rejects.toThrow("INVALID_TAG_NAME");
+		expect(await snapshot()).toEqual(before);
+
+		const create = expenseOperations.commitExpenseCreate;
+		const update = expenseOperations.commitExpenseUpdate;
+		const lateFailure =
+			mode === "create"
+				? vi
+						.spyOn(expenseOperations, "commitExpenseCreate")
+						.mockImplementationOnce(async (...args) => {
+							await create(...args);
+							throw new Error("Synthetic late expense failure");
+						})
+				: vi
+						.spyOn(expenseOperations, "commitExpenseUpdate")
+						.mockImplementationOnce(async (...args) => {
+							await update(...args);
+							throw new Error("Synthetic late expense failure");
+						});
+		try {
+			await expect(save(["Project"])).rejects.toThrow(
+				"Synthetic late expense failure"
+			);
+		} finally {
+			lateFailure.mockRestore();
+		}
+		expect(await snapshot()).toEqual(before);
+	}
+);

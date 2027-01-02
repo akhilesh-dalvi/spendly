@@ -1,8 +1,9 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { nextRevision } from "./domain/revisions";
-import { insertOwnedTag } from "./domain/tagOperations";
+import { tagNameKey } from "./domain/tagNames";
+import { hasOwnedTagNameKey, insertOwnedTag } from "./domain/tagOperations";
 import { getCurrentUser } from "./helpers";
 import { forEachSequential } from "./lib/async";
 
@@ -54,14 +55,8 @@ export const create = mutation({
 	handler: async (ctx, args) => {
 		const user = await getCurrentUser(ctx);
 
-		const existing = await ctx.db
-			.query("tags")
-			.withIndex("by_userId", (q) => q.eq("userId", user._id))
-			.filter((q) => q.eq(q.field("name"), args.name))
-			.first();
-
-		if (existing) {
-			return existing._id;
+		if (await hasOwnedTagNameKey(ctx, user._id, tagNameKey(args.name))) {
+			throw new ConvexError("TAG_NAME_CONFLICT");
 		}
 
 		return await insertOwnedTag(ctx, user._id, args.name);
@@ -79,6 +74,18 @@ export const update = mutation({
 
 		if (!tag || tag.userId !== user._id) {
 			throw new Error("Tag not found");
+		}
+
+		if (args.name === tag.name) {
+			return tag;
+		}
+
+		const key = tagNameKey(args.name);
+		if (
+			key !== tagNameKey(tag.name) &&
+			(await hasOwnedTagNameKey(ctx, user._id, key))
+		) {
+			throw new ConvexError("TAG_NAME_CONFLICT");
 		}
 
 		await ctx.db.patch(args.tagId, { name: args.name });

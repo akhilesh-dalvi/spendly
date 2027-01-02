@@ -357,7 +357,7 @@ for (const label of HOST_LABELS) {
 			}
 		});
 
-		it("refreshes flag-dependent metadata and the bounded 57-tool catalog without upgrading grants", async () => {
+		it("refreshes flag-dependent metadata and the bounded 59-tool catalog without upgrading grants", async () => {
 			const { t, createUser, grant, connect, call } = fixture(label);
 			await createUser();
 			const read = await grant();
@@ -369,7 +369,7 @@ for (const label of HOST_LABELS) {
 					vi.stubEnv(`SPENDLY_MCP_${feature}_ENABLED`, "true");
 				}
 				const { tools } = await client.listTools();
-				expect(tools).toHaveLength(57);
+				expect(tools).toHaveLength(59);
 				for (const tool of tools) {
 					expect(typeof tool.title).toBe("string");
 					expect(tool.title?.trim().length).toBeGreaterThan(0);
@@ -378,7 +378,7 @@ for (const label of HOST_LABELS) {
 							typeof tool.annotations?.destructiveHint === "boolean"
 					).toBe(true);
 				}
-				expect(new Set(tools.map((tool) => tool.name)).size).toBe(57);
+				expect(new Set(tools.map((tool) => tool.name)).size).toBe(tools.length);
 				expect(tools.map((tool) => tool.name)).toContain(
 					"spendly_prepare_high_impact_operation"
 				);

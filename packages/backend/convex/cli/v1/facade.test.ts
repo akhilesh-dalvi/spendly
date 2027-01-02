@@ -1,5 +1,6 @@
 // biome-ignore-all lint/style/useFilenamingConvention: Convex module filenames use camelCase.
 
+import type { FunctionArgs } from "convex/server";
 import { convexTest } from "convex-test";
 import { describe, expect, it, vi } from "vitest";
 import { api, internal } from "../../_generated/api";
@@ -10,6 +11,7 @@ import { modules } from "../../test.setup";
 // biome-ignore lint/performance/noNamespaceImport: Spy on the presenter to inject a post-write failure.
 import * as presenters from "./presenters";
 
+const CURSOR_SCOPE = /^[a-f0-9]{64}$/u;
 const createBackendTest = () => convexTest(schema, modules);
 type BackendTest = ReturnType<typeof createBackendTest>;
 
@@ -1916,6 +1918,11 @@ describe("cli/v1 facade", () => {
 		if (!cursor) {
 			throw new Error("Expected a search cursor");
 		}
+		expect(
+			cursor.startsWith(
+				"expense-search-v1:8bbd2f96ca837fa7e996f72b42dc81756153877143074a54c9acfa0fab8897dc:"
+			)
+		).toBe(true);
 		expect(cursor.toLowerCase()).not.toContain("rail pass");
 		await expectCliError(
 			owner.client.query(api.cli.v1.expenses.search, {
@@ -1990,49 +1997,53 @@ describe("cli/v1 facade", () => {
 		).toEqual(new Set(expectedIds));
 	});
 
-	it("retries an oversized search window without skipping its first or last match", async () => {
-		const test = createBackendTest();
-		const owner = await createAuthenticatedUser(test, "search-byte-limit");
-		const expected = await test.run(async ({ db }) => {
-			const row = { amount: 48, createdAt: 1, userId: owner.userId };
-			const newest = await db.insert("expenses", {
-				...row,
-				date: "2026-09-30",
-				spentOn: "Rail pass",
-			});
-			await forEachSequential([1, 2, 3, 4, 5], async (createdAt) => {
-				await db.insert("expenses", {
+	it.each([undefined, "oldest"] as const)(
+		"retries an oversized search window without skipping matches (sort: %s)",
+		async (sort) => {
+			const test = createBackendTest();
+			const owner = await createAuthenticatedUser(test, "search-byte-limit");
+			const expected = await test.run(async ({ db }) => {
+				const row = { amount: 48, createdAt: 1, userId: owner.userId };
+				const newest = await db.insert("expenses", {
 					...row,
-					createdAt,
-					date: "2026-09-15",
-					spentOn: "x".repeat(450_000),
+					date: "2026-09-30",
+					spentOn: "Rail pass",
 				});
+				await forEachSequential([1, 2, 3, 4, 5], async (createdAt) => {
+					await db.insert("expenses", {
+						...row,
+						createdAt,
+						date: "2026-09-15",
+						spentOn: "x".repeat(450_000),
+					});
+				});
+				const oldest = await db.insert("expenses", {
+					...row,
+					date: "2026-09-01",
+					spentOn: "Rail pass",
+				});
+				return [newest, oldest];
 			});
-			const oldest = await db.insert("expenses", {
-				...row,
-				date: "2026-09-01",
-				spentOn: "Rail pass",
+			const read = async (cursor?: string) =>
+				await owner.client.query(api.cli.v1.expenses.search, {
+					cursor,
+					limit: 8,
+					search: "rail pass",
+					sort,
+				});
+			let page = await read();
+			expect(page).toMatchObject({ hasMore: true, items: [] });
+			const seen: string[] = [];
+			await forEachSequential([1, 2, 3, 4], async () => {
+				if (page.nextCursor) {
+					page = await read(page.nextCursor);
+					seen.push(...page.items.map((expense) => expense.id));
+				}
 			});
-			return [newest, oldest];
-		});
-		const read = async (cursor?: string) =>
-			await owner.client.query(api.cli.v1.expenses.search, {
-				cursor,
-				limit: 8,
-				search: "rail pass",
-			});
-		let page = await read();
-		expect(page).toMatchObject({ hasMore: true, items: [] });
-		const seen: string[] = [];
-		await forEachSequential([1, 2, 3, 4], async () => {
-			if (page.nextCursor) {
-				page = await read(page.nextCursor);
-				seen.push(...page.items.map((expense) => expense.id));
-			}
-		});
-		expect(seen).toEqual(expected);
-		expect(page.hasMore).toBe(false);
-	});
+			expect(seen).toEqual(sort ? [...expected].reverse() : expected);
+			expect(page.hasMore).toBe(false);
+		}
+	);
 
 	it("matches real displayed dates, category and archived account names but not placeholders or amounts", async () => {
 		const test = createBackendTest();
@@ -2279,6 +2290,544 @@ describe("cli/v1 facade", () => {
 			owner.client.query(api.cli.v1.expenses.totals, { tagIds: [tag] }),
 			"RESOURCE_LIMIT_EXCEEDED"
 		);
+	});
+
+	it.each([false, true])(
+		"walks every expense sort across pages (search: %s)",
+		async (searching) => {
+			const test = createBackendTest();
+			const owner = await createAuthenticatedUser(test, "sort-walk");
+			const cycle = await owner.client.mutation(api.cycles.create, {
+				endDate: "2026-10-01",
+				name: "September",
+				startDate: "2026-09-01",
+			});
+			if (!cycle) {
+				throw new Error("Expected a cycle");
+			}
+			const category = await owner.client.mutation(api.categories.create, {
+				cycleId: cycle._id,
+				name: "Rail travel",
+			});
+			const account = await createAccount(owner.client, owner.accountType._id, {
+				key: "sorted-rail-card",
+				name: "Rail card",
+				startingBalance: 0,
+			});
+			const [
+				biggest,
+				oldTie,
+				earlyTie,
+				idTieA,
+				idTieB,
+				smallest,
+				nearSmallest,
+				unrelated,
+			] = await test.run(async ({ db }) => {
+				const common = {
+					createdAt: 1,
+					spentOn: "Rail pass",
+					userId: owner.userId,
+				};
+				const amounts = { amount: 7.81, date: "2026-09-20" };
+				const rows = [
+					{ amount: 987_654.321, date: "2026-09-01" },
+					{ ...amounts, createdAt: 12, date: "2026-09-10" },
+					amounts,
+					{
+						...amounts,
+						categoryId: category?._id,
+						createdAt: 2,
+						spentOn: "Ticket",
+					},
+					{ ...amounts, accountId: account.id, createdAt: 2, spentOn: "Fare" },
+					{ amount: -2.001, date: "2026-09-21" },
+					{ amount: -2.0009, currencySnapshot: "USD", date: "2026-09-30" },
+					{ amount: 8, date: "2026-09-28", spentOn: "Book" },
+					{ amount: 1_000_000, date: "2026-08-31" },
+					{ amount: -1_000_000, date: "2026-10-01" },
+				];
+				const ids: Id<"expenses">[] = [];
+				await forEachSequential(rows, async (row) => {
+					ids.push(await db.insert("expenses", { ...common, ...row }));
+				});
+				return ids;
+			});
+			const orders = {
+				highest: [
+					biggest,
+					unrelated,
+					idTieA,
+					idTieB,
+					earlyTie,
+					oldTie,
+					nearSmallest,
+					smallest,
+				],
+				lowest: [
+					smallest,
+					nearSmallest,
+					idTieA,
+					idTieB,
+					earlyTie,
+					oldTie,
+					unrelated,
+					biggest,
+				],
+				newest: [
+					nearSmallest,
+					unrelated,
+					smallest,
+					idTieB,
+					idTieA,
+					earlyTie,
+					oldTie,
+					biggest,
+				],
+				oldest: [
+					biggest,
+					oldTie,
+					earlyTie,
+					idTieA,
+					idTieB,
+					smallest,
+					unrelated,
+					nearSmallest,
+				],
+			} as const;
+			await forEachSequential(
+				["newest", "oldest", "highest", "lowest"] as const,
+				async (order) => {
+					const args = {
+						from: "2026-09-01",
+						limit: 2,
+						sort: order === "newest" ? undefined : order,
+						to: "2026-09-30",
+					};
+					const read = (cursor?: string) =>
+						searching
+							? owner.client.query(api.cli.v1.expenses.search, {
+									...args,
+									cursor,
+									search: "  RAIL ",
+								})
+							: owner.client.query(api.cli.v1.expenses.list, {
+									...args,
+									cursor,
+								});
+					const seen: string[] = [];
+					let page = await read();
+					for (let step = 0; step < 5; step += 1) {
+						seen.push(...page.items.map(({ id }) => id));
+						expect(page.hasMore).toBe(page.nextCursor !== null);
+						if (!page.nextCursor) {
+							break;
+						}
+						expect(page.nextCursor.toLowerCase()).not.toContain("rail");
+						if (order === "highest" || order === "lowest") {
+							const lastIndex = seen.length - 1;
+							expect(page.nextCursor.split(":")).toEqual([
+								"expense-sort-v1",
+								expect.stringMatching(CURSOR_SCOPE),
+								seen[lastIndex],
+							]);
+						}
+						// biome-ignore lint/performance/noAwaitInLoops: Each page requires the previous cursor.
+						page = await read(page.nextCursor);
+					}
+					expect(page.nextCursor).toBeNull();
+					expect(seen).toEqual(
+						searching
+							? orders[order].filter((id) => id !== unrelated)
+							: orders[order]
+					);
+				}
+			);
+		}
+	);
+
+	it("sorts only matches for combined filters and never returns another user's cycle rows", async () => {
+		const test = createBackendTest();
+		const owner = await createAuthenticatedUser(test, "sort-filters");
+		const other = await createAuthenticatedUser(test, "sort-foreign-cycle");
+		const cycle = await owner.client.mutation(api.cycles.create, {
+			endDate: "2026-10-01",
+			name: "September",
+			startDate: "2026-09-01",
+		});
+		if (!cycle) {
+			throw new Error("Expected a cycle");
+		}
+		const category = await owner.client.mutation(api.categories.create, {
+			cycleId: cycle._id,
+			name: "Transport",
+		});
+		if (!category) {
+			throw new Error("Expected a category");
+		}
+		const account = await createAccount(owner.client, owner.accountType._id, {
+			key: "sorted-filter-card",
+			name: "Metro card",
+			startingBalance: 0,
+		});
+		const work = await owner.client.mutation(api.tags.create, { name: "Work" });
+		const travel = await owner.client.mutation(api.tags.create, {
+			name: "Travel",
+		});
+		const tagIds = [work, travel];
+		const [assigned, unassigned] = await test.run(async ({ db }) => {
+			const row = {
+				amount: 20,
+				createdAt: 1,
+				date: "2026-09-01",
+				tagIds,
+				userId: owner.userId,
+			};
+			const cycleRow = { ...row, cycleId: cycle._id };
+			const assignedRow = {
+				...cycleRow,
+				accountId: account.id,
+				categoryId: category._id,
+			};
+			const matches = [
+				await db.insert("expenses", assignedRow),
+				await db.insert("expenses", cycleRow),
+			];
+			await db.insert("expenses", {
+				...assignedRow,
+				amount: 21,
+				tagIds: [work],
+			});
+			await db.insert("expenses", {
+				...assignedRow,
+				amount: 22,
+				date: "2026-08-31",
+			});
+			await db.insert("expenses", {
+				...assignedRow,
+				amount: 23,
+				userId: other.userId,
+			});
+			await db.insert("expenses", {
+				...cycleRow,
+				accountId: account.id,
+				amount: 1,
+			});
+			await db.insert("expenses", {
+				...cycleRow,
+				amount: 2,
+				categoryId: category._id,
+			});
+			await forEachSequential(Array.from({ length: 501 }), async () => {
+				await db.insert("expenses", { ...row, amount: 100 });
+			});
+			return matches;
+		});
+		const filters = { cycleId: cycle._id, from: "2026-09-01", tagIds };
+		const highest = await owner.client.query(api.cli.v1.expenses.search, {
+			...filters,
+			accountId: account.id,
+			categoryId: category._id,
+			search: "metro",
+			sort: "highest",
+		});
+		expect(highest.items.map(({ id }) => id)).toEqual([assigned]);
+		const lowest = await owner.client.query(api.cli.v1.expenses.list, {
+			...filters,
+			sort: "lowest",
+			unassigned: true,
+			uncategorized: true,
+		});
+		expect(lowest.items.map(({ id }) => id)).toEqual([unassigned]);
+		const readOldest = (cursor?: string) =>
+			owner.client.query(api.cli.v1.expenses.list, {
+				...filters,
+				cursor,
+				limit: 1,
+				sort: "oldest",
+				unassigned: true,
+				uncategorized: true,
+			});
+		const empty = await readOldest();
+		expect(empty).toEqual({
+			hasMore: true,
+			items: [],
+			nextCursor: expect.any(String),
+		});
+		expect(
+			(await readOldest(empty.nextCursor ?? undefined)).items.map(
+				({ id }) => id
+			)
+		).toEqual([unassigned]);
+	});
+
+	it.each([false, true])(
+		"limits amount-sort candidates before filtering (search: %s)",
+		async (searching) => {
+			const test = createBackendTest();
+			const owner = await createAuthenticatedUser(test, "sort-cap");
+			const cycle = await owner.client.mutation(api.cycles.create, {
+				endDate: "2026-10-01",
+				name: "September",
+				startDate: "2026-09-01",
+			});
+			if (!cycle) {
+				throw new Error("Expected a cycle");
+			}
+			const tag = await owner.client.mutation(api.tags.create, {
+				name: "Sparse",
+			});
+			await test.run(async ({ db }) => {
+				await forEachSequential(
+					Array.from({ length: 501 }, (_, i) => i),
+					async (i) => {
+						await db.insert("expenses", {
+							amount: 20,
+							createdAt: i,
+							cycleId: cycle._id,
+							date: i < 500 ? "2026-09-01" : "2026-09-02",
+							spentOn: "Test",
+							tagIds: i === 2 ? [tag] : undefined,
+							userId: owner.userId,
+						});
+					}
+				);
+			});
+			const args = {
+				cycleId: cycle._id,
+				from: "2026-09-01",
+				sort: "highest" as const,
+				tagIds: [tag],
+			};
+			const read = (to?: string) =>
+				searching
+					? owner.client.query(api.cli.v1.expenses.search, {
+							...args,
+							search: "test",
+							to,
+						})
+					: owner.client.query(api.cli.v1.expenses.list, { ...args, to });
+			expect(await read("2026-09-01")).toEqual({
+				hasMore: false,
+				items: [expect.objectContaining({ amount: 20 })],
+				nextCursor: null,
+			});
+			await expect(read()).rejects.toMatchObject({
+				data: {
+					code: "RESOURCE_LIMIT_EXCEEDED",
+					message: expect.stringContaining("narrow the cycle or dates"),
+				},
+			});
+		}
+	);
+
+	it("refuses amount sorting when a complete scan would exceed the byte budget", async () => {
+		const test = createBackendTest();
+		const owner = await createAuthenticatedUser(test, "sort-byte-limit");
+		await test.run(async ({ db }) => {
+			await forEachSequential([1, 2, 3], async (createdAt) => {
+				await db.insert("expenses", {
+					amount: 10,
+					createdAt,
+					date: "2026-09-01",
+					spentOn: "x".repeat(400_000),
+					userId: owner.userId,
+				});
+			});
+		});
+		await expectCliError(
+			owner.client.query(api.cli.v1.expenses.list, { sort: "lowest" }),
+			"RESOURCE_LIMIT_EXCEEDED"
+		);
+		await expectCliError(
+			owner.client.query(api.cli.v1.expenses.search, {
+				search: "no match",
+				sort: "highest",
+			}),
+			"RESOURCE_LIMIT_EXCEEDED"
+		);
+	});
+
+	it.each(["oldest", "highest", "lowest"] as const)(
+		"binds the %s cursor to the exact continuation options",
+		async (sort) => {
+			const test = createBackendTest();
+			const owner = await createAuthenticatedUser(test, "sort-cursor");
+			const other = await createAuthenticatedUser(test, "sort-cursor-other");
+			const cycle = await owner.client.mutation(api.cycles.create, {
+				endDate: "2026-10-01",
+				name: "September",
+				startDate: "2026-09-01",
+			});
+			if (!cycle) {
+				throw new Error("Expected a cycle");
+			}
+			const category = await owner.client.mutation(api.categories.create, {
+				cycleId: cycle._id,
+				name: "Transport",
+			});
+			if (!category) {
+				throw new Error("Expected a category");
+			}
+			const account = await createAccount(owner.client, owner.accountType._id, {
+				key: "cursor-test-account",
+				name: "Rail card",
+				startingBalance: 0,
+			});
+			const first = await owner.client.mutation(api.tags.create, {
+				name: "First",
+			});
+			const second = await owner.client.mutation(api.tags.create, {
+				name: "Second",
+			});
+			const tagIds = [first, second];
+			await test.run(async ({ db }) => {
+				await forEachSequential([1, 2, 3], async (createdAt) => {
+					await db.insert("expenses", {
+						amount: createdAt,
+						createdAt,
+						date: "2026-09-01",
+						spentOn: "Demo rail",
+						tagIds,
+						userId: owner.userId,
+					});
+				});
+			});
+			const args = { limit: 1, search: "demo rail", sort, tagIds };
+			type SearchArgs = FunctionArgs<typeof api.cli.v1.expenses.search>;
+			const search = (overrides: Partial<SearchArgs>) =>
+				owner.client.query(api.cli.v1.expenses.search, {
+					...args,
+					...overrides,
+				});
+			const { nextCursor: cursor } = await search({});
+			if (!cursor) {
+				throw new Error("Expected a sorted cursor");
+			}
+			const repeated = await search({
+				cursor,
+				search: " DEMO RAIL ",
+				tagIds: [second, first, second],
+				unassigned: false,
+				uncategorized: false,
+			});
+			expect(repeated.items).toHaveLength(1);
+			await forEachSequential(
+				[
+					{ search: "demo" },
+					{ sort: sort === "highest" ? "lowest" : "highest" },
+					{ sort: undefined },
+					{ limit: 2 },
+					{ from: "2026-09-01" },
+					{ to: "2026-09-01" },
+					{ tagIds: [first] },
+					{ cycleId: cycle._id },
+					{ categoryId: category._id },
+					{ accountId: account.id },
+					{ unassigned: true },
+					{ uncategorized: true },
+					{ cursor: "broken" },
+					{ cursor: cursor.replace("expense-sort-v1:", "expense-sort-v2:") },
+					{ cursor: `${cursor.split(":").slice(0, 2).join(":")}:` },
+					{
+						cursor: `${cursor.split(":").slice(0, 2).join(":")}:${sort === "oldest" ? "1:" : ""}broken`,
+					},
+				] satisfies Partial<SearchArgs>[],
+				async (overrides) => {
+					await expectCliError(
+						search({ cursor, ...overrides }),
+						"INVALID_INPUT"
+					);
+				}
+			);
+			const list = (options: { cursor?: string; sort?: typeof sort }) =>
+				owner.client.query(api.cli.v1.expenses.list, { limit: 1, ...options });
+			await expectCliError(list({ cursor, sort }), "INVALID_INPUT");
+			const sortedList = await list({ sort });
+			const defaultList = await list({});
+			const defaultSearch = await search({ sort: undefined });
+			if (
+				!(
+					sortedList.nextCursor &&
+					defaultList.nextCursor &&
+					defaultSearch.nextCursor
+				)
+			) {
+				throw new Error("Expected continuations for all queries");
+			}
+			await expectCliError(
+				list({ cursor: sortedList.nextCursor }),
+				"INVALID_INPUT"
+			);
+			await expectCliError(
+				list({ cursor: defaultList.nextCursor, sort }),
+				"INVALID_INPUT"
+			);
+			await expectCliError(
+				search({ cursor: defaultSearch.nextCursor }),
+				"INVALID_INPUT"
+			);
+			await expectCliError(
+				other.client.query(api.cli.v1.expenses.list, {
+					cursor: sortedList.nextCursor,
+					limit: 1,
+					sort,
+				}),
+				"INVALID_INPUT"
+			);
+			await expectCliError(
+				other.client.query(api.cli.v1.expenses.search, { ...args, cursor }),
+				"INVALID_INPUT"
+			);
+		}
+	);
+
+	it("resumes amount sorting after a moved anchor but refuses an anchor that no longer matches", async () => {
+		const test = createBackendTest();
+		const owner = await createAuthenticatedUser(test, "sort-anchor");
+		await test.run(async ({ db }) => {
+			await forEachSequential([10, 20, 30], async (amount) => {
+				await db.insert("expenses", {
+					amount,
+					createdAt: 1,
+					date: "2026-09-01",
+					spentOn: "Demo",
+					userId: owner.userId,
+				});
+			});
+		});
+		const read = (cursor?: string) =>
+			owner.client.query(api.cli.v1.expenses.search, {
+				cursor,
+				limit: 1,
+				search: "demo",
+				sort: "highest",
+			});
+		const {
+			items: [anchor],
+			nextCursor,
+		} = await read();
+		if (!(anchor && nextCursor)) {
+			throw new Error("Expected an anchor");
+		}
+		await test.run(async ({ db }) => await db.patch(anchor.id, { amount: 15 }));
+		expect(await read(nextCursor)).toMatchObject({
+			hasMore: false,
+			items: [{ amount: 10 }],
+			nextCursor: null,
+		});
+		await test.run(
+			async ({ db }) => await db.patch(anchor.id, { spentOn: "Now excluded" })
+		);
+		const staleCursor = {
+			data: {
+				code: "INVALID_INPUT",
+				message: expect.stringContaining("start again without a cursor"),
+			},
+		};
+		await expect(read(nextCursor)).rejects.toMatchObject(staleCursor);
+		await test.run(async ({ db }) => await db.delete(anchor.id));
+		await expect(read(nextCursor)).rejects.toMatchObject(staleCursor);
 	});
 
 	it("returns stable supporting reads and exclusive cycle boundaries", async () => {

@@ -22,6 +22,10 @@ import { requireAccess } from "./access";
 import { expenseWritesEnabled, WRITE_SCOPE } from "./config";
 import { fail } from "./errors";
 import {
+	createExpenseTags,
+	requireInlineTagWrite,
+} from "./expenseInlineTagHelpers";
+import {
 	assertExpenseProposalBudget,
 	recoverExpenseReceipt,
 } from "./expenseWriteBudget";
@@ -142,7 +146,7 @@ export const preflight = internalQuery({
 	args: { ...credentials, input: expenseCreateInputValidator },
 	handler: async (ctx, args) => {
 		requireEnabled();
-		const { user } = await requireAccess(
+		const { user, connection } = await requireAccess(
 			ctx,
 			args,
 			WRITE_SCOPE,
@@ -150,6 +154,7 @@ export const preflight = internalQuery({
 		);
 		try {
 			const input = parseExpenseInput(args.input);
+			requireInlineTagWrite(connection, input);
 			await assertCapacity(ctx, user._id);
 			const now = Date.now();
 			const { proposal } = await resolveExpenseCreate(ctx, user, input, now);
@@ -176,6 +181,7 @@ export const prepare = internalMutation({
 		let input: ReturnType<typeof parseExpenseInput>;
 		try {
 			input = parseExpenseInput(args.input);
+			requireInlineTagWrite(connection, input);
 			await assertCapacity(ctx, user._id);
 			resolved = await resolveExpenseCreate(ctx, user, input, now);
 			assertExpenseProposalBudget(resolved.proposal, now);
@@ -233,6 +239,13 @@ const writeExpense = async (
 	now: number
 ): Promise<NonNullable<Doc<"mcp_expense_operations">["result"]>> => {
 	const { proposal, account, category, cycle, tags } = resolved;
+	const createdTagIds = await createExpenseTags(
+		ctx,
+		userId,
+		proposal.newTagNames,
+		now
+	);
+	const tagIds = [...tags.map((tag) => tag._id), ...createdTagIds];
 	const expenseId = await ctx.db.insert("expenses", {
 		accountId: account?._id,
 		amount: proposal.amount,
@@ -246,7 +259,7 @@ const writeExpense = async (
 		normalizedSpentOn: normalizeSpentOnForSearch(proposal.note ?? undefined),
 		revision: INITIAL_REVISION,
 		spentOn: proposal.note ?? undefined,
-		tagIds: tags.length ? tags.map((tag) => tag._id) : undefined,
+		tagIds: tagIds.length ? tagIds : undefined,
 		userId,
 	});
 	let ledgerTransactionId: Id<"account_transactions"> | null = null;
@@ -277,6 +290,7 @@ const writeExpense = async (
 	}
 	await recordExpenseCreation(ctx, { expense, now, source: "mcp", userId });
 	return {
+		...(createdTagIds.length ? { createdTagIds } : {}),
 		expenseId,
 		ledgerTransactionId,
 		revision: INITIAL_REVISION,
@@ -297,6 +311,7 @@ export const commit = internalMutation({
 			return presentRecoverableReceipt(operation);
 		}
 		requirePermission(connection, "createRecords");
+		requireInlineTagWrite(connection, operation.input);
 		const now = Date.now();
 		let resolved: Awaited<ReturnType<typeof resolveExpenseCreate>>;
 		try {
@@ -324,7 +339,10 @@ export const commit = internalMutation({
 				ctx,
 				user,
 				parseExpenseInput(operation.input),
-				operation.createdAt
+				operation.createdAt,
+				operation.input.newTagNames?.length
+					? (storedProposal.data.newTagNames ?? [])
+					: undefined
 			);
 			assertExpenseProposalBudget(resolved.proposal, operation.createdAt);
 			if (resolved.fingerprint !== operation.fingerprint) {

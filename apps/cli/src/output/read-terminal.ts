@@ -130,9 +130,13 @@ export const renderExpenses = (
 
 export const renderCycles = (
 	cycles: Cycle[],
-	options: HumanRenderOptions = {}
-): string =>
-	renderHumanTable(
+	options: HumanRenderOptions = {},
+	filterLabel?: string
+): string => {
+	if (filterLabel && cycles.length === 0) {
+		return `No ${filterLabel}.`;
+	}
+	const table = renderHumanTable(
 		["NAME", "DATES", "ID"],
 		cycles.map((cycle) => [
 			cycle.name,
@@ -141,6 +145,10 @@ export const renderCycles = (
 		]),
 		{ ...options, emptyMessage: "No expense cycles are configured." }
 	);
+	return filterLabel
+		? `${filterLabel.charAt(0).toUpperCase()}${filterLabel.slice(1)}\n\n${table}`
+		: table;
+};
 
 export const renderCycle = (
 	cycle: Cycle | null,

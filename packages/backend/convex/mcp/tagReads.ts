@@ -28,6 +28,7 @@ import {
 import {
 	checkedTagReference,
 	presentTag,
+	readRankedTagUsage,
 	readTagUsage,
 	stripTagCredentials,
 	tagMatching,
@@ -118,8 +119,28 @@ export const get = internalQuery({
 		});
 	},
 });
+export const usage = internalQuery({
+	args: {
+		...credentials,
+		cursor: v.optional(v.union(v.string(), v.null())),
+		limit: v.optional(v.number()),
+		sort: v.optional(v.union(v.literal("most_used"), v.literal("least_used"))),
+		usage: v.optional(
+			v.union(v.literal("all"), v.literal("in_use"), v.literal("unused"))
+		),
+	},
+	handler: async (ctx, args) => {
+		const { user } = await authorize(ctx, args);
+		return await readRankedTagUsage(
+			ctx,
+			user._id,
+			args,
+			stripTagCredentials(args)
+		);
+	},
+});
 type TagApi = ApiFromModules<{
-	tags: { list: typeof list; get: typeof get };
+	tags: { list: typeof list; get: typeof get; usage: typeof usage };
 }>["tags"];
 export const tagReadRefs = {
 	get: makeFunctionReference<
@@ -132,4 +153,9 @@ export const tagReadRefs = {
 		FunctionArgs<TagApi["list"]>,
 		FunctionReturnType<TagApi["list"]>
 	>("mcp/tagReads:list"),
+	usage: makeFunctionReference<
+		"query",
+		FunctionArgs<TagApi["usage"]>,
+		FunctionReturnType<TagApi["usage"]>
+	>("mcp/tagReads:usage"),
 };

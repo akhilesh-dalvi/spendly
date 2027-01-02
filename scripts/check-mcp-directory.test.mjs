@@ -28,7 +28,10 @@ test("validates bounded directory copy, safe existing icon, registered review to
 	assert.equal(original.reviewCases.negative.length, 3);
 });
 test("finds every uniquely registered tool", () => {
-	assert.equal(registeredTools(root).size, 57);
+	const tools = registeredTools(root);
+	assert.equal(tools.size, 59);
+	assert.ok(tools.has("spendly_account_totals"));
+	assert.ok(tools.has("spendly_tag_usage"));
 });
 const mutations = [
 	[

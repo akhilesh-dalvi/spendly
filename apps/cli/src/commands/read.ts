@@ -4,6 +4,12 @@ import { registerAccountMutationCommands } from "./account-mutations.js";
 import { registerCycleCommands } from "./cycles.js";
 import { registerExpenseMutationCommands } from "./expense-mutations.js";
 
+const EXPENSE_SORT_ORDERS = ["newest", "oldest", "highest", "lowest"] as const;
+export type ExpenseSort = (typeof EXPENSE_SORT_ORDERS)[number];
+
+const CYCLE_STATUSES = ["current", "upcoming", "past"] as const;
+export type CycleListStatus = (typeof CYCLE_STATUSES)[number];
+
 const collectOption = (value: string, previous: string[]): string[] => [
 	...previous,
 	value,
@@ -97,11 +103,16 @@ export const registerReadCommands = (
 			"--search <text>",
 			"find by date, description, category or account text"
 		)
+		.addOption(
+			new Option("--sort <order>", "sort expenses (default: newest)").choices(
+				EXPENSE_SORT_ORDERS
+			)
+		)
 		.option("--limit <number>", "page size from 1 to 100")
 		.option("--cursor <cursor>", "opaque cursor from a previous response")
 		.addHelpText(
 			"after",
-			"\nAn empty search page can still have older matches. If a cursor is returned,\nrepeat the same search, filters, and page size with --cursor."
+			"\nAmount sorting covers the chosen cycle or dates. If there are too many\nexpenses to sort (limit: 500), narrow the cycle or dates.\nAn empty page can still have more matches. Continue with --cursor and the\nsame sort, search, filters, and page size. Edits between pages can shift results."
 		)
 		.action(async (options, command: Command) => {
 			const { runExpenseList } = await import("./read-actions.js");
@@ -124,9 +135,19 @@ export const registerReadCommands = (
 	cycles
 		.command("list")
 		.description("List expense cycles")
-		.action(async (_options, command: Command) => {
+		.addOption(
+			new Option("--status <status>", "show cycles with this status").choices(
+				CYCLE_STATUSES
+			)
+		)
+		.option("--date <date>", "use another day (YYYY-MM-DD; requires --status)")
+		.addHelpText(
+			"after",
+			"\nStatus uses today in this computer's timezone unless you pass --date.\nA cycle's start day counts; its end day does not."
+		)
+		.action(async (options, command: Command) => {
 			const { runCycleList } = await import("./read-actions.js");
-			await runCycleList(command, runtime);
+			await runCycleList(options, command, runtime);
 		});
 	cycles
 		.command("compare")

@@ -228,6 +228,7 @@ const expenseListInputSchema = z
 		cycleId: idSchema.optional(),
 		from: localDateSchema.optional(),
 		limit: pageSizeSchema,
+		sort: z.enum(["oldest", "highest", "lowest"]).optional(),
 		tagIds: z.array(idSchema).max(100).optional(),
 		to: localDateSchema.optional(),
 		unassigned: z.boolean().optional(),
@@ -1053,7 +1054,11 @@ export const operationDefinitions = {
 	},
 	"expenses.totals": {
 		functionName: "cli/v1/expenses:totals",
-		inputSchema: expenseListInputSchema.omit({ cursor: true, limit: true }),
+		inputSchema: expenseListInputSchema.omit({
+			cursor: true,
+			limit: true,
+			sort: true,
+		}),
 		mode: "query",
 		outputSchema: expenseTotalsSchema,
 	},

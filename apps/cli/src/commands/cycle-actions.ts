@@ -19,8 +19,13 @@ import { categorySchema, cycleSchema } from "../domain/read-schemas.js";
 import { CliError } from "../errors.js";
 import type { InteractivePrompter } from "../input/types.js";
 import { resolveGlobalOptions } from "../options.js";
+import { escapeTerminalText, formatAmount } from "../output/human.js";
 import { renderCycle } from "../output/read-terminal.js";
 import type { CliRuntime } from "../runtime.js";
+import {
+	readSourceCycleSpending,
+	type SourceCycleSpending,
+} from "./cycle-plan-spending.js";
 import {
 	confirmMutation,
 	getPrompter,
@@ -187,21 +192,48 @@ type CycleCopyInput = Pick<
 	| "categoryPlannedOverrides"
 >;
 
+const formatPlanAmount = (amount: number): string => {
+	const formatted = formatAmount(amount);
+	if (amount !== 0 && (formatted === "0.00" || formatted === "-0.00")) {
+		return String(amount);
+	}
+	return formatted.endsWith(".00") ? formatted.slice(0, -3) : formatted;
+};
+
 const promptCategoryPlan = async (
 	category: import("../domain/read-schemas.js").Category,
 	prefill: boolean,
-	prompter: InteractivePrompter
+	prompter: InteractivePrompter,
+	spending: SourceCycleSpending
 ): Promise<{ id: string; plannedAmount?: number }> => {
 	const plannedAmount = prefill
 		? (category.plannedAmount ?? undefined)
 		: undefined;
+	const sourcePlan =
+		category.plannedAmount === null
+			? "no plan"
+			: `planned ${formatPlanAmount(category.plannedAmount)}`;
+	const info = spending.byCategory.get(category.id);
+	const exactAmount = info?.exactAmount;
+	const spentLabel = spending.spentSoFar ? "spent so far" : "spent";
+	const spent = info
+		? `${spentLabel} ${formatPlanAmount(info.spent)}`
+		: "spending unavailable";
 	const mode = await prompter.select({
 		initialValue: "keep",
-		message: `Planned amount for ${category.name}`,
+		message: `Planned amount for ${category.name} (${escapeTerminalText(spending.sourceName)}: ${sourcePlan}, ${spent})`,
 		options: [
 			{ label: `Keep ${plannedAmount ?? "no planned amount"}`, value: "keep" },
 			{ label: "Set a planned amount", value: "set" },
 			{ label: "Clear the planned amount", value: "clear" },
+			...(exactAmount === undefined
+				? []
+				: [
+						{
+							label: `Use spent amount${spending.spentSoFar ? " so far" : ""} (${formatPlanAmount(exactAmount)})`,
+							value: "spent",
+						},
+					]),
 		],
 	});
 	if (mode === "keep") {
@@ -212,6 +244,9 @@ const promptCategoryPlan = async (
 	}
 	if (mode === "clear") {
 		return { id: category.id };
+	}
+	if (mode === "spent" && exactAmount !== undefined) {
+		return { id: category.id, plannedAmount: exactAmount };
 	}
 	const value = await prompter.text({
 		message: `Planned amount for ${category.name} (blank clears)`,
@@ -273,9 +308,11 @@ const promptCopyCategoryIds = async (
 const promptCopyInput = async (
 	context: BackendCommandContext,
 	input: CycleCopyInput,
-	prompter: InteractivePrompter
+	prompter: InteractivePrompter,
+	runtime: CliRuntime
 ): Promise<CycleCopyInput> => {
 	const copyInput = { ...input };
+	let sourceName: string | undefined;
 	if (!copyInput.copyFromCycleId) {
 		const cycles = await queryParsed(
 			context,
@@ -299,6 +336,7 @@ const promptCopyInput = async (
 			return copyInput;
 		}
 		copyInput.copyFromCycleId = source;
+		sourceName = cycles.find(({ id }) => id === source)?.name;
 	}
 	const categories = await queryParsed(
 		context,
@@ -321,18 +359,27 @@ const promptCopyInput = async (
 	});
 	const overrides = [...(copyInput.categoryPlannedOverrides ?? [])];
 	const existingOverrideIds = new Set(overrides.map((override) => override.id));
-	for await (const category of categories) {
-		if (
-			!copyInput.copyCategoryIds.includes(category.id) ||
-			existingOverrideIds.has(category.id)
-		) {
-			continue;
-		}
+	const selectedIds = new Set(copyInput.copyCategoryIds);
+	const questions = categories.filter(
+		({ id }) => selectedIds.has(id) && !existingOverrideIds.has(id)
+	);
+	if (questions.length === 0) {
+		return copyInput;
+	}
+	const spending = await readSourceCycleSpending({
+		categoryIds: questions.map(({ id }) => id),
+		context,
+		cycleId: copyInput.copyFromCycleId,
+		runtime,
+		sourceName,
+	});
+	for await (const category of questions) {
 		overrides.push(
 			await promptCategoryPlan(
 				category,
 				copyInput.includePlannedAmounts,
-				prompter
+				prompter,
+				spending
 			)
 		);
 	}
@@ -476,7 +523,7 @@ export const runCycleAdd = async (
 	await withBackend(command, runtime, async (context) => {
 		const resolvedCopy =
 			guided && prompter && !options.withoutCategories
-				? await promptCopyInput(context, copyInput, prompter)
+				? await promptCopyInput(context, copyInput, prompter, runtime)
 				: copyInput;
 		const input = {
 			endDateExclusive,

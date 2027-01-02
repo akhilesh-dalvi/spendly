@@ -311,6 +311,293 @@ describe("cycle database authorization", () => {
 	});
 });
 
+describe("cycle plan filtering", () => {
+	const enablePlan = () => {
+		vi.stubEnv("SPENDLY_MCP_EXPENSE_READS_ENABLED", "true");
+		vi.stubEnv("SPENDLY_MCP_CATEGORY_READS_ENABLED", "true");
+	};
+	const addCategories = async (
+		f: Fixture,
+		cycleId: Id<"expense_cycles">,
+		plans: (number | undefined)[],
+		options: { hidden?: boolean; userId?: Id<"users"> } = {}
+	) => {
+		await f.t.run(async ({ db }) => {
+			for (const [index, plannedAmount] of plans.entries()) {
+				// biome-ignore lint/performance/noAwaitInLoops: Insert plans in order to test validation after earlier matches.
+				await db.insert("categories", {
+					createdAt: index,
+					cycleId,
+					isHidden: options.hidden,
+					name: "Category",
+					order: index,
+					plannedAmount,
+					userId: options.userId ?? f.userId,
+				});
+			}
+		});
+	};
+
+	it("classifies missing, zero, positive, mixed and hidden plans", async () => {
+		const f = await fixture();
+		enablePlan();
+		const none = await f.add();
+		const empty = await f.add();
+		const zero = await f.add();
+		const positive = await f.add();
+		const mixed = await f.add();
+		const hidden = await f.add();
+		await addCategories(f, none, [undefined]);
+		await addCategories(f, zero, [undefined, 0, 0]);
+		await addCategories(f, positive, [1]);
+		await addCategories(f, mixed, [0, 5, undefined]);
+		await addCategories(f, hidden, [0], { hidden: true });
+		const args = { ...f.credential, date: DATE, sort: "asc" as const };
+		const withPlan = await f.t.query(cycleRefs.list, {
+			...args,
+			plan: "with_plan",
+		});
+		expect(withPlan.cycles.map(({ id, planState }) => [id, planState])).toEqual(
+			[
+				[zero, "planned_at_zero"],
+				[positive, "planned"],
+				[mixed, "planned"],
+				[hidden, "planned_at_zero"],
+			]
+		);
+		const without = await f.t.query(cycleRefs.list, {
+			...args,
+			plan: "without_plan",
+		});
+		expect(without.cycles.map(({ id, planState }) => [id, planState])).toEqual([
+			[none, "no_plan"],
+			[empty, "no_plan"],
+		]);
+
+		// Only list accepts the selector or returns planState.
+		const plan = "with_plan";
+		expect(findCyclesSchema.safeParse({ plan, query: "March" }).success).toBe(
+			false
+		);
+		expect(getCycleSchema.safeParse({ cycleId: zero, plan }).success).toBe(
+			false
+		);
+		expect(
+			adjacentCyclesSchema.safeParse({ cycleId: zero, direction: "next", plan })
+				.success
+		).toBe(false);
+		const [planned] = withPlan.cycles;
+		const dateContext = {
+			dateSource: "explicit",
+			referenceDate: DATE,
+			timezone: null,
+		};
+		expect(cycleMetadataSchema.safeParse(planned).success).toBe(false);
+		expect(
+			cycleDetailSchema.safeParse({ ...dateContext, cycle: planned }).success
+		).toBe(false);
+		expect(
+			cycleAdjacentSchema.safeParse({
+				...dateContext,
+				anchor: planned,
+				comparison: "strict_start_date",
+				cycle: null,
+				direction: "next",
+			}).success
+		).toBe(false);
+		const found = await f.t.query(cycleRefs.find, { ...args, query: "March" });
+		expect(
+			cycleFindPageSchema.safeParse({ ...found, cycles: [planned] }).success
+		).toBe(false);
+	});
+
+	it("applies status before inspecting plans and resumes through empty pages", async () => {
+		const f = await fixture();
+		enablePlan();
+		await bulk(f, 2);
+		const planned = await f.add({
+			endDate: "2026-02-01",
+			startDate: "2026-01-01",
+		});
+		await addCategories(f, planned, [0]);
+		const current = await f.add();
+		await addCategories(f, current, [-1]);
+		const input = {
+			...f.credential,
+			date: DATE,
+			limit: 1,
+			plan: "with_plan" as const,
+			sort: "asc" as const,
+			status: "history" as const,
+		};
+		const first = await f.t.query(cycleRefs.list, input);
+		expect(first).toMatchObject({
+			complete: false,
+			cycles: [],
+			isDone: false,
+			scanIncomplete: true,
+			scanned: 1,
+		});
+		expect(first.nextCursor).not.toBeNull();
+		await expect(
+			f.t.query(cycleRefs.list, {
+				...input,
+				cursor: first.nextCursor,
+				plan: "without_plan",
+			})
+		).rejects.toThrow("INVALID_INPUT");
+		const second = await f.t.query(cycleRefs.list, {
+			...input,
+			cursor: first.nextCursor,
+		});
+		expect(second).toMatchObject({ complete: false, cycles: [], scanned: 1 });
+		const third = await f.t.query(cycleRefs.list, {
+			...input,
+			cursor: second.nextCursor,
+		});
+		expect(third).toMatchObject({
+			complete: false,
+			cycles: [{ id: planned, planState: "planned_at_zero" }],
+			scanned: 1,
+		});
+		const last = await f.t.query(cycleRefs.list, {
+			...input,
+			cursor: third.nextCursor,
+		});
+		expect(last).toMatchObject({
+			complete: true,
+			cycles: [],
+			isDone: true,
+			nextCursor: null,
+			scanIncomplete: false,
+		});
+	});
+
+	it("accepts a cursor issued with the pre-plan binding and omits planState", async () => {
+		const f = await fixture();
+		const [, next] = await bulk(f, 2);
+		const raw = await f.t.run(async ({ db }) =>
+			db
+				.query("expense_cycles")
+				.withIndex("by_userId_dates", (q) => q.eq("userId", f.userId))
+				.order("asc")
+				.paginate({ cursor: null, numItems: 1 })
+		);
+		const payload = JSON.stringify({
+			binding: JSON.stringify(["list", DATE, "history", "asc"]),
+			cursor: raw.continueCursor,
+			version: 1,
+		});
+		const encoder = new TextEncoder();
+		const key = await crypto.subtle.importKey(
+			"raw",
+			encoder.encode(f.credential.tokenHash),
+			{ hash: "SHA-256", name: "HMAC" },
+			false,
+			["sign"]
+		);
+		const signature = await crypto.subtle.sign(
+			"HMAC",
+			key,
+			encoder.encode(JSON.stringify([f.userId, RESOURCE, payload]))
+		);
+		const cursor = JSON.stringify({
+			payload,
+			signature: Array.from(new Uint8Array(signature), (byte) =>
+				byte.toString(16).padStart(2, "0")
+			).join(""),
+		});
+		const result = await f.t.query(cycleRefs.list, {
+			...f.credential,
+			cursor,
+			date: DATE,
+			limit: 1,
+			sort: "asc",
+			status: "history",
+		});
+		expect(result.cycles.map(({ id }) => id)).toEqual([next]);
+		expect(result.cycles[0]).not.toHaveProperty("planState");
+	});
+
+	it("bounds all scanned categories together at 2,000 and allows retrying with a smaller page", async () => {
+		const f = await fixture();
+		enablePlan();
+		const first = await f.add();
+		const second = await f.add();
+		await addCategories(
+			f,
+			first,
+			Array.from({ length: 1000 }, () => 0)
+		);
+		await addCategories(
+			f,
+			second,
+			Array.from({ length: 1000 }, () => 1)
+		);
+		const args = {
+			...f.credential,
+			date: DATE,
+			plan: "with_plan" as const,
+			sort: "asc" as const,
+		};
+		expect((await f.t.query(cycleRefs.list, args)).cycles).toMatchObject([
+			{ id: first, planState: "planned_at_zero" },
+			{ id: second, planState: "planned" },
+		]);
+		await addCategories(f, second, [1]);
+		await expect(f.t.query(cycleRefs.list, args)).rejects.toThrow(
+			"RESOURCE_LIMIT_EXCEEDED"
+		);
+		const page = await f.t.query(cycleRefs.list, { ...args, limit: 1 });
+		expect(page).toMatchObject({
+			complete: false,
+			cycles: [{ id: first, planState: "planned_at_zero" }],
+		});
+		expect(
+			(
+				await f.t.query(cycleRefs.list, {
+					...args,
+					cursor: page.nextCursor,
+					limit: 1,
+				})
+			).cycles
+		).toMatchObject([{ id: second, planState: "planned" }]);
+	});
+
+	it.each([-1, Number.POSITIVE_INFINITY, Number.NaN])(
+		"rejects an invalid plan (%s) even after finding a positive one",
+		async (amount) => {
+			const f = await fixture();
+			enablePlan();
+			const cycleId = await f.add();
+			await addCategories(f, cycleId, [1, amount]);
+			await expect(
+				f.t.query(cycleRefs.list, {
+					...f.credential,
+					date: DATE,
+					plan: "with_plan",
+				})
+			).rejects.toThrow("MONEY_AMOUNT_INVALID");
+		}
+	);
+
+	it("verifies ownership even after finding a plan, and does not inspect categories without the filter", async () => {
+		const f = await fixture();
+		enablePlan();
+		const cycleId = await f.add();
+		const args = { ...f.credential, date: DATE };
+		const before = await f.t.query(cycleRefs.list, args);
+		await addCategories(f, cycleId, [1]);
+		await addCategories(f, cycleId, [0], { userId: f.foreignUserId });
+		await expect(
+			f.t.query(cycleRefs.list, { ...args, plan: "with_plan" })
+		).rejects.toThrow("DATA_INTEGRITY_ERROR");
+		expect(JSON.stringify(await f.t.query(cycleRefs.list, args))).toBe(
+			JSON.stringify(before)
+		);
+	});
+});
+
 describe("cycle dates and temporal ordering", () => {
 	it("uses inclusive starts and exclusive ends and returns ALL containing candidates", async () => {
 		const f = await fixture();

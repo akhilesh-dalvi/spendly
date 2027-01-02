@@ -2,6 +2,7 @@
 import { convexTest } from "convex-test";
 import { describe, expect, it } from "vitest";
 import { api } from "./_generated/api";
+import { forEachSequential } from "./lib/async";
 import schema from "./schema";
 import { modules } from "./test.setup";
 
@@ -9,14 +10,16 @@ const setup = async () => {
 	const test = convexTest(schema, modules);
 	const owner = test.withIdentity({ subject: "resource-owner" });
 	const stranger = test.withIdentity({ subject: "resource-stranger" });
-	await owner.mutation(api.users.create, { email: "owner@example.com" });
+	const userId = await owner.mutation(api.users.create, {
+		email: "owner@example.com",
+	});
 	await stranger.mutation(api.users.create, { email: "stranger@example.com" });
 	const cycle = await owner.mutation(api.cycles.create, {
 		endDate: "2026-02-01",
 		name: "January",
 		startDate: "2026-01-01",
 	});
-	return { cycle, owner, stranger, test };
+	return { cycle, owner, stranger, test, userId };
 };
 
 describe("web categories and tags", () => {
@@ -244,13 +247,117 @@ describe("web categories and tags", () => {
 		).toEqual(["Needs", "Wants", "Savings"]);
 	});
 
-	it("deduplicates tags, reports usage, and removes only the deleted tag from expenses", async () => {
+	it("rejects duplicate Web creates and renames without changing tags, expense links, or money", async () => {
+		const { owner } = await setup();
+		const sharedId = await owner.mutation(api.tags.create, { name: "Shared" });
+		const paddedId = await owner.mutation(api.tags.create, {
+			name: " Padded ",
+		});
+		const tagId = await owner.mutation(api.tags.create, { name: "Other" });
+		const [type] = await owner.query(api.accountTypes.list, {});
+		if (!type) {
+			throw new Error("Expected an account type");
+		}
+		const { id: accountId } = await owner.mutation(api.cli.v1.accounts.create, {
+			accountTypeId: type._id,
+			date: "2026-01-01",
+			idempotencyKey: "seed-tag-conflict-account",
+			name: "Wallet",
+			startingBalance: 100,
+		});
+		const { id: expenseId } = await owner.mutation(api.cli.v1.expenses.create, {
+			accountId,
+			amount: 5,
+			date: "2026-01-02",
+			idempotencyKey: "seed-tag-conflict-expense",
+			tagIds: [sharedId, paddedId, tagId],
+		});
+		const readState = () =>
+			Promise.all([
+				owner.query(api.tags.list, {}),
+				owner.query(api.expenses.get, { expenseId }),
+				owner.query(api.cli.v1.accounts.get, { accountId }),
+				owner.query(api.cli.v1.accounts.listTransactions, { accountId }),
+			]);
+		const before = await readState();
+		const conflict = { data: "TAG_NAME_CONFLICT" };
+		await forEachSequential(
+			["Shared", "sHARED", " Shared ", "Padded"],
+			async (name) => {
+				await expect(
+					owner.mutation(api.tags.create, { name })
+				).rejects.toMatchObject(conflict);
+				expect(await readState()).toEqual(before);
+				await expect(
+					owner.mutation(api.tags.update, { name, tagId })
+				).rejects.toMatchObject(conflict);
+				expect(await readState()).toEqual(before);
+			}
+		);
+	});
+
+	it("accepts unchanged names and same-key fixes, even beside an old duplicate", async () => {
+		const { owner, test, userId } = await setup();
+		const tagId = await owner.mutation(api.tags.create, { name: "Work" });
+		expect(
+			await owner.mutation(api.tags.update, { name: "WORK", tagId })
+		).toMatchObject({ name: "WORK" });
+		const duplicateId = await test.run((ctx) =>
+			ctx.db.insert("tags", {
+				createdAt: 0,
+				name: " Work ",
+				userId,
+			})
+		);
+		const before = await owner.query(api.tags.list, {});
+		expect(
+			await owner.mutation(api.tags.update, { name: "WORK", tagId })
+		).toEqual(before.find((tag) => tag._id === tagId));
+		expect(await owner.query(api.tags.list, {})).toEqual(before);
+		expect(
+			await owner.mutation(api.tags.update, { name: "  wOrK  ", tagId })
+		).toMatchObject({ name: "  wOrK  " });
+		expect(
+			await owner.mutation(api.tags.update, {
+				name: "Offsite",
+				tagId: duplicateId,
+			})
+		).toMatchObject({ name: "Offsite" });
+		expect(await owner.query(api.tags.list, {})).toEqual([
+			expect.objectContaining({ _id: tagId, name: "  wOrK  " }),
+			expect.objectContaining({ _id: duplicateId, name: "Offsite" }),
+		]);
+	});
+
+	it("scopes names to the owner and preserves raw Web input on create and update", async () => {
+		const { owner, stranger } = await setup();
+		const longName = "w".repeat(300);
+		const tagId = await owner.mutation(api.tags.create, { name: longName });
+		const otherId = await stranger.mutation(api.tags.create, {
+			name: longName,
+		});
+		expect(otherId).not.toBe(tagId);
+		expect(await owner.query(api.tags.list, {})).toEqual([
+			expect.objectContaining({ _id: tagId, name: longName }),
+		]);
+		const rawName = "  New\u0007tag  ";
+		await stranger.mutation(api.tags.create, { name: rawName });
+		expect(
+			await owner.mutation(api.tags.update, { name: rawName, tagId })
+		).toMatchObject({ name: rawName });
+		expect(await owner.query(api.tags.list, {})).toEqual([
+			expect.objectContaining({ _id: tagId, name: rawName }),
+		]);
+		expect(await stranger.query(api.tags.list, {})).toEqual([
+			expect.objectContaining({ _id: otherId, name: longName }),
+			expect.objectContaining({ name: rawName }),
+		]);
+	});
+
+	it("reports usage and removes only the deleted tag from expenses", async () => {
 		const { owner, cycle } = await setup();
 		const tagId = await owner.mutation(api.tags.create, { name: "Shared" });
 		const otherId = await owner.mutation(api.tags.create, { name: "Other" });
-		expect(await owner.mutation(api.tags.create, { name: "Shared" })).toBe(
-			tagId
-		);
 		const expense = await owner.mutation(api.expenses.create, {
 			accountId: null,
 			amount: 5,

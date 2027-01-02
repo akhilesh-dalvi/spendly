@@ -129,7 +129,7 @@ const examples: Readonly<Record<string, CommandExamples>> = {
 		flags: "spendly cycles get cycle_demo",
 		guided: "spendly cycles get --interactive",
 	},
-	"cycles list": { flags: "spendly cycles list" },
+	"cycles list": { flags: "spendly cycles list --status upcoming" },
 	"expenses add": {
 		flags: 'spendly expenses add --amount 18.75 --spent-on "Lunch" --dry-run',
 		guided: "spendly expenses add --interactive --dry-run",
@@ -147,7 +147,8 @@ const examples: Readonly<Record<string, CommandExamples>> = {
 		guided: "spendly expenses get --interactive",
 	},
 	"expenses list": {
-		flags: 'spendly expenses list --search "rail pass" --from 2026-09-01',
+		flags:
+			"spendly expenses list --cycle-id CYCLE_ID --sort highest --limit 10",
 		guided: "spendly expenses list --interactive",
 	},
 	"expenses save-status": {

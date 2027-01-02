@@ -515,7 +515,7 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 			await client.close();
 		}
 	});
-	it("gates the 50-tool catalog and never promotes ordinary write permission", async () => {
+	it("gates the 51-tool catalog and never promotes ordinary write permission", async () => {
 		const f = await fixture(false);
 		const off = await f.connect("write");
 		try {
@@ -528,7 +528,7 @@ describe("Phase 8 trusted approval and high-impact SDK", () => {
 		vi.stubEnv("SPENDLY_MCP_HIGH_IMPACT_ENABLED", "true");
 		const high = await f.connect("high");
 		try {
-			expect((await high.listTools()).tools).toHaveLength(50);
+			expect((await high.listTools()).tools).toHaveLength(52);
 		} finally {
 			await high.close();
 		}

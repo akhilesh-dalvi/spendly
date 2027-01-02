@@ -39,6 +39,7 @@ export const buildContinuationCommand = (options: {
 		["tagIds", "tag-id"],
 		["from", "from"],
 		["to", "to"],
+		["sort", "sort"],
 		["limit", "limit"],
 		["withSource", "with-source"],
 	] as const;

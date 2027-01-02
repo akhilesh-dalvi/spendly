@@ -481,7 +481,7 @@ describe("F060 category budget metrics over SDK/HTTP", () => {
 });
 
 describe("Phase 9 report and preference SDK integration", () => {
-	it("keeps reports/preferences independent and advertises all 57 tools under their own flags", async () => {
+	it("keeps reports/preferences independent and advertises all 59 tools under their own flags", async () => {
 		const f = await fixture(false, false);
 		const off = await f.connect("write");
 		try {
@@ -507,9 +507,39 @@ describe("Phase 9 report and preference SDK integration", () => {
 		}
 		const all = await f.connect("write");
 		try {
-			expect((await all.listTools()).tools).toHaveLength(57);
+			expect((await all.listTools()).tools).toHaveLength(59);
 		} finally {
 			await all.close();
+		}
+	});
+	it("advertises note-only report queries separately from the four-field expense list search", async () => {
+		const f = await fixture();
+		const client = await f.connect("read");
+		try {
+			const { tools } = await client.listTools();
+			const queryInput = (name: string) =>
+				tools.find((tool) => tool.name === name)?.inputSchema.properties?.query;
+			for (const name of [
+				"spendly_expense_report",
+				"spendly_category_report",
+			]) {
+				expect(queryInput(name)).toMatchObject({
+					description: expect.stringContaining("expense note (spentOn) only"),
+				});
+			}
+			const listQuery = queryInput("spendly_list_expenses");
+			for (const field of [
+				"YYYY-MM-DD date",
+				"description (note)",
+				"category name",
+				"account name",
+			]) {
+				expect(listQuery).toMatchObject({
+					description: expect.stringContaining(field),
+				});
+			}
+		} finally {
+			await client.close();
 		}
 	});
 	it.each(["web", "cli"] as const)(
@@ -852,7 +882,8 @@ describe("Phase 9 report and preference SDK integration", () => {
 			let cursor: string | null = null;
 			const amounts: number[] = [];
 			const counts: number[] = [];
-			await forEachSequential(Array.from({ length: 10 }).keys(), async () => {
+			do {
+				// biome-ignore lint/performance/noAwaitInLoops: Each page uses the previous cursor.
 				const pageResult = await client.callTool({
 					arguments: { ...filters, cursor, limit: 1 },
 					name: "spendly_list_expenses",
@@ -870,10 +901,10 @@ describe("Phase 9 report and preference SDK integration", () => {
 				amounts.push(...page.expenses.map((row) => row.amount));
 				counts.push(page.pageMatchedCount);
 				cursor = page.nextCursor;
-			});
+			} while (cursor !== null && counts.length < 10);
 			expect(cursor).toBeNull();
 			expect(amounts).toEqual([500, 300, 200]);
-			expect(counts).toEqual([0, 0, 1, 0, 1, 0, 1, 0, 0, 0]);
+			expect(counts).toEqual([1, 0, 1, 0, 1]);
 			const native = f.t.withIdentity({ subject: "report-sdk-owner" });
 			await forEachSequential(["USD", "JPY"], async (currency) => {
 				await f.t.run(async (ctx) => {
